@@ -29,7 +29,7 @@ A simple class to implement in-memory database complex structures, to provide:
   ![](https://raw.github.com/Steema/BI/master/docs/img/vcl_demo_geo_chart_usa_counties.png)
 
 
-- Transparent optional [remote web server](https://rawgit.com/Steema/BI/master/demos/online/remote_web/index.htm) fast data access ([compressed](https://github.com/Steema/TeeBI/tree/master/demos/3rd_party/d7zip) binary streams of raw arrays)
+- Transparent optional [remote web server](https://github.com/Steema/TeeBI/tree/master/demos/online/remote_web) fast data access ([compressed](https://github.com/Steema/TeeBI/tree/master/demos/3rd_party/d7zip) binary streams of raw arrays)
 
 - Automatic relationships between columns (master-detail), indexes and foreign keys
 
