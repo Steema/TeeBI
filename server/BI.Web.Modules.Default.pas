@@ -79,13 +79,18 @@ type
 
     procedure ProcessSingleData(const AData:TDataItem;
                                 const AContext: TWebContext;
-                                const Format:String;
+                                Format:String;
                                 const Params:TStrings); overload;
 
     procedure ProcessSingleData(const AData,AStore:String;
                                 const AContext: TWebContext;
                                 const Format:String;
                                 const Params:TStrings); overload;
+  end;
+
+  TDataTree=record
+  public
+    class function AsJSON(const AData:TDataItem):String; static;
   end;
 
 implementation
@@ -219,13 +224,16 @@ begin
        if SameText(AFormat,'.CSV') then
           AContext.ContentType:='text/plain'
        else
+       if SameText(AFormat,'.JSON') then
+          AContext.ContentType:='application/json; charset=utf-8'
+       else
           AContext.ContentType:='application/'+LowerCase(Copy(AFormat,2,Length(AFormat)));
      end;
 end;
 
 procedure TDefaultModule.ProcessSingleData(const AData:TDataItem;
                                          const AContext: TWebContext;
-                                         const Format:String;
+                                         Format:String;
                                          const Params:TStrings);
 
   procedure ReturnSummary(const ASummary:String);
@@ -330,9 +338,15 @@ procedure TDefaultModule.ProcessSingleData(const AData:TDataItem;
     DoAddHistory(AContext,T1.ElapsedMilliseconds,tmpCommand,tmpData,AData<>nil);
   end;
 
+  procedure ReturnTree(const ATree:String);
+  begin
+    AContext.ContentText:=TDataTree.AsJSON(AData);
+  end;
+
 var Summary,
     Query,
-    SQL : String;
+    SQL,
+    Tree : String;
 begin
   Summary:=Params.Values['summary'];
 
@@ -351,7 +365,17 @@ begin
       if SQL<>'' then
          ReturnSQL(SQL)
       else
-         ReturnData;
+      begin
+        Tree:=Trim(Params.Values['tree']);
+
+        if Tree<>'' then
+        begin
+          ReturnTree(Tree);
+          Format:='.json';
+        end
+        else
+           ReturnData;
+      end;
     end;
   end;
 
@@ -944,6 +968,46 @@ begin
   finally
     tmp.Free;
   end;
+end;
+
+{ TDataTree }
+
+class function TDataTree.AsJSON(const AData: TDataItem): String;
+
+  function CleanName(const AName:String):String;
+  const Quote='"';
+  begin
+    result:={$IFDEF FPC}AnsiDequotedStr(Trim(AName),Quote){$ELSE}AName.Trim.DeQuotedString(Quote){$ENDIF};
+  end;
+
+  function Get(const AData:TDataItem):String;
+  var t : Integer;
+  begin
+    result:='{ "name": "'+CleanName(AData.Name)+'", ';
+
+    if AData.Items.Count>0 then
+    begin
+      result:=result+'"items": [';
+
+      for t:=0 to AData.Items.Count-1 do
+      begin
+        result:=result+Get(AData.Items[t]);
+
+        if t<AData.Items.Count-1 then
+           result:=result+', ';
+      end;
+
+      result:=result+']';
+    end
+    else
+    if AData.Kind<>dkUnknown then
+       result:=result+'"kind": "'+AData.Kind.ToString+'"';
+
+    result:=result+'}';
+  end;
+
+begin
+  result:=Get(AData);
 end;
 
 end.
