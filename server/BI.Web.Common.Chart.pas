@@ -20,6 +20,7 @@ uses
 
   {$IFDEF TEEPRO}
   FMXTee.Themes, FMXBI.PDF, FMXTee.Canvas.Javascript, FMXTee.Canvas.SVG,
+  FMXTee.Store,
   {$ENDIF}
 
   FMXTee.Series, FMXBI.Chart,
@@ -29,7 +30,7 @@ uses
   VCL.Graphics, VCL.Controls,
 
   VCLTee.TeeConst, VCLTee.Chart, VCLTee.TeeExport, VCLTee.TeeBmpOptions,
-  VCLTee.Series, VCLTee.TeEngine, VCLBI.Chart,
+  VCLTee.Series, VCLTee.TeEngine, VCLBI.Chart, VCLTee.TeeStore,
 
   {$IF TeeMsg_TeeChartPalette='TeeChart'}
   {$DEFINE TEEPRO}
@@ -42,7 +43,7 @@ uses
 
   {$ENDIF}
 
-  BI.DataSource, BI.Web.Common, BI.Web.Context,
+  BI.DataSource, BI.Web.Common, BI.Web.Context, BI.DataItem,
   System.UITypes;
 
 type
@@ -78,6 +79,12 @@ type
 
     class procedure GetWidthHeight(const Params:TStrings; out AWidth,AHeight:Integer); static;
   public
+    class function ChartData(const AFile:String):TDataItem; static;
+
+    class function ExportChartFile(const AContext:TWebContext; const AFile:String;
+                                   const AParams:TStrings;
+                                   const AFormat:String):Boolean; static;
+
     class function ExportChart(const AContext:TWebContext;
                                const ACursor:TDataCursor;
                                const AParams:TStrings;
@@ -88,7 +95,9 @@ implementation
 
 uses
   {$IFDEF FMX}
-  FMX.Graphics, FMX.Surfaces,
+  FMX.Graphics, FMX.Surfaces, FMXTee.Editor.Export, FMXBI.Chart.Plugin,
+  {$ELSE}
+  VCLBI.Chart.Plugin,
   {$ENDIF}
 
   System.SysUtils, BI.Html;
@@ -245,6 +254,24 @@ begin
   AHeight:=TryTag('height',600);
 end;
 
+procedure ReturnStream(const AStream:TStream; const AContext:TWebContext; const AContentType:String);
+begin
+  if AContext.ContentText='' then
+  begin
+    AContext.ResponseStream:=AStream;
+
+    if AContext.ResponseStream<>nil then
+       AContext.ContentType:=AContentType;
+  end
+  else
+  try
+    AContext.ContentText:=AContext.ContentText+
+       '<img src="data:'+AContentType+';base64,' + TBIHtmlHelper.Base64(AStream) + '" alt="Chart"/>';
+  finally
+    AStream.Free;
+  end;
+end;
+
 procedure TBIWebCommonChart.DoExport(const AExtension,AContent:String);
 var w,h : Integer;
     tmp : TStream;
@@ -253,20 +280,7 @@ begin
 
   tmp:=ChartToStream(Cursor,Params,AExtension,w,h);
 
-  if Context.ContentText='' then
-  begin
-    Context.ResponseStream:=tmp;
-
-    if Context.ResponseStream<>nil then
-       Context.ContentType:=AContent;
-  end
-  else
-  try
-    Context.ContentText:=Context.ContentText+
-       '<img src="data:image/png;base64,' + TBIHtmlHelper.Base64(tmp) + '" alt="Chart"/>';
-  finally
-    tmp.Free;
-  end;
+  ReturnStream(tmp,Context,AContent);
 end;
 
 {$IFDEF TEEPRO}
@@ -311,23 +325,77 @@ begin
   end;
 end;
 
+procedure ReturnHTML5(const AChart:TChart; const AContext:TWebContext);
+var tmpJS : TJavascriptExportFormat;
+begin
+ // ???? Avoid "TeeChart" title in html5 javascript chart
+ //  if AChart.Title.Caption='' then
+//      AChart.Title.Caption:=' ';
+
+  tmpJS:=TJavascriptExportFormat.Create;
+  try
+    // DEBUG using local js:
+    //tmpJS.SourceScriptPath:='file:///C:\Root\Teechartjscript\src';
+
+    tmpJS.Minify:=True;
+    tmpJS.Panel:=AChart;
+
+    AContext.ContentText:=tmpJS.JScript.Text;
+    AContext.ContentType:='Content-Type: text/javascript; charset=utf-8';
+  finally
+    tmpJS.Free;
+  end;
+end;
+
+procedure ReturnAs(const AChart:TChart; const AContext:TWebContext;
+                   const AFormat:TTeeExportFormatClass;
+                   const AContentType:String);
+var tmp : TTeeExportFormat;
+    tmpM : TMemoryStream;
+begin
+  tmp:=AFormat.Create;
+  try
+    tmp.Panel:=AChart;
+
+    tmpM:=TMemoryStream.Create;
+
+    tmp.SaveToStream(tmpM);
+
+    ReturnStream(tmpM,AContext,AContentType);
+  finally
+    tmp.Free;
+  end;
+end;
+
+procedure ReturnSVG(const AChart:TChart; const AContext:TWebContext);
+var tmpSVG : TSVGExportFormat;
+begin
+  tmpSVG:=TSVGExportFormat.Create;
+  try
+    tmpSVG.Panel:=AChart;
+
+    tmpSVG.Headless:=True;
+
+    AContext.ContentText:=tmpSVG.SVG.Text;
+    AContext.ContentType:='image/svg+xml';
+  finally
+    tmpSVG.Free;
+  end;
+end;
+
+{$IFNDEF FMX}
+procedure ReturnWebP(const AChart:TChart; const AContext:TWebContext);
+begin
+  ReturnAs(AChart,AContext,TWebPExportFormat,'image/webp');
+end;
+{$ENDIF}
+
 procedure TBIWebCommonChart.ExportChartSVG;
 var tmp : TBIChart;
-    tmpSVG : TSVGExportFormat;
 begin
   tmp:=GetBIChart;
   try
-    tmpSVG:=TSVGExportFormat.Create;
-    try
-      tmpSVG.Panel:=tmp.Chart;
-
-      tmpSVG.Headless:=True;
-
-      Context.ContentText:=tmpSVG.SVG.Text;
-      Context.ContentType:='image/svg+xml';
-    finally
-      tmpSVG.Free;
-    end;
+    ReturnSVG(tmp.Chart,Context);
   finally
     tmp.Free;
   end;
@@ -336,25 +404,10 @@ end;
 {$IFNDEF FMX}
 procedure TBIWebCommonChart.ExportChartWebP;
 var tmp : TBIChart;
-    tmpWebP : TWebPExportFormat;
-    tmpM : TMemoryStream;
 begin
   tmp:=GetBIChart;
   try
-    tmpWebP:=TWebPExportFormat.Create;
-    try
-      tmpWebP.Panel:=tmp.Chart;
-
-      tmpM:=TMemoryStream.Create;
-
-      tmpWebP.SaveToStream(tmpM);
-
-      Context.ResponseStream:=tmpM;
-
-      Context.ContentType:='image/webp';
-    finally
-      tmpWebP.Free;
-    end;
+    ReturnWebP(tmp.Chart,Context);
   finally
     tmp.Free;
   end;
@@ -386,7 +439,7 @@ begin
   else
   {$ENDIF}
   {$ENDIF}
-     result:=False;
+    result:=False;
 end;
 
 class function TBIWebCommonChart.ExportChart(const AContext:TWebContext;
@@ -400,6 +453,89 @@ begin
   tmp.Params:=AParams;
 
   result:=tmp.DoExportChart(AFormat);
+end;
+
+class function TBIWebCommonChart.ChartData(const AFile:String):TDataItem;
+var tmp : TChart;
+begin
+  tmp:=TChart.Create(nil);
+  try
+    LoadChartFromFile(tmp,AFile);
+    result:=TChartData.From(tmp);
+  finally
+    tmp.Free;
+  end;
+
+end;
+
+function ReturnChart(const AContext: TWebContext; const AChart:TChart;
+                     const AParams: TStrings;
+                     const AFormat: String): Boolean;
+
+  procedure ReturnPNG;
+  begin
+    {$IFDEF FMX}
+    ReturnStream(ChartToImage(AChart,AFormat),AContext,'image/png')
+    {$ELSE}
+    ReturnAs(AChart,AContext,TPNGExportFormat,'image/png')
+    {$ENDIF}
+  end;
+
+begin
+  if AParams.Values['width']<>'' then
+     AChart.Width:={$IFDEF FMX}StrToFloatDef{$ELSE}StrToIntDef{$ENDIF}(AParams.Values['width'],AChart.Width);
+
+  if AParams.Values['height']<>'' then
+     AChart.Height:={$IFDEF FMX}StrToFloatDef{$ELSE}StrToIntDef{$ENDIF}(AParams.Values['height'],AChart.Height);
+
+  if AParams.Values['title']<>'' then
+     AChart.Title.Caption:=AParams.Values['title'];
+
+  if AParams.Values['fontzoom']<>'' then
+     AChart.View3DOptions.FontZoom:=StrToIntDef(AParams.Values['fontzoom'],100); // %
+
+  result:=True;
+
+  if SameText(AFormat,'.PNG') then
+     ReturnPNG
+  else
+  if SameText(AFormat,'.JPG') or SameText(AFormat,'.JPEG') then
+     {$IFDEF FMX}
+     ReturnStream(ChartToImage(AChart,AFormat),AContext,'image/jpeg')
+     {$ELSE}
+     ReturnAs(AChart,AContext,TJPEGExportFormat,'image/jpeg')
+     {$ENDIF}
+  else
+  {$IFDEF TEEPRO}
+  if SameText(AFormat,'.HTML5') then
+     ReturnHTML5(AChart,AContext)
+  else
+  if SameText(AFormat,'.SVG') then
+     ReturnSVG(AChart,AContext)
+  else
+  if SameText(AFormat,'.WEBP') then
+     {$IFDEF FMX}
+     // Workaround, send a png:
+     ReturnPNG
+     {$ELSE}
+     ReturnWebP(AChart,AContext)
+     {$ENDIF}
+  else
+  {$ENDIF}
+    result:=False;
+end;
+
+class function TBIWebCommonChart.ExportChartFile(const AContext: TWebContext;
+  const AFile: String; const AParams: TStrings; const AFormat: String): Boolean;
+var tmp : TChart;
+begin
+  tmp:=TChart.Create(nil);
+  try
+    LoadChartFromFile(tmp,AFile);
+    result:=ReturnChart(AContext,tmp,AParams,AFormat);
+  finally
+    tmp.Free;
+  end;
 end;
 
 initialization
