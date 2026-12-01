@@ -102,6 +102,29 @@ uses
 
   System.SysUtils, BI.Html;
 
+{$IFDEF TEEPRO}
+function FindThemeClass(const S:String):TChartThemeClass;
+var t : Integer;
+    tmp : TChartTheme;
+begin
+  result:=TLookoutTheme;
+
+  if S<>'' then
+  begin
+    for t:=0 to ChartThemes.Count-1 do
+    begin
+      tmp:=ChartThemes[t].Create(nil);
+      try
+        if SameText(tmp.Description,S) then
+           Exit(ChartThemes[t]);
+      finally
+        tmp.Free;
+      end;
+    end;
+  end;
+end;
+{$ENDIF}
+
 class function TBIWebCommonChart.ChartFromCursor(var ACursor: TDataCursor;
                     const Params : TStrings;
                     const AWidth, AHeight: Integer;
@@ -122,29 +145,6 @@ class function TBIWebCommonChart.ChartFromCursor(var ACursor: TDataCursor;
   begin
     result:=GetBoolean('view3d',False);
   end;
-
-  {$IFDEF TEEPRO}
-  function FindThemeClass(const S:String):TChartThemeClass;
-  var t : Integer;
-      tmp : TChartTheme;
-  begin
-    result:=TLookoutTheme;
-
-    if S<>'' then
-    begin
-      for t:=0 to ChartThemes.Count-1 do
-      begin
-        tmp:=ChartThemes[t].Create(nil);
-        try
-          if SameText(tmp.Description,S) then
-             Exit(ChartThemes[t]);
-        finally
-          tmp.Free;
-        end;
-      end;
-    end;
-  end;
-  {$ENDIF}
 
 begin
   result:=TBIChart.Create(nil);
@@ -289,7 +289,7 @@ var w,h : Integer;
 begin
   GetWidthHeight(Params,w,h);
 
-  result:=ChartFromCursor(Cursor,Params,w,h,False);
+  result:=ChartFromCursor(Cursor,Params,w,h{,False});
 
   result.Chart.Title.Caption:=Params.Values['title'];
 
@@ -528,10 +528,26 @@ end;
 class function TBIWebCommonChart.ExportChartFile(const AContext: TWebContext;
   const AFile: String; const AParams: TStrings; const AFormat: String): Boolean;
 var tmp : TChart;
+    {$IFDEF TEEPRO}
+    tmpTheme : String;
+    {$ENDIF}
 begin
   tmp:=TChart.Create(nil);
   try
     LoadChartFromFile(tmp,AFile);
+
+    {$IFDEF TEEPRO}
+    tmpTheme:=AParams.Values['theme'];
+
+    if tmpTheme<>'' then
+    begin
+      ApplyChartTheme(FindThemeClass(tmpTheme),tmp);
+
+      // Force disable bevels after applying theme
+      tmp.BevelOuter:=bvNone;
+    end;
+    {$ENDIF}
+
     result:=ReturnChart(AContext,tmp,AParams,AFormat);
   finally
     tmp.Free;
