@@ -1417,6 +1417,35 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
   end;
 
   procedure AddByColumns(const AMain:TDataItem);
+
+    procedure AddItemsCount;
+    var tmpS : TChartSeries;
+        t : Integer;
+        tmp : TDataItem;
+    begin
+      tmpS:=Chart.NewSeries(THorizBarSeries);
+      tmpS.Title:=AMain.FullName;
+      tmpS.Marks.Style:=smsValue;
+
+      Chart.Title.Caption:=AMain.FullName;
+      Chart.Legend.Hide;
+
+      tmpS.BeginUpdate;
+      try
+        for t:=0 to AMain.Items.Count-1 do
+        begin
+          tmp:=AMain.Items[t];
+
+          if tmp.Count=0 then
+             tmpS.Add(tmp.Items.Count,tmp.Name)
+          else
+             tmpS.Add(tmp.Count,tmp.Name);
+        end;
+      finally
+        tmpS.EndUpdate;
+      end;
+    end;
+
   var tmpS : TChartSeries;
       t,
       tt : Integer;
@@ -1426,6 +1455,9 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
   begin
     tmpX:=0;
 
+    if (AMain.Count=0) and (AMain.Items.Count>0) then
+       AddItemsCount
+    else
     for t:=0 to AMain.Count-1 do
     begin
       tmpS:=Chart.NewSeries(AItems.Y.Count);
