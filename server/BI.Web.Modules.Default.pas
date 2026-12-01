@@ -461,6 +461,7 @@ end;
 
 function TDefaultModule.Post(const AContext: TWebContext):Boolean;
 var tmpS : String;
+    tmpFormat : String;
     Cursor : TDataCursor;
     tmpData : TDataItem;
     T1 : TStopWatch;
@@ -489,11 +490,17 @@ begin
       try
         PrepareCursor(Cursor,tmpData,AContext.Params);
 
-        ReturnCursor(AContext,AContext.Params,Cursor,'.htm','?data='+tmpS+'&format=.htm',DataLink);
+        tmpFormat:=AContext.Params.Values['format'];
 
-        AContext.ContentText:=
-            'Data: '+Cursor.Data.Name+TBIHtmlHelper.Return+TBIHtmlHelper.Return+
-            AContext.ContentText;
+        if tmpFormat='' then
+           tmpFormat:='.htm';
+
+        ReturnCursor(AContext,AContext.Params,Cursor,tmpFormat,'?data='+tmpS+'&format=.htm',DataLink);
+
+        if (AContext.ResponseStream=nil) or (AContext.ResponseStream.Size=0) then
+           AContext.ContentText:=
+              'Data: '+Cursor.Data.Name+TBIHtmlHelper.Return+TBIHtmlHelper.Return+
+              AContext.ContentText;
       finally
         Cursor.Free;
       end;
