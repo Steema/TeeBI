@@ -492,7 +492,7 @@ function TBIQuery.CreateProvider:TDataProvider;
         if tmp.RealData=nil then
         begin
           if tmp.Expression<>nil then
-             result.Add(tmp.Expression);
+             result.Add(tmp.Expression,False);
         end
         else
            result.Add(tmp.RealData);

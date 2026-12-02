@@ -106,7 +106,7 @@ type
     procedure Add(const AData:TDataItem); overload;
     procedure Add(const AData:TDataItem; const AExpression:String); overload;
     procedure Add(const AData:TDataArray); overload;
-    procedure Add(const AExpression:TExpression); overload;
+    procedure Add(const AExpression:TExpression; const AOwnsData:Boolean); overload;
 
     procedure Assign(Source:TPersistent); override;
     procedure Clear;
@@ -2796,14 +2796,14 @@ begin
       Add(tmp);
 end;
 
-procedure TDataCursor.Add(const AExpression: TExpression);
+procedure TDataCursor.Add(const AExpression: TExpression; const AOwnsData:Boolean);
 var tmp : TDataItem;
 begin
   tmp:=TExpressionColumn.Create(AExpression);
   tmp.Name:=AExpression.ToString;
   Add(tmp);
 
-  Items[High(Items)].OwnsData:=True;
+  Items[High(Items)].OwnsData:=AOwnsData;
 end;
 
 procedure TDataCursor.Add(const AData:TDataItem; const AExpression: String);
@@ -2817,7 +2817,7 @@ begin
     tmp.Free;
   end
   else
-    Add(tmp);
+    Add(tmp,True);
 end;
 
 procedure TDataCursor.Assign(Source:TPersistent);

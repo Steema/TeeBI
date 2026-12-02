@@ -1393,7 +1393,7 @@ var
           Exit(False);
         end
         else
-           ASelect.Add(tmpExp)
+           ASelect.Add(tmpExp,False)
       end
       else
          ASelect.Add(tmpData);
