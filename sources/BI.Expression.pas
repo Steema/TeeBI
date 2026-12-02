@@ -1518,7 +1518,7 @@ end;
 
 
 const
-  DateParts:Array[0..22] of String=(
+  DateParts:Array[0..23] of String=(
                      '', // None
            'Millisecond',
       'HundredsOfSecond',
@@ -1541,7 +1541,8 @@ const
                 'Decade',
           'DecadeOfYear',
                'Century',
-            'Millennium');
+            'Millennium',
+             'MonthYear');
 
 class function TDateTimePartHelper.FromString(const S:String; out APart:TDateTimePart):Boolean;
 var t : Integer;
@@ -1662,7 +1663,8 @@ begin
           TDateTimePart.Decade.ToString+CRLF+
           TDateTimePart.DecadeOfYear.ToString+CRLF+
           TDateTimePart.Century.ToString+CRLF+
-          TDateTimePart.Millennium.ToString;
+          TDateTimePart.Millennium.ToString+CRLF+
+          TDateTimePart.MonthYear.ToString;
 end;
 
 { TDateTimePartExpression }
