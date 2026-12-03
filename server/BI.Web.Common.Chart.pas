@@ -130,6 +130,14 @@ class function TBIWebCommonChart.ChartFromCursor(var ACursor: TDataCursor;
                     const AWidth, AHeight: Integer;
                     const AUseTheme:Boolean=True): TBIChart;
 
+  function HasText(const ATag:String; out AText:String):Boolean;
+  begin
+    result:=Params.ContainsName(ATag);
+
+    if result then
+       AText:=Params.Values[ATag];
+  end;
+
   function GetBoolean(const ATag:String; const ADefault:Boolean):Boolean;
   var tmp : String;
   begin
@@ -146,6 +154,7 @@ class function TBIWebCommonChart.ChartFromCursor(var ACursor: TDataCursor;
     result:=GetBoolean('view3d',False);
   end;
 
+var tmpText : String;
 begin
   result:=TBIChart.Create(nil);
 
@@ -168,6 +177,12 @@ begin
 
   result.Fill(ACursor,nil);
   result.Chart.View3D:=Get3D;
+
+  if HasText('legend',tmpText) then
+     result.Chart.Legend.Visible:=StrToBoolDef(tmpText,result.Chart.Legend.Visible);
+
+  if HasText('title',tmpText) then
+     result.Chart.Title.Caption:=tmpText;
 end;
 
 {$IFDEF FMX}
@@ -456,16 +471,8 @@ begin
 end;
 
 class function TBIWebCommonChart.ChartData(const AFile:String):TDataItem;
-var tmp : TChart;
 begin
-  tmp:=TChart.Create(nil);
-  try
-    LoadChartFromFile(tmp,AFile);
-    result:=TChartData.From(tmp);
-  finally
-    tmp.Free;
-  end;
-
+  result:=TBIFileSource.FromFile(AFile);
 end;
 
 function ReturnChart(const AContext: TWebContext; const AChart:TChart;
