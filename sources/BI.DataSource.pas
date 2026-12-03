@@ -1794,7 +1794,7 @@ begin
 
       dkText : Col.TextData[ARow]:=Value;
 
-  dkDateTime : if TryStrToDateTime(Value, tmpDate) then
+  dkDateTime : if TDateTimeExpression.TryParse(Value, tmpDate) then
                   Col.DateTimeData[ARow]:=tmpDate
                else
                   DoChangeToText; // this might happen, for example 04:20 then 32:20 (it was minutes, not hours!)
@@ -1847,7 +1847,7 @@ begin
     if QuotedBooleans and (SameText(Value,'"TRUE"') or SameText(Value,'"FALSE"')) then
        result:=dkBoolean
     else
-    if TryStrToDateTime(Value,tmpDate) then
+    if TDateTimeExpression.TryParse(Value,tmpDate) then
        result:=dkDateTime
     else
        result:=dkText

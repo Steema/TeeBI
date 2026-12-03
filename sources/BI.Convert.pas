@@ -45,7 +45,7 @@ type
 implementation
 
 uses
-  BI.Arrays,
+  BI.Arrays, BI.Expression,
   {System.}SysUtils, {System.}Math, {System.}DateUtils;
 
 {$IFDEF FPC}
@@ -553,7 +553,7 @@ class function TDataKindConvert.CanConvert(const AData:TDataItem; const AKind:TD
      dkSingle: result:=TryStrToFloat(Value,tmpSingle);
      dkDouble: result:=TryStrToFloat(Value,tmpDouble);
    dkExtended: result:=TryStrToFloat(Value,tmpExtended);
-   dkDateTime: result:=TryStrToDateTime(Value,tmpDate);
+   dkDateTime: result:=TDateTimeExpression.TryParse(Value,tmpDate);
     dkBoolean: result:=TryStrToBool(Value,tmpBool);
     else
       result:=True;

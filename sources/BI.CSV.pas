@@ -122,6 +122,7 @@ uses
   BI.Streams.Reader,
   {$ENDIF}
 
+  BI.Expression,
   BI.Languages.English;
 
 { TBICSV }
@@ -376,7 +377,7 @@ function IsText(const S:String):Boolean;
 var DummyDate : TDateTime;
 begin
   result:=(not TStringToFloat.TryConvert(S)) and
-          (not TryStrToDateTime(S,DummyDate));
+          (not TDateTimeExpression.TryParse(S,DummyDate));
 end;
 
 function AreTitles(const Fields:TStringArray):Boolean;

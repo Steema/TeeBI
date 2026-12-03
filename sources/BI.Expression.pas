@@ -130,6 +130,9 @@ type
     class function Time:TDateTimeExpression; static;
 
     class function FromData(const Value:TData):TDateTime; static;
+
+    // Try also to parse date time strings SQL style, like: 2026-2-22 14:00:23
+    class function TryParse(const S: string; out Value: TDateTime): Boolean; static;
   end;
 
   TTextExpression=class(TExpression)
@@ -1089,6 +1092,27 @@ begin
      result:=Value;
 end;
 
+var
+  SQLFormatSettings: TFormatSettings;
+
+procedure CreateSQLFormat;
+begin
+  SQLFormatSettings := TFormatSettings.Create;
+  SQLFormatSettings.DateSeparator := '-';
+  SQLFormatSettings.TimeSeparator := ':';
+  SQLFormatSettings.ShortDateFormat := 'yyyy-mm-dd';
+  SQLFormatSettings.LongTimeFormat := 'hh:nn:ss';
+end;
+
+// Try also to parse date time strings SQL style, like: 2026-2-22 14:00:23
+class function TDateTimeExpression.TryParse(const S: string; out Value: TDateTime): Boolean;
+begin
+  result:=TryStrToDateTime(S, Value);
+
+  if not result then
+     result:=TryStrToDateTime(S, Value, SQLFormatSettings);
+end;
+
 { TDateExpression }
 
 class function TDateExpression.FromData(const Value:TData):TDateTime;
@@ -1859,7 +1883,7 @@ begin
   if TryStrToBool(S,tmpBool) then
      result:=TBooleanExpression.Create(tmpBool)
   else
-  if TryStrToDateTime(S,tmpDate) then
+  if TDateTimeExpression.TryParse(S,tmpDate) then
      result:=TDateTimeExpression.Create(tmpDate)
   else
      result:=nil;
@@ -3099,6 +3123,8 @@ begin
 end;
 
 initialization
+  CreateSQLFormat;
+
   {$IFDEF BIVARIANT}
   TExpression.Null:=BIVariant.Null;
 
