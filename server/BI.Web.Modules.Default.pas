@@ -96,7 +96,7 @@ type
 implementation
 
 uses
-  System.Diagnostics, System.SysUtils,
+  System.Diagnostics, System.SysUtils, System.JSON, System.Generics.Collections,
 
   {$IFNDEF NOTEECHART}
 
@@ -114,7 +114,7 @@ uses
 
   {$ENDIF}
 
-  BI.Languages.English, BI.Info, BI.UI,
+  BI.Languages.English, BI.Info, BI.UI, BI.Query,
   BI.Persist, BI.Expressions, BI.SQL, BI.Html, BI.Web.Html;
 
 { TDefaultModule }
@@ -235,44 +235,30 @@ procedure TDefaultModule.ProcessSingleData(const AData:TDataItem;
                                          const AContext: TWebContext;
                                          Format:String;
                                          const Params:TStrings);
+var T1 : TStopwatch;
 
-  procedure ReturnSummary(const ASummary:String);
-  var T1 : TStopwatch;
-      tmp : Boolean;
-      tmpSum : TDataItem;
+  procedure AddHistory(const ATag,AText:String; const AResult:Boolean);
   begin
-    T1:=TStopwatch.StartNew;
-
-    tmpSum:=TBISQL.SummaryOf(AData,ASummary,Params.Values['having'],Params.Values['summaryfilter']);
-
-    tmp:=ReturnNormal(AContext,Params,Format,tmpSum,'summary',ASummary);
-
-    DoAddHistory(AContext,T1.ElapsedMilliseconds,'summary',ASummary,tmp);
+    DoAddHistory(AContext,T1.ElapsedMilliseconds,ATag,AText,AResult);
   end;
 
-  procedure ReturnQuery(const AQuery:String);
-  var T1 : TStopwatch;
-      tmp : Boolean;
-      tmpQuery : TDataItem;
+  procedure ReturnSummary(const AData:TDataItem; const ASummary:String);
+  var tmpSum : TDataItem;
   begin
-    T1:=TStopwatch.StartNew;
+    tmpSum:=TBISQL.SummaryOf(AData,ASummary,Params.Values['having'],Params.Values['summaryfilter']);
+    AddHistory('summary',ASummary,ReturnNormal(AContext,Params,Format,tmpSum,'summary',ASummary));
+ end;
 
+  procedure ReturnQuery(const AData:TDataItem; const AQuery:String);
+  var tmpQuery : TDataItem;
+  begin
     tmpQuery:=TBISQL.QueryOf(AData,AQuery,Params.Values['filter'],Params.Values['distinct']);
-
-    tmp:=ReturnNormal(AContext,Params,Format,tmpQuery,'query',AQuery);
-
-    DoAddHistory(AContext,T1.ElapsedMilliseconds,'query',AQuery,tmp);
+    AddHistory('query',AQuery,ReturnNormal(AContext,Params,Format,tmpQuery,'query',AQuery));
   end;
 
   procedure ReturnSQL(const ASQL:String);
-  var T1 : TStopwatch;
-      tmp : Boolean;
   begin
-    T1:=TStopwatch.StartNew;
-
-    tmp:=ReturnNormal(AContext,Params,Format,TBISQL.From(AData,ASQL),'sql',ASQL);
-
-    DoAddHistory(AContext,T1.ElapsedMilliseconds,'sql',ASQL,tmp);
+    AddHistory('sql',ASQL,ReturnNormal(AContext,Params,Format,TBISQL.From(AData,ASQL),'sql',ASQL));
   end;
 
   function DoReturnData(const AData:TDataItem):String;
@@ -320,10 +306,7 @@ procedure TDefaultModule.ProcessSingleData(const AData:TDataItem;
   procedure ReturnData;
   var tmpData,
       tmpCommand : String;
-      T1 : TStopwatch;
   begin
-    T1:=TStopwatch.StartNew;
-
     if AData=nil then
     begin
       tmpCommand:='data';
@@ -335,7 +318,7 @@ procedure TDefaultModule.ProcessSingleData(const AData:TDataItem;
       tmpData:=AData.Name;
     end;
 
-    DoAddHistory(AContext,T1.ElapsedMilliseconds,tmpCommand,tmpData,AData<>nil);
+    AddHistory(tmpCommand,tmpData,AData<>nil);
   end;
 
   procedure ReturnTree(const ATree:String);
@@ -343,21 +326,141 @@ procedure TDefaultModule.ProcessSingleData(const AData:TDataItem;
     AContext.ContentText:=TDataTree.AsJSON(AData);
   end;
 
+  function FixQuotes(const S:String):String;
+  begin
+    if Pos(' ',S)>0 then
+       result:='"'+S+'"'
+    else
+       result:=S;
+  end;
+
+  function ParseItems(var AData:TDataItem; const AJsonStr: string; IsMeasure:Boolean):String;
+  var
+    LJsonValue: TJSONValue;
+    LJsonArray, LPathArray: TJSONArray;
+    LItem: TJSONObject;
+    tmp,
+    tmpDate,
+    LField : String;
+    I: Integer;
+  begin
+    result:='';
+
+    LJsonValue := TJSONObject.ParseJSONValue(AJsonStr);
+    try
+      if LJsonValue is TJSONArray then
+      begin
+        LJsonArray := TJSONArray(LJsonValue);
+
+        for var LElement in LJsonArray do
+        begin
+          LItem := LElement as TJSONObject;
+          LField:=LItem.GetValue<string>('field');
+
+          LPathArray := LItem.GetValue<TJSONArray>('path');
+
+           if LPathArray.Count>1 then
+          begin
+            if SameText(AData.Name,LPathArray.Items[0].Value) then
+               for I := 1 to LPathArray.Count - 2 do
+               begin
+                 tmp:=FixQuotes(LPathArray.Items[I].Value);
+
+                 if IsMeasure then
+                    AData:=AData.Item[tmp]
+                 else
+                    LField:=tmp+'.'+LField;
+               end;
+          end;
+
+          if result<>'' then
+             result:=result+',';
+
+          if LItem.TryGetValue<string>('dateFormat',tmpDate) then
+             if tmpDate<>'' then
+                LField:=tmpDate+'('+LField+')';
+
+          if IsMeasure then
+             result:=result+LItem.GetValue<string>('operation')+'('+LField+')'
+          else
+             result:=result+LField;
+        end;
+      end;
+    finally
+      LJsonValue.Free;
+    end;
+  end;
+
+  function IsSummaryEx:Boolean;
+  var tmp,
+      Rows, //Cols,
+      Measures : String;
+      tmpData : TDataItem;
+      tmpBI : TBIQuery;
+  begin
+    tmpData:=AData;
+
+    Rows:=ParseItems(tmpData,Params.Values['rows'],False);
+    //Cols:=ParseItems(tmpData,Params.Values['columns'],False);
+    Measures:=ParseItems(tmpData,Params.Values['measures'],True);
+
+    result:=(Rows<>'') {or (Cols<>'')} or (Measures<>'');
+
+    if result then
+    begin
+      if Measures='' then
+      begin
+        tmpBI:=TBIQuery.Create(nil);
+        try
+          tmpBI.Parse(tmpData, Rows);
+          AddHistory('queryEx',Rows,ReturnNormal(AContext,Params,Format,tmpBI.Calculate,'queryEx',Rows));
+        finally
+          tmpBI.Free;
+        end
+      end
+      else
+      begin
+        tmp:=Measures;
+
+        if Rows<>'' then
+        begin
+          if tmp<>'' then
+             tmp:=tmp+';';
+
+          tmp:=tmp+Rows;
+        end;
+
+        {
+        if Cols<>'' then
+        begin
+          if tmp<>'' then
+             tmp:=tmp+';';
+
+          tmp:=tmp+Cols;
+        end;
+        }
+        ReturnSummary(tmpData,tmp);
+      end;
+    end;
+  end;
+
 var Summary,
     Query,
     SQL,
     Tree : String;
 begin
+  T1:=TStopwatch.StartNew;
+
   Summary:=Params.Values['summary'];
 
   if Summary<>'' then
-     ReturnSummary(Summary)
+     ReturnSummary(AData,Summary)
   else
   begin
     Query:=Params.Values['query'];
 
     if Query<>'' then
-       ReturnQuery(Query)
+       ReturnQuery(AData,Query)
     else
     begin
       SQL:=Trim(Params.Values['sql']);
@@ -374,6 +477,7 @@ begin
           Format:='.json';
         end
         else
+        if not IsSummaryEx then
            ReturnData;
       end;
     end;
@@ -831,7 +935,7 @@ begin
 
       tmpIndex:=TDataAccess(AData).IMaster.Index;
 
-      if AIndex<Length(tmpIndex) then // ?? internal error?
+      if (AIndex<Length(tmpIndex)) and (Data<>nil) then // ?? internal error?
          tmp:=TStore.OriginOf(tmpDest,Data.Store)+'&start='+IntToStr(tmpIndex[AIndex])+'&max=1'
       else
          tmp:='';
