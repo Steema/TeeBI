@@ -125,36 +125,52 @@ begin
 end;
 {$ENDIF}
 
+procedure ApplyChartFormat(const AChart:TChart; const AParams:TStrings);
+
+  function HasText(const ATag:String; out AText:String):Boolean;
+  begin
+    result:=AParams.ContainsName(ATag);
+
+    if result then
+       AText:=AParams.Values[ATag];
+  end;
+
+  procedure ShowMarks(const AValue:Boolean);
+  var t : Integer;
+  begin
+    for t:=0 to AChart.SeriesCount-1 do
+        AChart.Series[t].Marks.Visible:=AValue;
+  end;
+
+var tmpText : String;
+begin
+  if AParams.Values['width']<>'' then
+     AChart.Width:={$IFDEF FMX}StrToFloatDef{$ELSE}StrToIntDef{$ENDIF}(AParams.Values['width'],AChart.Width);
+
+  if AParams.Values['height']<>'' then
+     AChart.Height:={$IFDEF FMX}StrToFloatDef{$ELSE}StrToIntDef{$ENDIF}(AParams.Values['height'],AChart.Height);
+
+  if AParams.Values['title']<>'' then
+     AChart.Title.Caption:=AParams.Values['title'];
+
+  if AParams.Values['fontzoom']<>'' then
+     AChart.View3DOptions.FontZoom:=StrToIntDef(AParams.Values['fontzoom'],100); // %
+
+  if HasText('view3d',tmpText) then
+     AChart.View3D:=StrToBoolDef(tmpText,AChart.View3D);
+
+  if HasText('legend',tmpText) then
+     AChart.Legend.Visible:=StrToBoolDef(tmpText,AChart.Legend.Visible);
+
+  if HasText('marks',tmpText) then
+     ShowMarks(StrToBoolDef(tmpText,True));
+end;
+
 class function TBIWebCommonChart.ChartFromCursor(var ACursor: TDataCursor;
                     const Params : TStrings;
                     const AWidth, AHeight: Integer;
                     const AUseTheme:Boolean=True): TBIChart;
 
-  function HasText(const ATag:String; out AText:String):Boolean;
-  begin
-    result:=Params.ContainsName(ATag);
-
-    if result then
-       AText:=Params.Values[ATag];
-  end;
-
-  function GetBoolean(const ATag:String; const ADefault:Boolean):Boolean;
-  var tmp : String;
-  begin
-    tmp:=Params.Values[ATag];
-
-    if tmp='' then
-       result:=ADefault
-    else
-       result:=StrToBoolDef(tmp,ADefault);
-  end;
-
-  function Get3D:Boolean;
-  begin
-    result:=GetBoolean('view3d',False);
-  end;
-
-var tmpText : String;
 begin
   result:=TBIChart.Create(nil);
 
@@ -176,13 +192,8 @@ begin
   result.Chart.Height:=AHeight;
 
   result.Fill(ACursor,nil);
-  result.Chart.View3D:=Get3D;
 
-  if HasText('legend',tmpText) then
-     result.Chart.Legend.Visible:=StrToBoolDef(tmpText,result.Chart.Legend.Visible);
-
-  if HasText('title',tmpText) then
-     result.Chart.Title.Caption:=tmpText;
+  ApplyChartFormat(result.Chart,Params);
 end;
 
 {$IFDEF FMX}
@@ -489,17 +500,7 @@ function ReturnChart(const AContext: TWebContext; const AChart:TChart;
   end;
 
 begin
-  if AParams.Values['width']<>'' then
-     AChart.Width:={$IFDEF FMX}StrToFloatDef{$ELSE}StrToIntDef{$ENDIF}(AParams.Values['width'],AChart.Width);
-
-  if AParams.Values['height']<>'' then
-     AChart.Height:={$IFDEF FMX}StrToFloatDef{$ELSE}StrToIntDef{$ENDIF}(AParams.Values['height'],AChart.Height);
-
-  if AParams.Values['title']<>'' then
-     AChart.Title.Caption:=AParams.Values['title'];
-
-  if AParams.Values['fontzoom']<>'' then
-     AChart.View3DOptions.FontZoom:=StrToIntDef(AParams.Values['fontzoom'],100); // %
+  ApplyChartFormat(AChart,AParams);
 
   result:=True;
 
