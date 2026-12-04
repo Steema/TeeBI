@@ -61,7 +61,8 @@ uses
   FireDAC.Comp.UI, FireDAC.UI.Intf, FireDAC.Stan.Intf,
   FireDAC.Stan.Error, FireDAC.Phys.Intf, FireDAC.Stan.Option,
   BI.DB.Fire.AllDrivers,
-  FireDAC.Comp.DataSet;
+
+  FireDAC.Comp.DataSet, FireDAC.Comp.Script, FireDAC.Comp.ScriptCommands;
 
 {$IF CompilerVersion>=30}
 {$DEFINE HASFIREDAC_MONGODB}
@@ -444,7 +445,7 @@ var tmp : String;
 begin
   tmp:=TPath.GetExtension(AFileName);
 
-  if SameText(tmp,'.sdb') or (SameText(tmp,'.db') then
+  if SameText(tmp,'.sdb') or SameText(tmp,'.db') then
      C:=ConnectionFromFile('SQLite')
   else
   if SameText(tmp,'.dbf') then // dBase
@@ -456,7 +457,7 @@ begin
   if SameText(tmp,'.sql') then
      C:=ImportSQLScript('SQLite')
   else
-     raise EBIException.Create('Error Unknown FireDAC file cannot be imported: '+AFileName);
+    raise EBIException.Create('Error Unknown FireDAC file cannot be imported: '+AFileName);
 
   try
     result:=Source.Import(C);
@@ -557,10 +558,10 @@ begin
   result:=nil;
   result.Add('Microsoft Access files','*.mdb;*.accdb');
   result.Add('dBase files','*.dbf');
-  result.Add('Paradox files','*.db');
   result.Add('SQLite files','*.sdb');
   result.Add('Interbase files','*.gdb');
   result.Add('Firebird files','*.fdb');
+  result.Add('SQLite SQL Script files','*.sql');
 end;
 
 class function TDBFireDACEngine.Supports(const Extension:String):Boolean;
@@ -568,7 +569,6 @@ begin
   result:=SameText(Extension,'.mdb') or  // Access
           SameText(Extension,'.dbf') or  // DBase
           SameText(Extension,'.accdb') or  // Access
-          SameText(Extension,'.db') or  // Paradox
           SameText(Extension,'.sdb') or  // SQLite
           SameText(Extension,'.gdb') or  // Interbase http://www.firebirdfaq.org/faq353/
           SameText(Extension,'.fdb') or  // Firebird
