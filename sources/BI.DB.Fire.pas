@@ -407,6 +407,30 @@ end;
 
 class function TDBFireDACEngine.ImportFile(const Source:TBIDB; const AFileName:String):TDataArray;
 
+  function ImportSQLScript(const ADriver: string): TFDConnection;
+  var Script: TFDScript;
+  begin
+    Result := TFDConnection.Create(nil);
+    try
+      Result.DriverName := ADriver;
+      Result.Params.Database := ':memory:';
+      Result.Connected := True;
+
+      Script := TFDScript.Create(nil);
+      try
+        Script.Connection := Result;
+        Script.SQLScriptFileName := AFileName;
+        Script.ValidateAll;
+        Script.ExecuteAll;
+      finally
+        Script.Free;
+      end;
+    except
+      Result.Free;
+      raise;
+    end;
+  end;
+
   function ConnectionFromFile(const ADriver:String):TFDConnection;
   begin
     result:=TFDConnection.Create(nil);
@@ -420,7 +444,7 @@ var tmp : String;
 begin
   tmp:=TPath.GetExtension(AFileName);
 
-  if SameText(tmp,'.sdb') then
+  if SameText(tmp,'.sdb') or (SameText(tmp,'.db') then
      C:=ConnectionFromFile('SQLite')
   else
   if SameText(tmp,'.dbf') then // dBase
@@ -428,6 +452,9 @@ begin
   else
   if SameText(tmp,'.mdb') or SameText(tmp,'.accdb') then
      C:=ConnectionFromFile(MSAcc)
+  else
+  if SameText(tmp,'.sql') then
+     C:=ImportSQLScript('SQLite')
   else
      raise EBIException.Create('Error Unknown FireDAC file cannot be imported: '+AFileName);
 
@@ -544,7 +571,8 @@ begin
           SameText(Extension,'.db') or  // Paradox
           SameText(Extension,'.sdb') or  // SQLite
           SameText(Extension,'.gdb') or  // Interbase http://www.firebirdfaq.org/faq353/
-          SameText(Extension,'.fdb');  // Firebird
+          SameText(Extension,'.fdb') or  // Firebird
+          SameText(Extension,'.sql');  // SQLite SQL script text format
 end;
 
 class function TDBFireDACEngine.Tester: TBIDBTesterClass;
