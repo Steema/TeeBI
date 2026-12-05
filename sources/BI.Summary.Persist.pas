@@ -81,6 +81,8 @@ class procedure TSummaryPersist.Load(const Reader: TBIReader; const Summary:TSum
     result:=TMeasure.Create;
     result.Aggregate:=TAggregate(Reader.ReadInteger);
     result.Expression:=ReadExpression(AData);
+    if result.Aggregate=TAggregate.Percentile then
+       result.Percentile:=Reader.ReadFloat;
   end;
 
   function ReadHistogram:THistogram;
@@ -201,6 +203,8 @@ var
   begin
     Writer.WriteInteger(Ord(Measure.Aggregate));
     WriteExpression(Measure.Expression);
+    if Measure.Aggregate=TAggregate.Percentile then
+       Writer.WriteFloat(Measure.Percentile);
   end;
 
   procedure WriteHistogram(const Histogram:THistogram);

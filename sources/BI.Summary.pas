@@ -103,12 +103,14 @@ type
   end;
 
   // Basic summary operations
-  TAggregate=(Count,Sum,Average,Minimum,Maximum,First,Last);
+  TAggregate=(Count,Sum,Average,Minimum,Maximum,First,Last,
+              CountDistinct,Median,Percentile,StdDeviation);
 
   TAggregateHelper=record helper for TAggregate
   private
     const
-      Names:Array[TAggregate] of String=('Count','Sum','Average','Minimum','Maximum','First','Last');
+      Names:Array[TAggregate] of String=('Count','Sum','Average','Minimum','Maximum','First','Last',
+                                       'CountDistinct','Median','Percentile','StdDeviation');
   public
     class function AllToText:String; static;
     class function FromString(const S:String; out Aggregate:TAggregate):Boolean; static;
@@ -196,6 +198,9 @@ type
     FAggregate : TAggregate;
     FCalculation: TMeasureCalculation;
     FMissing : TMeasureMissing;
+    FPercentile : Double;
+
+    SpecialValues : array of array of TArray<Variant>;
 
     CalcCounts : Boolean;
     BinCounts : Array of TInt32Array;
@@ -218,6 +223,9 @@ type
     procedure SetCalculation(const Value: TMeasureCalculation);
     procedure SetAllMissing;
     procedure SetMissing(const Value: TMeasureMissing);
+    procedure SetPercentile(const Value:Double);
+    procedure AccumulateSpecial(const Index,Row,Col:TInteger);
+    procedure FinishSpecial;
   public
     Constructor Create; override;
     Destructor Destroy; override;
@@ -232,6 +240,7 @@ type
     property Aggregate : TAggregate read FAggregate write SetAggregate default TAggregate.Count;
     property Calculation : TMeasureCalculation read FCalculation write SetCalculation;
     property Missing : TMeasureMissing read FMissing write SetMissing;
+    property Percentile : Double read FPercentile write SetPercentile;
   end;
 
   TMeasures=Array of TMeasure;
@@ -486,7 +495,7 @@ type
 implementation
 
 uses
-  {System.}SysUtils, {System.}DateUtils,
+  {System.}SysUtils, {System.}DateUtils, {System.}Variants,
 
   {$IFDEF FPC}
   BI.FPC,
@@ -2254,6 +2263,7 @@ end;
 function TAggregateHelper.SupportsAsZero:Boolean;
 begin
   result:=(Self<>TAggregate.Count) and
+          (Self<>TAggregate.CountDistinct) and
           (Self<>TAggregate.First) and
           (Self<>TAggregate.Last);
 end;
@@ -2281,6 +2291,8 @@ end;
 Constructor TMeasure.Create;
 begin
   inherited Create;
+
+  FPercentile:=90;
 
   FCalculation:=TMeasureCalculation.Create;
   FCalculation.IChanged:=DoChanged;
@@ -2570,6 +2582,12 @@ begin
   if Current.Count<=ByIndex then
      Current.Resize(ByIndex+1);
 
+  if Aggregate>=TAggregate.CountDistinct then
+  begin
+    AccumulateSpecial(Index,ByIndex,By2);
+    Exit;
+  end;
+
   if (Data=nil) or
      Missing.AsZero or
      (not Data.Missing[Index]) then
@@ -2613,6 +2631,7 @@ begin
   if Source is TMeasure then
   begin
     FAggregate:=TMeasure(Source).FAggregate;
+    FPercentile:=TMeasure(Source).FPercentile;
     Calculation:=TMeasure(Source).Calculation;
     Missing:=TMeasure(Source).Missing;
   end;
@@ -2880,8 +2899,113 @@ begin
   end;
 end;
 
+procedure TMeasure.SetPercentile(const Value:Double);
+begin
+  if not ((Value>=0) and (Value<=100)) then
+     raise EBIException.Create('Percentile must be between 0 and 100');
+
+  if FPercentile<>Value then
+  begin
+    FPercentile:=Value;
+    Changed;
+  end;
+end;
+
+type
+  TMeasureDataExpression=class(TDataItemExpression);
+
+procedure TMeasure.AccumulateSpecial(const Index,Row,Col:TInteger);
+var Value : Variant;
+    Count,t : Integer;
+begin
+  if Data=nil then
+     Value:=Source.Value
+  else
+     Value:=TMeasureDataExpression.ValueOf(Data,Index);
+
+  if VarIsNull(Value) or VarIsEmpty(Value) then
+     if (Aggregate<>TAggregate.CountDistinct) and Missing.AsZero then
+        Value:=0
+     else
+        Exit;
+
+  if (Aggregate<>TAggregate.CountDistinct) and (not VarIsNumeric(Value)) then
+     raise EBIException.Create(Aggregate.ToString+' requires numeric values');
+
+  if Row>=Length(SpecialValues[Col]) then
+  begin
+    SetLength(SpecialValues[Col],Row+1);
+    BinCounts[Col].Resize(Row+1);
+  end;
+
+  Count:=BinCounts[Col,Row];
+  if Aggregate=TAggregate.CountDistinct then
+     for t:=0 to Count-1 do
+         if (VarType(Value)=VarType(SpecialValues[Col,Row,t])) and
+            VarSameValue(Value,SpecialValues[Col,Row,t]) then
+            Exit;
+
+  if Count=Length(SpecialValues[Col,Row]) then
+     SetLength(SpecialValues[Col,Row],Count*2+4);
+
+  SpecialValues[Col,Row,Count]:=Value;
+  Inc(BinCounts[Col,Row]);
+end;
+
+procedure TMeasure.FinishSpecial;
+var Col,Row,t,Count,Lower,Upper : Integer;
+    Values : TDoubleArray;
+    Rank,Fraction : Double;
+begin
+  try
+    for Col:=0 to High(Dest) do
+        for Row:=0 to Dest[Col].Count-1 do
+        begin
+          Count:=0;
+          if Row<BinCounts[Col].Count then
+             Count:=BinCounts[Col,Row];
+
+          if Aggregate=TAggregate.CountDistinct then
+             Dest[Col].Int64Data[Row]:=Count
+          else
+          if (Count=0) or ((Count=1) and (Aggregate=TAggregate.StdDeviation)) then
+             Dest[Col].Missing[Row]:=True
+          else
+          begin
+            Values.Resize(Count);
+            for t:=0 to Count-1 do
+                Values[t]:=SpecialValues[Col,Row,t];
+
+            if Aggregate=TAggregate.StdDeviation then
+               Dest[Col].DoubleData[Row]:=Values.StdDeviation(Values.Mean)
+            else
+            begin
+              Values.Sort;
+              if Aggregate=TAggregate.Median then
+                 Rank:=(Count-1)*0.5
+              else
+                 Rank:=(Count-1)*(Percentile/100);
+
+              Lower:=Trunc(Rank);
+              Upper:=Lower;
+              Fraction:=Rank-Lower;
+              if Fraction>0 then
+                 Inc(Upper);
+
+              Dest[Col].DoubleData[Row]:=Values[Lower]*(1-Fraction)+Values[Upper]*Fraction;
+            end;
+          end;
+        end;
+  finally
+    SpecialValues:=nil;
+  end;
+end;
+
 procedure TMeasure.Finish;
 begin
+  if Aggregate>=TAggregate.CountDistinct then
+     FinishSpecial;
+
   if Aggregate=TAggregate.Average then
      CalculateAverages;
 
@@ -2891,7 +3015,7 @@ begin
   if Calculation.Running<>TCalculationRunning.No then
      CalculateRunningValues;
 
-  if (not Missing.AsZero) and Aggregate.SupportsAsZero then
+  if (Aggregate<TAggregate.CountDistinct) and (not Missing.AsZero) and Aggregate.SupportsAsZero then
      SetZeroAsMissing;
 end;
 
@@ -2913,8 +3037,11 @@ function TMeasure.Kind: TDataKind;
 
 var tmp : TDataItem;
 begin
-  if Aggregate=TAggregate.Count then
+  if Aggregate in [TAggregate.Count,TAggregate.CountDistinct] then
      result:=TDataKind.dkInt64
+  else
+  if Aggregate>=TAggregate.Median then
+     result:=TDataKind.dkDouble
   else
   begin
     tmp:=CheckFirstRealItem(RealData);
@@ -2967,9 +3094,21 @@ procedure TMeasure.Prepare;
     end;
   end;
 
+var Col : Integer;
 begin
   if Source<>nil then
      Source.Traverse(LoadData);
+
+  SpecialValues:=nil;
+
+  if Aggregate>=TAggregate.CountDistinct then
+  begin
+    PrepareBinCounts;
+    SetLength(SpecialValues,Length(Dest));
+    for Col:=0 to High(Dest) do
+        SetLength(SpecialValues[Col],Dest[Col].Count);
+    Exit;
+  end;
 
   FIsSum:=(Aggregate=TAggregate.Sum) or (Aggregate=TAggregate.Average);
 
