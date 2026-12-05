@@ -27,6 +27,32 @@ type
     procedure SimpleSummary;
     [Test]
     procedure SimpleWhere;
+    [Test]
+    procedure CompactExpressionList;
+    [Test]
+    procedure RejectsTrailingComma;
+    [Test]
+    procedure RejectsInvalidLimit;
+    [Test]
+    procedure RejectsInvalidSortModifier;
+    [Test]
+    [TestCase('Empty WHERE','where')]
+    [TestCase('Empty GROUP BY','group by')]
+    [TestCase('Empty SORT BY','sort by')]
+    [TestCase('Empty HAVING','having')]
+    [TestCase('Duplicate LIMIT','limit 10 limit 20')]
+    [TestCase('Duplicate sort aliases','sort by City order by City')]
+    procedure RejectsMalformedClause(const Clause:String);
+    [Test]
+    procedure AggregateDivision;
+    [Test]
+    procedure NestedSelect;
+    [Test]
+    procedure SummaryHaving;
+    [Test]
+    procedure StatisticalAggregates;
+    [Test]
+    procedure GroupedPercentileRoundTrip;
 
     [Test]
     procedure Summary;
@@ -37,7 +63,7 @@ type
 implementation
 
 uses
-  BI.Tests.SummarySamples, BI.Tests.SelectSamples;
+  BI.Compare, BI.Tests.SummarySamples, BI.Tests.SelectSamples;
 
 { TSQLParser_Test }
 
@@ -98,6 +124,211 @@ begin
     Assert.AreEqual(Data[0].TextData[1],'Cote de Blaye');
   finally
     Data.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.CompactExpressionList;
+var Data : TDataItem;
+begin
+  Data:=TBISQL.From(Samples.Demo,'select ProductName,UnitPrice from Products');
+  try
+    Assert.IsNotNull(Data);
+
+    Data.Load(Data.AsTable);
+
+    Assert.AreEqual<Int64>(Data.Count,77);
+    Assert.AreEqual<Integer>(Data.Items.Count,2);
+    Assert.AreEqual<String>(Data[0].Name,'ProductName');
+    Assert.AreEqual<String>(Data[1].Name,'UnitPrice');
+  finally
+    Data.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.RejectsTrailingComma;
+begin
+  Assert.WillRaise(
+    procedure
+    var Data : TDataItem;
+    begin
+      Data:=TBISQL.From(Samples.Demo,'select ProductName, from Products');
+      Data.Free;
+    end,
+    ESQLParser);
+end;
+
+procedure TSQLParser_Test.RejectsInvalidLimit;
+begin
+  Assert.WillRaise(
+    procedure
+    var Data : TDataItem;
+    begin
+      Data:=TBISQL.From(Samples.Demo,'select ProductName from Products limit many');
+      Data.Free;
+    end,
+    ESQLParser);
+end;
+
+procedure TSQLParser_Test.AggregateDivision;
+
+  function Evaluate(const Expression:String):Double;
+  var Data : TDataItem;
+  begin
+    Data:=TBISQL.From(Samples.Demo['"Order Details"'],'select '+Expression);
+    try
+      Assert.IsNotNull(Data,Expression);
+      Data.Load(Data.AsTable);
+      Assert.AreEqual<Int64>(1,Data.Count,Expression);
+      Assert.AreEqual<Integer>(1,Data.Items.Count,Expression);
+      result:=Data[0].NumberAt(0);
+    finally
+      Data.Free;
+    end;
+  end;
+
+var InsideSum, OutsideSum : Double;
+begin
+  InsideSum:=Evaluate('sum(quantity/3)');
+  OutsideSum:=Evaluate('sum(quantity)/3');
+  Assert.AreEqual(InsideSum,OutsideSum,1E-8);
+end;
+
+procedure TSQLParser_Test.RejectsInvalidSortModifier;
+begin
+  Assert.WillRaise(
+    procedure
+    var Data : TDataItem;
+    begin
+      Data:=TBISQL.From(Samples.Demo,'select City from Customers sort by City desc unknown');
+      Data.Free;
+    end,
+    ESQLParser);
+end;
+
+procedure TSQLParser_Test.RejectsMalformedClause(const Clause:String);
+begin
+  Assert.WillRaise(
+    procedure
+    var Data : TDataItem;
+    begin
+      Data:=TBISQL.From(Samples.Demo,'select City from Customers '+Clause);
+      Data.Free;
+    end,
+    ESQLParser);
+end;
+
+procedure TSQLParser_Test.NestedSelect;
+var Expected, Actual : TDataItem;
+begin
+  Expected:=TBISQL.From(Samples.Demo,'select City from Customers where Country = "France"');
+  try
+    Actual:=TBISQL.From(Samples.Demo,
+      'select City from (select City from Customers where Country = "France")');
+    try
+      Assert.IsNotNull(Expected);
+      Assert.IsNotNull(Actual);
+      Expected.Load(Expected.AsTable);
+      Actual.Load(Actual.AsTable);
+      Assert.IsTrue(Expected.Count>0);
+      Assert.IsTrue(TDataCompare.Same(Expected,Actual));
+    finally
+      Actual.Free;
+    end;
+  finally
+    Expected.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.SummaryHaving;
+var Data : TDataItem;
+begin
+  Data:=TBISQL.From(Samples.Demo,
+    'select count(*) from Customers having {Count of Customers} > 100');
+  try
+    Assert.IsNotNull(Data);
+    Data.Load(Data.AsTable);
+    Assert.AreEqual<Int64>(0,Data.Count);
+  finally
+    Data.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.StatisticalAggregates;
+var Source, Data, Amount, LabelColumn : TDataItem;
+begin
+  Source:=TDataItem.Create(True);
+  try
+    Amount:=Source.Items.Add('Amount',TDataKind.dkInt32);
+    LabelColumn:=Source.Items.Add('Label',TDataKind.dkText);
+    Source.Resize(5);
+    Amount.Int32Data[0]:=1;
+    Amount.Int32Data[1]:=2;
+    Amount.Int32Data[2]:=2;
+    Amount.Int32Data[3]:=5;
+    Amount.Missing[4]:=True;
+    LabelColumn.TextData[0]:='a';
+    LabelColumn.TextData[1]:='A';
+    LabelColumn.TextData[2]:='a';
+    LabelColumn.TextData[3]:='';
+    LabelColumn.Missing[4]:=True;
+
+    Data:=TBISQL.From(Source,
+      'select CountDistinct(Label), Median(Amount), Percentile(Amount,75), StdDeviation(Amount)');
+    try
+      Assert.IsNotNull(Data);
+      Data.Load(Data.AsTable);
+      Assert.AreEqual<Int64>(1,Data.Count);
+      Assert.AreEqual<Integer>(4,Data.Items.Count);
+      Assert.AreEqual<Int64>(3,Data[0].Int64Data[0]);
+      Assert.AreEqual(2.0,Data[1].DoubleData[0],1E-10);
+      Assert.AreEqual(2.75,Data[2].DoubleData[0],1E-10);
+      Assert.AreEqual(Sqrt(3),Data[3].DoubleData[0],1E-10);
+    finally
+      Data.Free;
+    end;
+  finally
+    Source.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.GroupedPercentileRoundTrip;
+var Source, Data : TDataItem;
+    Summary : TSummary;
+    SQL : String;
+begin
+  Source:=TDataItem.Create(True);
+  try
+    Source.Name:='Measurements';
+    Source.Items.Add('Category',TDataKind.dkText);
+    Source.Items.Add('Amount',TDataKind.dkInt32);
+    Source.Append(['A',1]);
+    Source.Append(['A',5]);
+    Source.Append(['B',10]);
+    Source.Append(['B',30]);
+
+    Summary:=TSummary.Create(nil);
+    try
+      Summary.AddGroupBy(Source.Items[0]);
+      Summary.AddMeasure(Source.Items[1],TAggregate.Percentile).Percentile:=25;
+      SQL:=TBISQL.From(Summary);
+    finally
+      Summary.Free;
+    end;
+
+    Data:=TBISQL.From(Source,SQL);
+    try
+      Assert.IsNotNull(Data);
+      Data.Load(Data.AsTable);
+      Assert.AreEqual<Int64>(2,Data.Count);
+      Assert.AreEqual('A',Data[0].TextData[0]);
+      Assert.AreEqual(2.0,Data[1].DoubleData[0],1E-10);
+      Assert.AreEqual('B',Data[0].TextData[1]);
+      Assert.AreEqual(15.0,Data[1].DoubleData[1],1E-10);
+    finally
+      Data.Free;
+    end;
+  finally
+    Source.Free;
   end;
 end;
 
@@ -175,7 +406,7 @@ procedure TSQLParser_Test.ParseAll;
         SQL:=TBISQL.From(tmp);
         Assert.IsNotEmpty(SQL);
 
-        if t<>21 then // <- fix todo: parse nested: "from (select...)"
+        if t<>21 then // The generated nested source still needs to round trip.
         begin
           // Use different source data depending on the select example
           if t=22 then
