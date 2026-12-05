@@ -446,6 +446,7 @@ var
 
   function MeasureOf(const AMeasure:TMeasure):String;
   var tmp : TDataItem;
+      NumberFormat : TFormatSettings;
   begin
     result:=AMeasure.Aggregate.ToString+'(';
 
@@ -461,6 +462,13 @@ var
        result:=result+'*'
     else
        result:=result+NameOfItem(ASummary.MainData,tmp,tmpData);
+
+    if (AMeasure.Aggregate=TAggregate.Percentile) and (AMeasure.Percentile<>90) then
+    begin
+      NumberFormat:=FormatSettings;
+      NumberFormat.DecimalSeparator:='.';
+      result:=result+', '+FloatToStr(AMeasure.Percentile,NumberFormat);
+    end;
 
     result:=result+')'+AsName(AMeasure.Name);
   end;
@@ -655,10 +663,12 @@ function TSQLParser.GetExpressions:TTextArray;
 var tmp : String;
     L,Old : Integer;
     tmpExp : String;
+    AfterComma : Boolean;
 begin
   result:=nil;
 
   tmpExp:='';
+  AfterComma:=False;
 
   while not EndOfText do
   begin
@@ -680,18 +690,31 @@ begin
 
       if tmp[L]=',' then
       begin
-        result.Append(Trim(tmpExp+Copy(tmp,1,L-1)));
+        tmp:=Trim(tmpExp+Copy(tmp,1,L-1));
+
+        if tmp='' then
+           DoError('Missing expression before comma')
+        else
+           result.Append(tmp);
+
         tmpExp:='';
+        AfterComma:=True;
       end
       else
+      begin
         tmpExp:=tmpExp+' '+tmp;
+        AfterComma:=False;
+      end;
     end;
   end;
 
   tmpExp:=Trim(tmpExp);
 
   if tmpExp<>'' then
-     result.Append(tmpExp);
+     result.Append(tmpExp)
+  else
+  if AfterComma then
+     DoError('Missing expression after comma');
 end;
 
 function TSQLParser.GetExpression: String;
@@ -714,6 +737,8 @@ begin
     else
       result:=result+' '+tmp;
   end;
+
+  result:=Trim(result);
 end;
 
 procedure TSQLParser.SkipDelimiters;
@@ -732,11 +757,11 @@ end;
 
 function TSQLParser.NextIdent:String;
 var Ch : Char;
-    InBreak,
-    InQuote : Boolean;
+    InBreak : Boolean;
+    Quote : Char;
     Parens : Integer;
 begin
-  InQuote:=False;
+  Quote:=#0;
   InBreak:=False;
 
   result:='';
@@ -750,48 +775,71 @@ begin
     case Ch of
       '(' : begin
               result:=result+Ch;
-              Inc(Parens);
+
+              if (Quote=#0) and (not InBreak) then
+                 Inc(Parens);
             end;
       ')' : begin
               result:=result+Ch;
-              Dec(Parens);
+
+              if (Quote=#0) and (not InBreak) then
+              begin
+                if Parens=0 then
+                   DoError('Unexpected closing parenthesis');
+
+                Dec(Parens);
+              end;
             end;
+
+      ',' : if (Quote=#0) and (not InBreak) and (Parens=0) then
+            begin
+              result:=result+Ch;
+              Inc(IPos);
+              break;
+            end
+            else
+              result:=result+Ch;
 
       ' ',
       #13,#9,
-      #10 : if InQuote or InBreak or (Parens>0) then
+      #10 : if (Quote<>#0) or InBreak or (Parens>0) then
                result:=result+Ch
             else
                break;
 
-      '"' : begin
+      '"','''' : begin
               result:=result+Ch;
 
-              if InQuote then
+              if not InBreak then
               begin
-                if Parens=0 then
-                begin
-                  Inc(IPos);
-                  break;
-                end
+                if Quote=#0 then
+                   Quote:=Ch
                 else
-                  InQuote:=False;
-              end
-              else
-                InQuote:=True;
+                if Quote=Ch then
+                begin
+                  // A doubled quote is an escaped quote, not the end.
+                  if (IPos<ILength) and (FText[IPos+1]=Ch) then
+                  begin
+                    Inc(IPos);
+                    result:=result+Ch;
+                  end
+                  else
+                    Quote:=#0;
+                end;
+              end;
             end;
 
       '{' : begin
               result:=result+Ch;
 
-              if (not InQuote) and (not InBreak) then
+              if (Quote=#0) and (not InBreak) then
                  InBreak:=True;
             end;
 
       '}' : begin
               result:=result+Ch;
 
-              if (not InQuote) and InBreak then
+              if (Quote=#0) and InBreak then
                  InBreak:=False;
             end;
     else
@@ -800,6 +848,15 @@ begin
 
     Inc(IPos);
   end;
+
+  if Quote<>#0 then
+     DoError('Unterminated quoted text');
+
+  if InBreak then
+     DoError('Unterminated escaped name');
+
+  if Parens<>0 then
+     DoError('Unbalanced parentheses');
 
   SkipDelimiters;
 end;
@@ -963,6 +1020,13 @@ begin
     begin
       tmpSort:=GetSortParts(tmp);
 
+      if SQL and ((Length(tmpSort)>3) or
+                  ((Length(tmpSort)=3) and (not GuessIgnoreCase(tmpSort)))) then
+      begin
+        WrongSort(tmp);
+        Continue;
+      end;
+
       if Length(tmpSort)>0 then
       begin
         // Pending:
@@ -1080,6 +1144,8 @@ var tmpData : TDataItem;
     tmp : TSQLParser;
     {$ENDIF}
 begin
+  AExp:=nil;
+
   if AData='*' then
      result:=AParent
   else
@@ -1208,48 +1274,99 @@ var
   Where : String;
 
   procedure ParseText;
+  type
+    TClause=(FromClause,GroupClause,SortClause,WhereClause,HavingClause,LimitClause,OffsetClause);
+  var
+    Seen : set of TClause;
+
+    procedure CheckClause(const Clause:TClause; const Name:String);
+    begin
+      if Clause in Seen then
+         DoError('Duplicate '+Name+' clause');
+
+      Include(Seen,Clause);
+    end;
+
+    function RequiredList(const Name:String):TTextArray;
+    begin
+      result:=GetExpressions;
+      if Length(result)=0 then
+         DoError('Missing expression after '+Name);
+    end;
+
+    function RequiredExpression(const Name:String):String;
+    begin
+      result:=GetExpression;
+      if result='' then
+         DoError('Missing expression after '+Name);
+    end;
+
+    function PositiveInteger(const AClause:String):Integer;
+    var tmp : String;
+    begin
+      tmp:=GetExpression;
+
+      if (not TryStrToInt(tmp,result)) or (result<=0) then
+      begin
+        DoError(AClause+' must be a positive number greater than zero');
+        result:=0;
+      end;
+    end;
+
   begin
+    Seen:=[];
     if not EndOfText then
     repeat
       if Optional('from') then
-         FromData:=GetExpressions
+      begin
+        CheckClause(FromClause,'FROM');
+        // Generated SQL can have an unnamed source supplied by the caller.
+        if FData=nil then
+           FromData:=RequiredList('FROM')
+        else
+           FromData:=GetExpressions;
+      end
       else
       if Optional('group') then
       begin
+        CheckClause(GroupClause,'GROUP BY');
         if SameText(NextIdent,'by') then
-           Groups:=GetExpressions
+           Groups:=RequiredList('GROUP BY')
         else
            DoError('"By" missing');
       end
       else
       if Optional('order') or Optional('sort') then
       begin
+        CheckClause(SortClause,'ORDER BY or SORT BY');
         if SameText(NextIdent,'by') then
-           OrderBy:=GetExpressions
+           OrderBy:=RequiredList('ORDER BY or SORT BY')
         else
            DoError('"By" missing');
       end
       else
       if Optional('where') then
-         Where:=GetExpression
+      begin
+        CheckClause(WhereClause,'WHERE');
+        Where:=RequiredExpression('WHERE');
+      end
       else
       if Optional('having') then
-         Having:=GetExpression
+      begin
+        CheckClause(HavingClause,'HAVING');
+        Having:=RequiredExpression('HAVING');
+      end
       else
       if Optional('limit') then
       begin
-        Limit:=StrToInt(GetExpression);
-
-        if Limit<=0 then
-           DoError('Limit must be a positive number greater than zero');
+        CheckClause(LimitClause,'LIMIT');
+        Limit:=PositiveInteger('Limit');
       end
       else
       if Optional('offset') then
       begin
-        Offset:=StrToInt(GetExpression);
-
-        if Offset<=0 then
-           DoError('Offset must be a positive number greater than zero');
+        CheckClause(OffsetClause,'OFFSET');
+        Offset:=PositiveInteger('Offset');
       end
       else
       begin
@@ -1261,12 +1378,37 @@ var
   end;
 
   procedure TrySummary;
+    function SumArgument(const ASelectItem,AArgument:String):String;
+    var ClosingParen : Integer;
+        Suffix, Divisor : String;
+        Value : Extended;
+    begin
+      result:=AArgument;
+      ClosingParen:=Pos(')',ASelectItem);
+      Suffix:=Trim(Copy(ASelectItem,ClosingParen+1,Length(ASelectItem)));
+
+      if Copy(Suffix,1,1)<>'/' then
+         Exit;
+
+      Divisor:=Trim(Copy(Suffix,2,Length(Suffix)));
+
+      if (not TryStrToFloat(Divisor,Value)) or (Value=0) then
+         DoError('SUM division requires a nonzero numeric constant')
+      else
+         // Dividing every term by the same constant divides the sum by it.
+         result:='('+AArgument+') / ('+Divisor+')';
+    end;
+
   var t : Integer;
       tmp : String;
       tmpAgg: TAggregate;
       tmpData : TDataItem;
       tmpExp : TExpression;
       tmpFirst : TDataItem;
+      Measure : TMeasure;
+      ArgumentParser : TSQLParser;
+      Arguments : TTextArray;
+      PercentileValue : Double;
   begin
     tmpFirst:=FirstFrom;
 
@@ -1279,6 +1421,42 @@ var
 
       if TSQLParser.FindAggregate(tmp,tmpAgg) then
       begin
+        if tmpAgg=TAggregate.Sum then
+           tmp:=SumArgument(Expressions[t],tmp);
+
+        PercentileValue:=90;
+        if tmpAgg=TAggregate.Percentile then
+        begin
+          ArgumentParser:=TSQLParser.Create(nil,tmp);
+          try
+            Arguments:=ArgumentParser.GetExpressions;
+          finally
+            ArgumentParser.Free;
+          end;
+
+          if Length(Arguments)=2 then
+          begin
+            tmp:=Arguments[0];
+            if not TryStrToFloat(Arguments[1],PercentileValue) then
+            begin
+              DoError('Invalid percentile');
+              Exit;
+            end;
+          end
+          else
+          if Length(Arguments)<>1 then
+          begin
+            DoError('Percentile requires a value and an optional percentile');
+            Exit;
+          end;
+
+          if not ((PercentileValue>=0) and (PercentileValue<=100)) then
+          begin
+            DoError('Percentile must be between 0 and 100');
+            Exit;
+          end;
+        end;
+
         if tmpSum=nil then
            tmpSum:=TSummary.Create(nil);
 
@@ -1291,9 +1469,12 @@ var
              break;
            end
            else
-              tmpSum.AddMeasure(tmpExp,tmpAgg)
+              Measure:=tmpSum.AddMeasure(tmpExp,tmpAgg)
         else
-           tmpSum.AddMeasure(tmpData,tmpAgg);
+           Measure:=tmpSum.AddMeasure(tmpData,tmpAgg);
+
+        if tmpAgg=TAggregate.Percentile then
+           Measure.Percentile:=PercentileValue;
       end
       else
       if tmpSum=nil then
@@ -1323,15 +1504,17 @@ var
           TSummaryAccess(tmpSum).SetDirectFilter(ParseWhere(tmpData,Where));
         end;
 
-        // Pending:
-        //if Having<>'' then
-        //   tmpSum.Having:=ParseWhere(tmpData,Having);
+        if Having<>'' then
+           tmpSum.Having.Add(Having);
       end;
     end;
   end;
 
   function SearchInData(const AName:String):TDataItem;
   begin
+    if FData=nil then
+       result:=nil
+    else
     if SameText(FData.Name,AName) then
        result:=FData
     else
@@ -1341,11 +1524,15 @@ var
   function ParseFrom:Boolean;
   var t : Integer;
       tmp : TDataItem;
+      SourceText : String;
+      Nested : TSQLParser;
   begin
     tmpFrom:=nil;
 
     for t:=Low(FromData) to High(FromData) do
     begin
+      tmp:=nil;
+
       if Assigned(FOnGetData) then
          FOnGetData(FromData[t],tmp);
 
@@ -1354,18 +1541,25 @@ var
 
       if tmp=nil then
       begin
-        if tmp=nil then
-           tmp:=TStore.OriginToData(nil,'',FromData[t],FError);
-
-        tmp:=TBISQL.From(FData,UnParen(FromData[t]),FOnGetData,FError);
-
-        if tmp=nil then
-           Exit(False)
+        SourceText:=UnParen(FromData[t]);
+        if SourceText<>FromData[t] then
+        begin
+          Nested:=TSQLParser.Create(FData,SourceText);
+          try
+            Nested.OnGetData:=FOnGetData;
+            tmp:=Nested.Calculate(FError);
+          finally
+            Nested.Free;
+          end;
+        end
         else
-           tmpFrom.Add(tmp);
-      end
-      else
-        tmpFrom.Add(tmp);
+           tmp:=TStore.OriginToData(nil,'',FromData[t],FError);
+      end;
+
+      if tmp=nil then
+         Exit(False);
+
+      tmpFrom.Add(tmp);
     end;
 
     result:=True;
