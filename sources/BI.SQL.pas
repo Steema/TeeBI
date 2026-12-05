@@ -1799,9 +1799,15 @@ var
     tmpSum:=nil;
     tmpFrom:=nil;
 
+    SkipDelimiters;
+
     Optional('select');
 
+    SkipDelimiters;
+
     Distinct:=Optional('distinct');
+
+    SkipDelimiters;
 
     Expressions:=GetExpressions;
 
