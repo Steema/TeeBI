@@ -30,6 +30,8 @@ type
     FError : TBIErrorProc;
     FOnGetData : TGetDataProc;
     FText : String;
+    IAliasData : TDataItem;
+    IAliasItems : TDataCursorItems;
 
     ILength,
     IPos : Integer;
@@ -45,7 +47,11 @@ type
     class function IgnoreError(const Sender:TObject; const Error:String):Boolean;
     function NextIdent:String;
     function Optional(const AText:String):Boolean;
-    function ParseWhere(const AData:TDataItem; const AWhere:String):TExpression;
+    function ParseWhere(const AData:TDataItem; const AWhere:String;
+                        const SelectItems:TDataCursorItems=nil):TExpression;
+    function ResolveWithAliases(const S:String; IsFunction:Boolean):TExpression;
+    function ParseWithAliases(const AData:TDataItem; const Expression:String;
+                              const SelectItems:TDataCursorItems):TExpression;
     procedure SkipDelimiters;
 
     {$IFDEF FPC}
@@ -69,7 +75,8 @@ type
 
     class procedure ParseSort(const AData:TDataItem; var ASort:TSortItems; const AOrder:TTextArray;
                               const SQL:Boolean=False;
-                              const Error:TBIErrorProc=nil); static;
+                              const Error:TBIErrorProc=nil;
+                              const SelectItems:TDataCursorItems=nil); static;
 
     class function StringToData(const AData:TDataItem; const S:String; const ErrorProc:TBIErrorProc=nil):TDataItem; static;
 
@@ -331,6 +338,7 @@ var
   var t,
       tmpCount : Integer;
       tmp : String;
+      Item : TDataCursorItem;
   begin
     result:='';
 
@@ -348,6 +356,13 @@ var
          tmp:=TExpressionColumn(ASort.Items[t].Data).Expression.ToString
       else
          tmp:=NameOfItem(ASelect.Data,ASort.Items[t].Data,tmpData);
+
+      for Item in ASelect.Items do
+          if Item.Active and (Item.Data=ASort.Items[t].Data) and (Item.Name<>'') then
+          begin
+            tmp:=EscapedName(Item.Name);
+            Break;
+          end;
 
       result:=result+tmp;
 
@@ -690,7 +705,7 @@ begin
 
       if tmp[L]=',' then
       begin
-        tmp:=Trim(tmpExp+Copy(tmp,1,L-1));
+        tmp:=Trim(tmpExp+' '+Copy(tmp,1,L-1));
 
         if tmp='' then
            DoError('Missing expression before comma')
@@ -959,7 +974,8 @@ end;
 
 class procedure TSQLParser.ParseSort(const AData:TDataItem; var ASort: TSortItems; const AOrder: TTextArray;
                                      const SQL:Boolean;
-                                     const Error:TBIErrorProc);
+                                     const Error:TBIErrorProc;
+                                     const SelectItems:TDataCursorItems);
 
   function GetSortParts(const S:String):TStringArray;
   begin
@@ -1007,6 +1023,21 @@ class procedure TSQLParser.ParseSort(const AData:TDataItem; var ASort: TSortItem
        raise EBIException.CreateFmt(BIMsg_Summary_ErrorSortParameter,[S]);
   end;
 
+  function FindAlias(const Name:String):TDataItem;
+  var Item : TDataCursorItem;
+      AliasName : String;
+  begin
+    AliasName:=Name;
+    if (Length(Name)>1) and (Name[1]='{') and (Name[Length(Name)]='}') then
+       AliasName:=Copy(Name,2,Length(Name)-2);
+
+    for Item in SelectItems do
+        if Item.Active and (Item.Name<>'') and SameText(Item.Name,AliasName) then
+           Exit(Item.Data);
+
+    result:=nil;
+  end;
+
 var tmp : String;
     tmpData : TDataItem;
     tmpSort : TStringArray;
@@ -1031,7 +1062,12 @@ begin
       begin
         // Pending:
         // Allow parsing string containing an expression, not just a data item
-        tmpData:=DataOf(AData,tmpSort[0],tmpExp); //DataFromString(AData,tmpSort[0]);
+        tmpData:=FindAlias(tmpSort[0]);
+        if tmpData=nil then
+        begin
+          tmpData:=DataOf(AData,tmpSort[0],tmpExp);
+          tmpExp.Free;
+        end;
 
         if tmpData=nil then
            WrongSort(tmp)
@@ -1191,9 +1227,53 @@ begin
   result:=CallDoError(Self,AMessage);
 end;
 
-function TSQLParser.ParseWhere(const AData:TDataItem; const AWhere:String):TExpression;
+function TSQLParser.ResolveWithAliases(const S:String; IsFunction:Boolean):TExpression;
+var
+  Item : TDataCursorItem;
+  Name : String;
 begin
-  result:=TDataFilter.FromString(AData,AWhere,ErrorProc);
+  if IsFunction then
+  begin
+    result:=TDataFunctions.TryParse(S);
+    if result=nil then
+       ErrorProc(-1,Format(BIMsg_ExpressionFunctionMissing,[S]));
+  end
+  else
+  begin
+    Name:=UnBracket(S);
+    for Item in IAliasItems do
+        if Item.Active and (Item.Name<>'') and SameText(Item.Name,Name) then
+        begin
+          if Item.Data is TExpressionColumn then
+             Exit(TExpression.Clone(TExpressionColumn(Item.Data).Expression));
+
+          Exit(TDataItemExpression.Create(Item.Data));
+        end;
+
+    result:=TDataExpression.Resolver(IAliasData,S,ErrorProc);
+  end;
+end;
+
+function TSQLParser.ParseWhere(const AData:TDataItem; const AWhere:String;
+                               const SelectItems:TDataCursorItems):TExpression;
+begin
+  if SelectItems=nil then
+     Exit(TDataFilter.FromString(AData,AWhere,ErrorProc));
+
+  result:=TDataFilter.VerifyLogical(ParseWithAliases(AData,AWhere,SelectItems),AWhere,ErrorProc);
+end;
+
+function TSQLParser.ParseWithAliases(const AData:TDataItem; const Expression:String;
+                                     const SelectItems:TDataCursorItems):TExpression;
+begin
+  IAliasData:=AData;
+  IAliasItems:=SelectItems;
+  try
+    result:=TExpression.FromString(Expression,ResolveWithAliases,ErrorProc);
+  finally
+    IAliasItems:=nil;
+    IAliasData:=nil;
+  end;
 end;
 
 function UnParen(const S:String):String;
@@ -1206,12 +1286,63 @@ end;
 
 type
   TSummaryAccess=class(TSummary);
+  TDataCursorAccess=class(TDataCursor);
 
 function TSQLParser.Parse(const ErrorProc:TBIErrorProc=nil): TDataProvider;
 var
   tmpSum : TSummary;
-  Expressions : TTextArray;
+  Expressions, Aliases : TTextArray;
   tmpFrom : TDataArray;
+
+  function ExtractAlias(var Expression:String; out AliasName:String):Boolean;
+  var
+    Parser : TSQLParser;
+    Token : String;
+    TokenStart : Integer;
+  begin
+    result:=True;
+    AliasName:='';
+    Parser:=TSQLParser.Create(nil,Expression);
+    try
+      while not Parser.EndOfText do
+      begin
+        TokenStart:=Parser.IPos;
+        Token:=Parser.NextIdent;
+        if SameText(Token,'as') then
+        begin
+          AliasName:=UnBracket(Parser.NextIdent);
+          Expression:=Trim(Copy(Expression,1,TokenStart-1));
+          result:=(AliasName<>'') and (Expression<>'') and Parser.EndOfText;
+          if not result then
+             DoError('Invalid SELECT alias');
+          Exit;
+        end;
+      end;
+    finally
+      Parser.Free;
+    end;
+  end;
+
+  function ParseAliases:Boolean;
+  var t, Previous : Integer;
+  begin
+    SetLength(Aliases,Length(Expressions));
+    for t:=0 to High(Expressions) do
+    begin
+      if not ExtractAlias(Expressions[t],Aliases[t]) then
+         Exit(False);
+
+      if Aliases[t]<>'' then
+         for Previous:=0 to t-1 do
+             if SameText(Aliases[Previous],Aliases[t]) then
+             begin
+               DoError('Duplicate SELECT alias: '+Aliases[t]);
+               Exit(False);
+             end;
+    end;
+
+    result:=True;
+  end;
 
   function FirstFrom:TDataItem;
   begin
@@ -1475,6 +1606,9 @@ var
 
         if tmpAgg=TAggregate.Percentile then
            Measure.Percentile:=PercentileValue;
+
+        if Aliases[t]<>'' then
+           Measure.Name:=Aliases[t];
       end
       else
       if tmpSum=nil then
@@ -1570,14 +1704,28 @@ var
       tmpData : TDataItem;
       tmpExp : TExpression;
       tmpFirst : TDataItem;
+      HasAliases : Boolean;
   begin
     ASelect.Distinct:=Distinct;
 
     tmpFirst:=FirstFrom;
+    HasAliases:=False;
 
     for t:=Low(Expressions) to High(Expressions) do
     begin
-      tmpData:=DataOf(tmpFirst,Expressions[t],tmpExp);
+      if HasAliases and (Expressions[t]<>'*') and
+         (Copy(Expressions[t],Length(Expressions[t])-1,2)<>'.*') then
+      begin
+        tmpData:=nil;
+        tmpExp:=ParseWithAliases(tmpFirst,Expressions[t],ASelect.Items);
+        if tmpExp is TDataItemExpression then
+        begin
+          tmpData:=TDataItemExpression(tmpExp).Data;
+          FreeAndNil(tmpExp);
+        end;
+      end
+      else
+         tmpData:=DataOf(tmpFirst,Expressions[t],tmpExp);
 
       if tmpData=nil then
       begin
@@ -1587,10 +1735,13 @@ var
           Exit(False);
         end
         else
-           ASelect.Add(tmpExp,False)
+           ASelect.Add(tmpExp,True)
       end
       else
          ASelect.Add(tmpData);
+
+      ASelect.Items[High(ASelect.Items)].Name:=Aliases[t];
+      HasAliases:=HasAliases or (Aliases[t]<>'');
     end;
 
     if Length(tmpFrom)>0 then
@@ -1598,10 +1749,10 @@ var
     else
        tmpData:=FData;
 
-    TSQLParser.ParseSort(tmpData,ASelect.SortBy,OrderBy,True,CallDoError);
+    TSQLParser.ParseSort(tmpData,ASelect.SortBy,OrderBy,True,CallDoError,ASelect.Items);
 
     if Where<>'' then
-       ASelect.Filter:=ParseWhere(tmpData,Where);
+       TDataCursorAccess(ASelect).SetDirectFilter(ParseWhere(tmpData,Where,ASelect.Items));
 
     if Limit>0 then
        ASelect.Max:=Limit;
@@ -1656,6 +1807,9 @@ var
 
     if Expressions<>nil then
     begin
+      if not ParseAliases then
+         Exit;
+
       ParseText;
 
       if ParseFrom then
@@ -1813,9 +1967,6 @@ begin
     end;
   end;
 end;
-
-type
-  TDataCursorAccess=class(TDataCursor);
 
 class function TBISQL.QueryOf(const AData:TDataItem; const AQuery,AFilter,ADistinct: String): TDataItem;
 var tmp : TDataSelect;

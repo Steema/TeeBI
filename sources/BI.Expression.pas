@@ -354,14 +354,14 @@ type
     function Value:TData; override;
   end;
 
-  TMathOperand=(Abs,Sin,Cos,Tan,Sqr,Sqrt,Log,Ln,Exp,Round,Trunc,Power,Sign);
+  TMathOperand=(Abs,Sin,Cos,Tan,Sqr,Sqrt,Log,Ln,Exp,Round,Trunc,Power,Sign,Floor,Ceil,Log2);
 
   TMathOperandHelper=record helper for TMathOperand
   private
     const
       Texts : Array[TMathOperand] of String=(
                 'Abs','Sin','Cos','Tan','Sqr','Sqrt','Log','Ln','Exp',
-                'Round','Trunc','Power','Sign'
+                'Round','Trunc','Power','Sign','Floor','Ceil','Log2'
               );
   public
     class function FromString(const S:String; out Operand:TMathOperand):Boolean; static;
@@ -906,7 +906,8 @@ end;
 
 function TMathExpression.ResultClass: TExpressionClass;
 begin
-  if (Operand=TMathOperand.Round) or (Operand=TMathOperand.Trunc) or (Operand=TMathOperand.Sign) then
+  if Operand in [TMathOperand.Round,TMathOperand.Trunc,TMathOperand.Sign,
+                 TMathOperand.Floor,TMathOperand.Ceil] then
      result:=TIntegerExpression
   else
      result:=TFloatExpression;
@@ -951,11 +952,14 @@ begin
        TMathOperand.Sqr : result:=System.Sqr(tmp);
       TMathOperand.Sqrt : result:=System.Sqrt(tmp);
        TMathOperand.Log : result:=Log10(tmp);
-        TMathOperand.Ln : result:=Log2(tmp);
+        TMathOperand.Ln : result:=System.Ln(tmp);
+      TMathOperand.Log2 : result:=Math.Log2(tmp);
        TMathOperand.Exp : result:=System.Exp(tmp);
      TMathOperand.Round : result:=System.Round(tmp);
      TMathOperand.Trunc : result:=System.Trunc(tmp);
       TMathOperand.Sign : result:=Sign(tmp);
+     TMathOperand.Floor : result:=Math.Floor(tmp);
+      TMathOperand.Ceil : result:=Math.Ceil(tmp);
     end;
   end;
 end;
@@ -1343,6 +1347,12 @@ class function TMathOperandHelper.FromString(const S: String;
   out Operand: TMathOperand): Boolean;
 var tmp : TMathOperand;
 begin
+  if SameText(S,'Ceiling') then
+  begin
+    Operand:=TMathOperand.Ceil;
+    Exit(True);
+  end;
+
   for tmp:=Low(TMathOperand) to High(TMathOperand) do
       if SameText(Texts[tmp],S) then
       begin

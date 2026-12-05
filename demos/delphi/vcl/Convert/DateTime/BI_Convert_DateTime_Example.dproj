@@ -123,6 +123,7 @@
         <DelphiCompile Include="$(MainSource)">
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
+        <DCCReference Include="..\..\..\..\BI.Demo.AutoRun.pas"/>
         <DCCReference Include="Unit_ConvertDateTime.pas">
             <Form>FormDateTimeConvert</Form>
             <FormType>dfm</FormType>

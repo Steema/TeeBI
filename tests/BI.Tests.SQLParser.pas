@@ -36,6 +36,18 @@ type
     [Test]
     procedure RejectsInvalidSortModifier;
     [Test]
+    procedure SortDistinctExpressionByAlias;
+    [Test]
+    procedure WhereUsesSelectAlias;
+    [Test]
+    procedure SelectAliasesInExpressions;
+    [Test]
+    procedure NumericRoundingFunctions;
+    [Test]
+    procedure LogarithmBases;
+    [Test]
+    procedure RejectsDuplicateSelectAlias;
+    [Test]
     [TestCase('Empty WHERE','where')]
     [TestCase('Empty GROUP BY','group by')]
     [TestCase('Empty SORT BY','sort by')]
@@ -49,6 +61,8 @@ type
     procedure NestedSelect;
     [Test]
     procedure SummaryHaving;
+    [Test]
+    procedure SummaryHavingUsesMeasureAlias;
     [Test]
     procedure StatisticalAggregates;
     [Test]
@@ -193,6 +207,140 @@ begin
   Assert.AreEqual(InsideSum,OutsideSum,1E-8);
 end;
 
+procedure TSQLParser_Test.SortDistinctExpressionByAlias;
+const
+  SQL='select distinct year(orders.orderdate) as O sort by O';
+
+  procedure CheckOrder(const Query:String; const Descending:Boolean);
+  var
+    Data : TDataItem;
+    Row : Integer;
+  begin
+    Data:=TBISQL.From(Samples.Orders,Query);
+    try
+      Assert.IsNotNull(Data,Query);
+      Data.Load(Data.AsTable);
+      Assert.AreEqual<Integer>(1,Data.Items.Count,Query);
+      Assert.AreEqual('O',Data[0].Name,Query);
+      Assert.AreEqual<Int64>(3,Data.Count,Query);
+      for Row:=1 to Data.Count-1 do
+          if Descending then
+             Assert.IsTrue(Data[0].NumberAt(Row-1)>Data[0].NumberAt(Row),Query)
+          else
+             Assert.IsTrue(Data[0].NumberAt(Row-1)<Data[0].NumberAt(Row),Query);
+    finally
+      Data.Free;
+    end;
+  end;
+
+begin
+  CheckOrder(SQL,False);
+  CheckOrder(SQL+' descending',True);
+end;
+
+procedure TSQLParser_Test.WhereUsesSelectAlias;
+var Data : TDataItem;
+begin
+  Data:=TBISQL.From(Samples.Orders,
+    'select distinct year(orders.orderdate) as O where o >= 1997 sort by O');
+  try
+    Assert.IsNotNull(Data);
+    Data.Load(Data.AsTable);
+    Assert.AreEqual<Int64>(2,Data.Count);
+    Assert.AreEqual('O',Data[0].Name);
+    Assert.AreEqual(1997.0,Data[0].NumberAt(0),0.0);
+    Assert.AreEqual(1998.0,Data[0].NumberAt(1),0.0);
+  finally
+    Data.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.SelectAliasesInExpressions;
+var Source, Data : TDataItem;
+begin
+  Source:=TDataItem.Create(True);
+  try
+    Source.Items.Add('Quantity',TDataKind.dkInt32);
+    Source.Items.Add('UnitPrice',TDataKind.dkInt32);
+    Source.Append([2,10]);
+    Source.Append([3,12]);
+
+    Data:=TBISQL.From(Source,
+      'select Quantity * UnitPrice as Import, Import * 0.21 as IVA, Import + IVA as Total');
+    try
+      Data.Load(Data.AsTable);
+      Assert.AreEqual<Int64>(2,Data.Count);
+      Assert.AreEqual('Total',Data[2].Name);
+      Assert.AreEqual(20.0,Data[0].NumberAt(0),1E-5);
+      Assert.AreEqual(4.20,Data[1].NumberAt(0),1E-5);
+      Assert.AreEqual(24.20,Data[2].NumberAt(0),1E-5);
+      Assert.AreEqual(43.56,Data[2].NumberAt(1),1E-5);
+    finally
+      Data.Free;
+    end;
+
+    Data:=TBISQL.From(Source,'select Quantity * UnitPrice as Import, sqrt(Import) as Arrel');
+    try
+      Data.Load(Data.AsTable);
+      Assert.AreEqual<Int64>(2,Data.Count);
+      Assert.AreEqual('Arrel',Data[1].Name);
+      Assert.AreEqual(Sqrt(20),Data[1].NumberAt(0),1E-5);
+      Assert.AreEqual(6.0,Data[1].NumberAt(1),1E-5);
+    finally
+      Data.Free;
+    end;
+  finally
+    Source.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.NumericRoundingFunctions;
+var Data : TDataItem;
+begin
+  Data:=TBISQL.From(Samples.Orders,
+    'select distinct floor(2.4+OrderID*0), ceil(2.4+OrderID*0), '+
+    'floor(-2.4+OrderID*0), ceiling(-2.4+OrderID*0)');
+  try
+    Data.Load(Data.AsTable);
+    Assert.AreEqual<Int64>(1,Data.Count);
+    Assert.AreEqual(2.0,Data[0].NumberAt(0),0.0);
+    Assert.AreEqual(3.0,Data[1].NumberAt(0),0.0);
+    Assert.AreEqual(-3.0,Data[2].NumberAt(0),0.0);
+    Assert.AreEqual(-2.0,Data[3].NumberAt(0),0.0);
+  finally
+    Data.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.LogarithmBases;
+var Data : TDataItem;
+begin
+  Data:=TBISQL.From(Samples.Orders,
+    'select distinct ln(exp(1)+OrderID*0), log2(8+OrderID*0), log(100+OrderID*0)');
+  try
+    Assert.IsNotNull(Data);
+    Data.Load(Data.AsTable);
+    Assert.AreEqual<Int64>(1,Data.Count);
+    Assert.AreEqual(1.0,Data[0].NumberAt(0),1E-6);
+    Assert.AreEqual(3.0,Data[1].NumberAt(0),1E-6);
+    Assert.AreEqual(2.0,Data[2].NumberAt(0),1E-6);
+  finally
+    Data.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.RejectsDuplicateSelectAlias;
+begin
+  Assert.WillRaiseWithMessageRegex(
+    procedure
+    var Data : TDataItem;
+    begin
+      Data:=TBISQL.From(Samples.Orders,'select OrderDate as O, OrderID as o where O > 0');
+      Data.Free;
+    end,
+    ESQLParser,'.*Duplicate SELECT alias.*');
+end;
+
 procedure TSQLParser_Test.RejectsInvalidSortModifier;
 begin
   Assert.WillRaise(
@@ -220,10 +368,10 @@ end;
 procedure TSQLParser_Test.NestedSelect;
 var Expected, Actual : TDataItem;
 begin
-  Expected:=TBISQL.From(Samples.Demo,'select City from Customers where Country = "France"');
+  Expected:=TBISQL.From(Samples.Demo,'select City as CustomerCity from Customers where Country = "France"');
   try
     Actual:=TBISQL.From(Samples.Demo,
-      'select City from (select City from Customers where Country = "France")');
+      'select CustomerCity from (select City as CustomerCity from Customers where Country = "France")');
     try
       Assert.IsNotNull(Expected);
       Assert.IsNotNull(Actual);
@@ -248,6 +396,25 @@ begin
     Assert.IsNotNull(Data);
     Data.Load(Data.AsTable);
     Assert.AreEqual<Int64>(0,Data.Count);
+  finally
+    Data.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.SummaryHavingUsesMeasureAlias;
+var
+  Data : TDataItem;
+  Row : Integer;
+begin
+  Data:=TBISQL.From(Samples.Demo,
+    'select Country, count(*) as Total from Customers group by Country having total > 10');
+  try
+    Assert.IsNotNull(Data);
+    Data.Load(Data.AsTable);
+    Assert.AreEqual<Int64>(3,Data.Count);
+    Assert.AreEqual('Total',Data[1].Name);
+    for Row:=0 to Data.Count-1 do
+        Assert.IsTrue(Data[1].Int64Data[Row]>10);
   finally
     Data.Free;
   end;

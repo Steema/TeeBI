@@ -88,7 +88,8 @@ const
 'sign(3) -> 1'+CRLF+
 'sqr(5) -> 25'+CRLF+
 'Exp( 10 ) -> 22026.4657948067'+CRLF+
-'Ln( 6.8 ) -> 2.76553474636298'+CRLF+
+'Ln( 6.8 ) -> 1.91692261218206'+CRLF+
+'Log2( 6.8 ) -> 2.76553474636298'+CRLF+
 'log( 10000) -> 4'+CRLF+
 '(5*4) + sqr(3) - sqrt(36) -> 23'+CRLF+
 'Date("5/5/2015") -> 5/5/2015'+CRLF+   // <-- Warning, Variant To Date swaps month and day

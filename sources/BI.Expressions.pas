@@ -735,6 +735,7 @@ class function TDataExpression.KindOf(const Expression:TExpression):TDataKind;
        result:=dkUnknown;
   end;
 
+var RightKind : TDataKind;
 begin
   if Expression=nil then
      result:=dkUnknown
@@ -744,7 +745,23 @@ begin
   else
   if Expression is TArithmeticExpression then
   begin
-    result:=TDataExpression.KindOf(TArithmeticExpression(Expression).Left); // also consider Right?
+    result:=TDataExpression.KindOf(TArithmeticExpression(Expression).Left);
+    RightKind:=TDataExpression.KindOf(TArithmeticExpression(Expression).Right);
+
+    if result in [dkInt32,dkInt64,dkSingle,dkDouble,dkExtended] then
+    begin
+      if RightKind=dkExtended then
+         result:=dkExtended
+      else
+      if (RightKind=dkDouble) and (result<>dkExtended) then
+         result:=dkDouble
+      else
+      if (RightKind=dkSingle) and (result in [dkInt32,dkInt64]) then
+         result:=dkSingle
+      else
+      if (RightKind=dkInt64) and (result=dkInt32) then
+         result:=dkInt64;
+    end;
 
     // Special case for division, type kind should be promoted to floating point,
     // to consider potential decimals in the division result.

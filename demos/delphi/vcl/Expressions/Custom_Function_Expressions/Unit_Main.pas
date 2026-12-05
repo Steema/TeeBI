@@ -21,7 +21,7 @@ type
     procedure TestParsing;
     procedure TestSQL;
   public
-    { Public declarations }
+    procedure VerifyAutoRun;
   end;
 
 var
@@ -134,6 +134,24 @@ begin
   BIGrid1.Data:=SampleXY;
 
   TestSQL;
+end;
+
+procedure TCustomFuncTest.VerifyAutoRun;
+var
+  Data : TDataItem;
+  Row : Integer;
+begin
+  Data:=BIGrid2.Data;
+  if Data=nil then
+     raise Exception.Create('The custom function query returned no result');
+
+  Data.Load(Data.AsTable);
+  if (Data.Count<>10) or (Data.Items.Count<>4) then
+     raise Exception.Create('Unexpected custom function result dimensions');
+
+  for Row:=0 to Data.Count-1 do
+      if Abs(Data[0].NumberAt(Row)-Data[3].NumberAt(Row))>1E-10 then
+         raise Exception.CreateFmt('Hypot differs from the square-root expression at row %d',[Row]);
 end;
 
 procedure TCustomFuncTest.FormDestroy(Sender: TObject);
