@@ -41,7 +41,7 @@ type
     procedure DestroyExampleData;
     procedure ShowMasterDetail(const AMaster,ADetail:TDataItem);
   public
-    { Public declarations }
+    procedure VerifyAutoRun;
   end;
 
 var
@@ -168,6 +168,26 @@ begin
      CreateMasterDetail_Embedded
   else
      BIGrid1.Data:=CreateExample(LBExample.ItemIndex);
+end;
+
+procedure TFormManual.VerifyAutoRun;
+var Index : Integer;
+begin
+  if LBExample.Items.Count=0 then
+     raise Exception.Create('No manual data examples are available');
+
+  for Index:=0 to LBExample.Items.Count-1 do
+  begin
+    LBExample.ItemIndex:=Index;
+    LBExampleClick(LBExample);
+    if (BIGrid1.Data=nil) or ((BIGrid1.Data.Count=0) and (BIGrid1.Data.Items.Count=0)) then
+       raise Exception.Create('No data in '+LBExample.Items[Index]);
+
+    if BIGrid2.Visible then
+       if (BIGrid2.Data=nil) or (BIGrid2.Data.Count=0) or
+          (TBIDataSet(BIGrid2.DataSource.DataSet).Master<>BIGrid1.DataSource.DataSet) then
+          raise Exception.Create('Invalid master-detail data in '+LBExample.Items[Index]);
+  end;
 end;
 
 end.

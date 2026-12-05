@@ -24,5 +24,12 @@ BIGrid1.Data  := Data2;     // Show results at Grid
 BIChart1.Data := Data2;    // Show results at Chart
 ```
 
+### Unattended smoke test
+
+Run `TeeBI_StartHere.exe --autorun` with the executable's directory as the working
+directory. The demo loads the sample CSV and verifies that the stock summary
+returns rows. It exits with code 0 on success or 1 on error, and writes the
+result to standard output or the error message to standard error when redirected.
+
 
 

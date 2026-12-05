@@ -98,7 +98,7 @@ type
     procedure Recalculate(const AQuery:TDataProvider);
     procedure VerifySQL;
   public
-    { Public declarations }
+    procedure VerifyAutoRun;
   end;
 
 var
@@ -272,6 +272,30 @@ end;
 procedure TTestSQLQueries.FormDestroy(Sender: TObject);
 begin
   BIGrid1.Data.Free;
+end;
+
+procedure TTestSQLQueries.VerifyAutoRun;
+var Data : TDataItem;
+begin
+  if ListBox1.Items.Count=0 then
+     raise Exception.Create('No sample queries are available');
+
+  CBVerifySQL.Checked:=False;
+  ListBox1.ItemIndex:=0;
+  ListBox1Click(ListBox1);
+
+  Data:=TBISQL.From(Samples.Demo,Memo1.Text);
+  try
+    if (Data=nil) or (BIGrid1.Data=nil) then
+       raise Exception.Create('The sample query returned no result');
+
+    Data.Load(Data.AsTable);
+    BIGrid1.Data.Load(BIGrid1.Data.AsTable);
+    if (BIGrid1.Data.Count=0) or (not TDataCompare.Same(BIGrid1.Data,Data)) then
+       raise Exception.Create('The sample query and generated SQL returned different results');
+  finally
+    Data.Free;
+  end;
 end;
 
 procedure TTestSQLQueries.Recalculate(const AQuery:TDataProvider);

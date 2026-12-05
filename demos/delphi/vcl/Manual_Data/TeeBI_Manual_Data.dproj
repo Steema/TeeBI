@@ -136,6 +136,7 @@
             <FormType>dfm</FormType>
         </DCCReference>
         <DCCReference Include="Unit_Examples.pas"/>
+        <DCCReference Include="..\..\..\BI.Demo.AutoRun.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

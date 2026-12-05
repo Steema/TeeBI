@@ -63,7 +63,7 @@ type
 
     procedure RefreshQuery;
   public
-    { Public declarations }
+    procedure VerifyAutoRun;
   end;
 
 var
@@ -106,6 +106,12 @@ begin
 
   BIGrid1.Data  := Data2;     // Show results at Grid
   BIChart1.Data := Data2;    // Show results at Chart
+end;
+
+procedure TMainForm.VerifyAutoRun;
+begin
+  if (Data2=nil) or (Data2.Count=0) then
+     raise Exception.Create('The stock summary returned no rows');
 end;
 
 procedure TMainForm.Button1Click(Sender: TObject);
