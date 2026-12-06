@@ -100,7 +100,7 @@ uses
   VCLBI.Chart.Plugin,
   {$ENDIF}
 
-  System.SysUtils, BI.Html;
+  System.SysUtils, SyncObjs, BI.Html;
 
 {$IFDEF TEEPRO}
 function FindThemeClass(const S:String):TChartThemeClass;
@@ -166,6 +166,8 @@ begin
      ShowMarks(StrToBoolDef(tmpText,True));
 end;
 
+var Critical : TCriticalSection=nil;
+
 class function TBIWebCommonChart.ChartFromCursor(var ACursor: TDataCursor;
                     const Params : TStrings;
                     const AWidth, AHeight: Integer;
@@ -173,6 +175,8 @@ class function TBIWebCommonChart.ChartFromCursor(var ACursor: TDataCursor;
 
 begin
   result:=TBIChart.Create(nil);
+
+  result.Chart.BufferedDisplay:=True;
 
   {$IFDEF TEEPRO}
   if AUseTheme then
@@ -230,7 +234,11 @@ begin
   if SameText(AFormat,'.JPG') or SameText(AFormat,'.JPEG') then
      tmp:=TJPEGExportFormat.Create
   else
-     tmp:=TPNGExportFormat.Create;
+  begin
+    tmp:=TPNGExportFormat.Create;
+    // PNG is lossless at every level. Prefer lower request latency.
+    TPNGExportFormat(tmp).Compression:=3;
+  end;
   {$ELSE}
      tmp:=TBMPExportFormat.Create;
   {$ENDIF}
@@ -304,7 +312,12 @@ var w,h : Integer;
 begin
   GetWidthHeight(Params,w,h);
 
-  tmp:=ChartToStream(Cursor,Params,AExtension,w,h);
+  Critical.Enter;
+  try
+    tmp:=ChartToStream(Cursor,Params,AExtension,w,h);
+  finally
+    Critical.Leave;
+  end;
 
   ReturnStream(tmp,Context,AContent);
 end;
@@ -401,6 +414,7 @@ begin
     tmpSVG.Panel:=AChart;
 
     tmpSVG.Headless:=True;
+    tmpSVG.Compact:=True;
 
     AContext.ContentText:=tmpSVG.SVG.Text;
     AContext.ContentType:='image/svg+xml';
@@ -563,5 +577,8 @@ begin
 end;
 
 initialization
+  Critical:=TCriticalSection.Create;
   RegisterTeeStandardSeries;
+finalization
+  Critical.Free;
 end.
