@@ -184,6 +184,47 @@ begin
   end;
 end;
 
+procedure ReturnDataInfo(const AContext:TWebContext; const AData:TDataItem);
+var Sizes : TDataInfo.TDataSizes;
+begin
+  Sizes:=TDataInfo.Sizes(AData);
+  AContext.ContentType:='text/html; charset=utf-8';
+  AContext.ContentText:=
+    ' Tables  : '+TCommonUI.ThousandsToString(Sizes.Tables)+'<br>'+
+    ' Columns : '+TCommonUI.ThousandsToString(Sizes.Columns)+'<br>'+
+    ' Rows    : '+TCommonUI.ThousandsToString(Sizes.Rows)+'<br>'+
+    ' Cells   : '+TCommonUI.ThousandsToString(Sizes.Cells)+'<br>';
+end;
+
+procedure ReturnFieldValues(const AContext:TWebContext; const AData:TDataItem);
+var Values : TJSONArray;
+    Field : TDataItem;
+    Row : TInteger;
+begin
+  Field:=nil;
+  if AData.AsTable then
+  begin
+    if AData.Items.Count=1 then
+       Field:=AData.Items[0];
+  end
+  else
+  if AData.Kind<>dkUnknown then
+     Field:=AData;
+
+  Values:=TJSONArray.Create;
+  try
+    if Field<>nil then
+       for Row:=0 to Field.Count-1 do
+           if not Field.Missing[Row] then
+              Values.Add(Field.DataToString(Row));
+
+    AContext.ContentType:='application/json; charset=utf-8';
+    AContext.ContentText:=Values.ToJSON;
+  finally
+    Values.Free;
+  end;
+end;
+
 function TDefaultModule.ReturnNormal(const AContext:TWebContext;
                                      const AParams:TStrings;
                                      const AFormat:String;
@@ -200,6 +241,12 @@ begin
 
     if result then
     try
+      if SameText(AFormat,'values') then
+         ReturnFieldValues(AContext,Cursor.Data)
+      else
+      if SameText(AFormat,'info') then
+         ReturnDataInfo(AContext,Cursor.Data)
+      else
       if AFormat='' then
          AContext.ResponseStream:=CursorToBothStream(Cursor,AParams)
       else
@@ -231,10 +278,122 @@ begin
      end;
 end;
 
+type
+  TJsonItem=record
+  public
+    Field : String;
+    Path : String;
+    DateFormat : String; // Year, Month...
+    Distinct : Boolean;
+    Ascending : String;  // ascending, descending
+    Operation : String; // Count, Sum...
+    // CaseSensitive : Boolean
+
+    function FullField:String;
+    function PathAndField:String; inline;
+  end;
+
+  TJsonItems=Array of TJsonItem;
+
+function TJsonItem.PathAndField: string;
+begin
+  result:=Path+Field;
+end;
+
+function TJsonItem.FullField: string;
+begin
+  result:=PathAndField;
+
+  if DateFormat<>'' then
+     result:=DateFormat+'('+result+')';
+
+  if Operation<>'' then
+     result:=Operation+'('+result+')';
+end;
+
 procedure TDefaultModule.ProcessSingleData(const AData:TDataItem;
                                          const AContext: TWebContext;
                                          Format:String;
                                          const Params:TStrings);
+
+  function FixQuotes(const S:String):String;
+  begin
+    if Pos(' ',S)>0 then
+       result:='"'+S+'"'
+    else
+       result:=S;
+  end;
+
+  function ParseItems(var AData:TDataItem; const AJsonStr: string; const IsMeasure:Boolean):TJsonItems;
+  var
+    LJsonValue: TJSONValue;
+    LJsonArray, LPathArray: TJSONArray;
+    LItem: TJSONObject;
+    tmp : String;
+    L, I: Integer;
+  begin
+    result:=nil;
+    L:=0;
+
+    LJsonValue := TJSONObject.ParseJSONValue(AJsonStr);
+    try
+      if LJsonValue is TJSONArray then
+      begin
+        LJsonArray := TJSONArray(LJsonValue);
+
+        for var LElement in LJsonArray do
+        begin
+          LItem := LElement as TJSONObject;
+
+          SetLength(result,L+1);
+
+          result[L].Field:=LItem.GetValue<string>('field');
+
+          if LItem.TryGetValue<string>('distinct',tmp) then
+             if tmp<>'' then
+                result[L].Distinct:=SameText(tmp,'true');
+
+          if LItem.TryGetValue<string>('direction',tmp) then
+             if tmp<>'' then
+                result[L].Ascending:=tmp;
+
+          result[L].Path:='';
+
+          LPathArray := LItem.GetValue<TJSONArray>('path');
+
+          if LPathArray.Count>1 then
+          begin
+            if SameText(AData.Name,LPathArray.Items[0].Value) then
+               for I := 1 to LPathArray.Count - 2 do
+               begin
+                 tmp:=FixQuotes(LPathArray.Items[I].Value);
+
+                 if IsMeasure then
+                 begin
+                   if AData<>nil then
+                      AData:=AData.Item[tmp];
+                 end
+                 else
+                   result[L].Path:=tmp+'.'+result[L].Path;
+               end;
+          end;
+
+          if LItem.TryGetValue<string>('dateFormat',tmp) then
+             if tmp<>'' then
+                result[L].DateFormat:=tmp;
+
+          if LItem.TryGetValue<string>('operation',tmp) then
+             if tmp<>'' then
+                result[L].Operation:=tmp;
+
+          Inc(L);
+        end;
+      end;
+    finally
+      LJsonValue.Free;
+    end;
+  end;
+
 var T1 : TStopwatch;
 
   procedure AddHistory(const ATag,AText:String; const AResult:Boolean);
@@ -246,6 +405,9 @@ var T1 : TStopwatch;
   var tmpSum : TDataItem;
   begin
     tmpSum:=TBISQL.SummaryOf(AData,ASummary,Params.Values['having'],Params.Values['summaryfilter']);
+
+    //TrySort(tmp,tmpSum);
+
     AddHistory('summary',ASummary,ReturnNormal(AContext,Params,Format,tmpSum,'summary',ASummary));
  end;
 
@@ -253,6 +415,9 @@ var T1 : TStopwatch;
   var tmpQuery : TDataItem;
   begin
     tmpQuery:=TBISQL.QueryOf(AData,AQuery,Params.Values['filter'],Params.Values['distinct']);
+
+    //TrySort(tmp,tmpQuery);
+
     AddHistory('query',AQuery,ReturnNormal(AContext,Params,Format,tmpQuery,'query',AQuery));
   end;
 
@@ -307,6 +472,13 @@ var T1 : TStopwatch;
   var tmpData,
       tmpCommand : String;
   begin
+    if SameText(Format,'info') then
+    begin
+      ReturnDataInfo(AContext,AData);
+      AddHistory('info','',AData<>nil);
+      Exit;
+    end;
+
     if AData=nil then
     begin
       tmpCommand:='data';
@@ -326,77 +498,64 @@ var T1 : TStopwatch;
     AContext.ContentText:=TDataTree.AsJSON(AData);
   end;
 
-  function FixQuotes(const S:String):String;
-  begin
-    if Pos(' ',S)>0 then
-       result:='"'+S+'"'
-    else
-       result:=S;
-  end;
+  function IsQueryEx:Boolean;
+  var Rows, //Cols,
+      Measures : TJsonItems;
 
-  function ParseItems(var AData:TDataItem; const AJsonStr: string; IsMeasure:Boolean):String;
-  var
-    LJsonValue: TJSONValue;
-    LJsonArray, LPathArray: TJSONArray;
-    LItem: TJSONObject;
-    tmp,
-    tmpDate,
-    LField : String;
-    I: Integer;
-  begin
-    result:='';
-
-    LJsonValue := TJSONObject.ParseJSONValue(AJsonStr);
-    try
-      if LJsonValue is TJSONArray then
+      function SQL:String;
+      var t : Integer;
+          tmp : TJsonItems;
+          tmpData : TDataItem;
       begin
-        LJsonArray := TJSONArray(LJsonValue);
+        result:='';
 
-        for var LElement in LJsonArray do
+        for t:=0 to High(Measures) do
         begin
-          LItem := LElement as TJSONObject;
-          LField:=LItem.GetValue<string>('field');
-
-          LPathArray := LItem.GetValue<TJSONArray>('path');
-
-           if LPathArray.Count>1 then
-          begin
-            if SameText(AData.Name,LPathArray.Items[0].Value) then
-               for I := 1 to LPathArray.Count - 2 do
-               begin
-                 tmp:=FixQuotes(LPathArray.Items[I].Value);
-
-                 if IsMeasure then
-                    AData:=AData.Item[tmp]
-                 else
-                    LField:=tmp+'.'+LField;
-               end;
-          end;
-
           if result<>'' then
-             result:=result+',';
+             result:=result+', ';
 
-          if LItem.TryGetValue<string>('dateFormat',tmpDate) then
-             if tmpDate<>'' then
-                LField:=tmpDate+'('+LField+')';
+          result:=result+Measures[t].FullField;
+        end;
 
-          if IsMeasure then
-             result:=result+LItem.GetValue<string>('operation')+'('+LField+')'
+        for t:=0 to High(Rows) do
+        begin
+          if (t=0) and (Measures<>nil) then
+             result:=result+' group by '
           else
-             result:=result+LField;
+          if (t>0) then
+             result:=result+', ';
+
+          if (Measures=nil) and Rows[t].Distinct then
+             result:=result+' distinct ';
+
+          result:=result+Rows[t].FullField;
+        end;
+
+        tmpData:=AData;
+
+        tmp:=ParseItems(tmpData,Params.Values['filter'],False);
+
+        if tmp<>nil then
+        begin
+          result:=result+' where ';
+
+//          for t:=0 to High(tmp) do
+//              result:=result+tmp[t].Field+' '+tmp[t].Ascending;
+        end;
+
+        tmp:=ParseItems(tmpData,Params.Values['order'],False);
+
+        if tmp<>nil then
+        begin
+          result:=result+' sort by ';
+
+          for t:=0 to High(tmp) do
+              result:=result+tmp[t].PathAndField+' '+tmp[t].Ascending;
         end;
       end;
-    finally
-      LJsonValue.Free;
-    end;
-  end;
 
-  function IsSummaryEx:Boolean;
-  var tmp,
-      Rows, //Cols,
-      Measures : String;
+  var tmpBI : TBIQuery;
       tmpData : TDataItem;
-      tmpBI : TBIQuery;
   begin
     tmpData:=AData;
 
@@ -404,42 +563,17 @@ var T1 : TStopwatch;
     //Cols:=ParseItems(tmpData,Params.Values['columns'],False);
     Measures:=ParseItems(tmpData,Params.Values['measures'],True);
 
-    result:=(Rows<>'') {or (Cols<>'')} or (Measures<>'');
+    result:=(Rows<>nil) {or (Cols<>nil)} or (Measures<>nil);
 
     if result then
     begin
-      if Measures='' then
-      begin
-        tmpBI:=TBIQuery.Create(nil);
-        try
-          tmpBI.Parse(tmpData, Rows);
-          AddHistory('queryEx',Rows,ReturnNormal(AContext,Params,Format,tmpBI.Calculate,'queryEx',Rows));
-        finally
-          tmpBI.Free;
-        end
-      end
-      else
-      begin
-        tmp:=Measures;
+      tmpBI:=TBIQuery.Create(nil);
+      try
+        tmpBI.Parse(tmpData,SQL);
 
-        if Rows<>'' then
-        begin
-          if tmp<>'' then
-             tmp:=tmp+';';
-
-          tmp:=tmp+Rows;
-        end;
-
-        {
-        if Cols<>'' then
-        begin
-          if tmp<>'' then
-             tmp:=tmp+';';
-
-          tmp:=tmp+Cols;
-        end;
-        }
-        ReturnSummary(tmpData,tmp);
+        AddHistory('queryEx',SQL,ReturnNormal(AContext,Params,Format,tmpBI.Calculate,'queryEx',SQL));
+      finally
+        tmpBI.Free;
       end;
     end;
   end;
@@ -477,7 +611,7 @@ begin
           Format:='.json';
         end
         else
-        if not IsSummaryEx then
+        if not IsQueryEx then
            ReturnData;
       end;
     end;
@@ -827,13 +961,12 @@ procedure TDefaultModule.ReturnCursor(const AContext: TWebContext;
       result:=result+'</ul></div>';
   end;
 
-  function ExportHTMLHeader:String;
+  function ExportHTMLHeader(out ANavigator:String):String;
   var tmpButton,
       tmpButtonDisabled,
 
       tmpExport,
-      tmpSearch,
-      tmpNav : String;
+      tmpSearch : String;
   begin
     result:=GetCSS(Params.Values['css']);
 
@@ -853,18 +986,18 @@ procedure TDefaultModule.ReturnCursor(const AContext: TWebContext;
     end;
 
     if AURL='' then
-       tmpNav:=TBIHtmlHelper.Navigator(ACursor,URLFromParams('start'),tmpButton,tmpButtonDisabled)
+       ANavigator:=TBIHtmlHelper.Navigator(ACursor,URLFromParams('start'),tmpButton,tmpButtonDisabled)
     else
-       tmpNav:=TBIHtmlHelper.Navigator(ACursor,AURL,tmpButton,tmpButtonDisabled);
+       ANavigator:=TBIHtmlHelper.Navigator(ACursor,AURL,tmpButton,tmpButtonDisabled);
 
     tmpExport:=GetExportCode;
     tmpSearch:=GetSearchCode(Params.Values['search']);
 
-    if (tmpNav<>'') or (tmpExport<>'') or (tmpSearch<>'') then
-       result:=result+tmpNav+tmpExport+tmpSearch+TBIHtmlHelper.Return;
+    if (ANavigator<>'') or (tmpExport<>'') or (tmpSearch<>'') then
+       result:=result+ANavigator+tmpExport+tmpSearch+TBIHtmlHelper.Return;
   end;
 
-var tmp : String;
+var tmp, tmpNav : String;
     tmpTotals : TDataItem;
 begin
   try
@@ -873,13 +1006,17 @@ begin
     {$ENDIF}
     begin
       if SameText(AFormat,'.htm') then
-         tmp:=ExportHTMLHeader
+         tmp:=ExportHTMLHeader(tmpNav)
       else
          tmp:='';
 
       tmpTotals:=TotalsOf(Params,ACursor);
       try
-        AContext.ContentText:=tmp+CursorToText(ACursor,AFormat,GetText,tmpTotals);
+        tmp:=tmp+CursorToText(ACursor,AFormat,GetText,tmpTotals);
+        if tmpNav<>'' then
+           tmp:=tmp+TBIHtmlHelper.Return+tmpNav;
+
+        AContext.ContentText:=tmp;
       finally
         tmpTotals.Free;
       end;
