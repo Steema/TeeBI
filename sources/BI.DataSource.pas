@@ -2021,38 +2021,80 @@ function TBIFileImporter.Load(const AName:String):TDataItem;
     end;
   end;
 
-var tmpName : String;
+  function ResolvePath(const APath:String; const IsFolder:Boolean):String;
+  var Parent, Name, Candidate : String;
+      Entries : TStringDynArray;
+  begin
+    result:='';
+
+    if IsFolder then
+    begin
+      if TDirectory.Exists(APath) then
+         Exit(APath);
+    end
+    else
+    if TFile.Exists(APath) then
+       Exit(APath);
+
+    Parent:=TPath.GetDirectoryName(APath);
+    if not TDirectory.Exists(Parent) then
+       Exit;
+
+    Name:=TPath.GetFileName(APath);
+    if IsFolder then
+       Entries:=TDirectory.GetDirectories(Parent)
+    else
+       Entries:=TDirectory.GetFiles(Parent);
+
+    for Candidate in Entries do
+      if SameText(TPath.GetFileName(Candidate),Name) then
+      begin
+        if result<>'' then
+           raise EBIException.CreateFmt('Ambiguous dataset name: %s',[AName]);
+
+        result:=Candidate;
+      end;
+  end;
+
+var tmpName, StructureFile, DataFile, Folder : String;
 begin
   tmpName:=TStore.FullPath(FStore,AName);
+  StructureFile:=ResolvePath(tmpName+TPersistence.Extension,False);
+  DataFile:=ResolvePath(tmpName+TDataPersistence.Extension,False);
 
-  if TFile.Exists(tmpName+TDataPersistence.Extension) then
+  result:=nil;
+  if (StructureFile<>'') and (DataFile<>'') then
   begin
-    // Two data files, *.bi and *.databi
-    result:=TPersistence.Load(tmpName+TPersistence.Extension);
-
+    result:=TPersistence.Load(StructureFile);
     if result<>nil then
-    begin
+    try
       result.Name:=AName;
-      TDataPersistence.Load(tmpName+TDataPersistence.Extension,result,True);
+      TDataPersistence.Load(DataFile,result,True);
+    except
+      result.Free;
+      raise;
     end;
   end
   else
-  if TFile.Exists(tmpName+TPersistence.Extension) then
+  if StructureFile<>'' then
      // Single file (only *.bi) containing both structure and data
-     result:=TDataItemPersistence.Load(tmpName+TPersistence.Extension)
-  else
-     result:=nil;
+     result:=TDataItemPersistence.Load(StructureFile);
 
-  // Folder exists with same data name?
-  if TDirectory.Exists(tmpName) then
-  begin
-    if result=nil then
+  try
+    Folder:=ResolvePath(tmpName,True);
+    if Folder<>'' then
     begin
-      result:=TDataItem.Create;
-      result.Name:=TPath.GetFileName(tmpName);
-    end;
+      if result=nil then
+      begin
+        result:=TDataItem.Create;
+        result.Name:=TPath.GetFileName(Folder);
+      end;
 
-    AppendSubItems(result,tmpName);
+      AppendSubItems(result,Folder);
+    end;
+  except
+    result.Free;
+    raise;
   end;
 end;
 
