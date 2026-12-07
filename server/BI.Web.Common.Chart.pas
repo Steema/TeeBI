@@ -23,7 +23,7 @@ uses
   FMXTee.Store,
   {$ENDIF}
 
-  FMXTee.Series, FMXBI.Chart,
+  FMXTee.Series, FMXTee.Engine, FMXBI.Chart,
 
   {$ELSE}
 
@@ -100,7 +100,7 @@ uses
   VCLBI.Chart.Plugin,
   {$ENDIF}
 
-  System.SysUtils, SyncObjs, BI.Html;
+  System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
 
 {$IFDEF TEEPRO}
 function FindThemeClass(const S:String):TChartThemeClass;
@@ -142,8 +142,35 @@ procedure ApplyChartFormat(const AChart:TChart; const AParams:TStrings);
         AChart.Series[t].Marks.Visible:=AValue;
   end;
 
+  procedure ApplySeriesType(const AValue:String);
+  var t : Integer;
+      tmpClass : TChartSeriesClass;
+      tmpSeries : TChartSeries;
+  begin
+    case IndexText(Trim(AValue),['bar','line','area','point','pie']) of
+      0: tmpClass:=TBarSeries;
+      1: tmpClass:=TLineSeries;
+      2: tmpClass:=TAreaSeries;
+      3: tmpClass:=TPointSeries;
+      4: tmpClass:=TPieSeries;
+    else
+      Exit;
+    end;
+
+    for t:=AChart.SeriesCount-1 downto 0 do
+    begin
+      tmpSeries:=AChart.Series[t];
+
+      if tmpSeries.ClassType<>tmpClass then
+         ChangeSeriesType(tmpSeries,tmpClass);
+    end;
+  end;
+
 var tmpText : String;
 begin
+  if HasText('series',tmpText) then
+     ApplySeriesType(tmpText);
+
   if AParams.Values['width']<>'' then
      AChart.Width:={$IFDEF FMX}StrToFloatDef{$ELSE}StrToIntDef{$ENDIF}(AParams.Values['width'],AChart.Width);
 

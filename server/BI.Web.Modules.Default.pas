@@ -1228,34 +1228,39 @@ class function TDataTree.AsJSON(const AData: TDataItem): String;
     result:={$IFDEF FPC}AnsiDequotedStr(Trim(AName),Quote){$ELSE}AName.Trim.DeQuotedString(Quote){$ENDIF};
   end;
 
-  function Get(const AData:TDataItem):String;
-  var t : Integer;
+  function Get(const Node:TDataItem):TJSONObject;
+  var Items : TJSONArray;
+      t : Integer;
   begin
-    result:='{ "name": "'+CleanName(AData.Name)+'", ';
+    result:=TJSONObject.Create;
+    try
+      result.AddPair('name',CleanName(Node.Name));
 
-    if AData.Items.Count>0 then
-    begin
-      result:=result+'"items": [';
-
-      for t:=0 to AData.Items.Count-1 do
+      if Node.Items.Count>0 then
       begin
-        result:=result+Get(AData.Items[t]);
+        Items:=TJSONArray.Create;
+        result.AddPair('items',Items);
 
-        if t<AData.Items.Count-1 then
-           result:=result+', ';
-      end;
-
-      result:=result+']';
-    end
-    else
-    if AData.Kind<>dkUnknown then
-       result:=result+'"kind": "'+AData.Kind.ToString+'"';
-
-    result:=result+'}';
+        for t:=0 to Node.Items.Count-1 do
+            Items.AddElement(Get(Node.Items[t]));
+      end
+      else
+      if Node.Kind<>dkUnknown then
+         result.AddPair('kind',Node.Kind.ToString);
+    except
+      result.Free;
+      raise;
+    end;
   end;
 
+var Tree : TJSONObject;
 begin
-  result:=Get(AData);
+  Tree:=Get(AData);
+  try
+    result:=Tree.ToJSON;
+  finally
+    Tree.Free;
+  end;
 end;
 
 end.
