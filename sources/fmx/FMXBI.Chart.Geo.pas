@@ -308,7 +308,8 @@ var
         SetPolyValue(tmpShapes[t],AIndex);
   end;
 
-var t : Integer;
+var t,
+    tmpCount : Integer;
     tmp : TMasterDetail;
     tmpLink : TDataItem;
 begin
@@ -317,22 +318,33 @@ begin
 
   tmpLink:=TGeo.LinkedTo(AEntity);
 
-  HasEntity:=TMasterDetail.FindDetail(tmpLink.Parent,Entity);
-
-  if not HasEntity then
+  if tmpLink=nil then
+     HasEntity:=False
+  else
   begin
-    HasEntity:=TMasterDetail.FindMaster(tmpLink.Parent,tmp);
+    HasEntity:=TMasterDetail.FindDetail(tmpLink.Parent,Entity);
 
-    if HasEntity then
-       Entity:=tmp.Master;
+    if not HasEntity then
+    begin
+      HasEntity:=TMasterDetail.FindMaster(tmpLink.Parent,tmp);
+
+      if HasEntity then
+         Entity:=tmp.Master;
+    end;
   end;
 
-  for t:=0 to AData.Count-1 do
-    if not AData.Missing[t] then
-       if IsMulti then
-          FillMulti(t)
-       else
-          FillSingle(t);
+  tmpCount:=AData.Count;
+
+  if AEntity.Count<tmpCount then
+     tmpCount:=AEntity.Count;
+
+  if tmpCount>0 then
+    for t:=0 to tmpCount-1 do
+      if not AData.Missing[t] then
+         if IsMulti then
+            FillMulti(t)
+         else
+            FillSingle(t);
 end;
 
 procedure SetAllNull(const ASeries:TChartSeries);

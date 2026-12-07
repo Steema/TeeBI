@@ -284,7 +284,7 @@ implementation
 
 uses
   {$IFDEF FMX}
-  FMXTee.Canvas,
+  FMXTee.Canvas, FMXTee.Store,
 
   {$IFDEF TEEPRO}
   FMXBI.Chart.Financial, FMXBI.Chart.ThreeD,
@@ -2295,5 +2295,50 @@ begin
        IChart.DirectRefresh;
   end;
 end;
+
+type
+  TBITeeSource=class(TBIFileSource)
+  protected
+    function DoImportFile(const FileName:String):TDataArray; override;
+    function DoImportStream(const AExtension:String; const AStream:TStream):TDataArray; override;
+  public
+    class function Supports(const Extension:String):Boolean; override;
+  end;
+
+{ TBITeeSource }
+
+function TBITeeSource.DoImportFile(const FileName: String): TDataArray;
+var tmp : TStream;
+begin
+  tmp:=TFileStream.Create(FileName, fmOpenRead or fmShareDenyWrite);
+  try
+    result:=DoImportStream('.'+TeeMsg_TeeExtension,tmp);
+  finally
+    tmp.Free;
+  end;
+end;
+
+function TBITeeSource.DoImportStream(const AExtension: String;
+                                     const AStream: TStream): TDataArray;
+var tmp : TChart;
+begin
+  tmp:=TChart.Create(nil);
+  try
+    LoadChartFromStream(tmp,AStream);
+    result:=[TChartData.From(tmp)];
+  finally
+    tmp.Free;
+  end;
+end;
+
+class function TBITeeSource.Supports(const Extension: String): Boolean;
+begin
+  result:=SameText(Extension,'.'+TeeMsg_TeeExtension);
+end;
+
+initialization
+  TBIFileImporters.RegisterClass(TBITeeSource);
+finalization
+  TBIFileImporters.UnRegisterClass(TBITeeSource);
 
 end.

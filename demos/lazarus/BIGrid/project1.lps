@@ -2,275 +2,53 @@
 <CONFIG>
   <ProjectSession>
     <PathDelim Value="\"/>
-    <Version Value="9"/>
-    <Units Count="33">
-      <Unit0>
+    <Version Value="12"/>
+    <BuildModes Active="Default"/>
+    <Units>
+      <Unit>
         <Filename Value="project1.lpr"/>
+        <IsPartOfProject Value="True"/>
         <EditorIndex Value="-1"/>
-        <CursorPos Y="19"/>
-        <UsageCount Value="21"/>
-      </Unit0>
-      <Unit1>
+        <WindowIndex Value="-1"/>
+        <TopLine Value="-1"/>
+        <CursorPos X="-1" Y="-1"/>
+        <UsageCount Value="20"/>
+        <DefaultSyntaxHighlighter Value="Delphi"/>
+      </Unit>
+      <Unit>
         <Filename Value="unit1.pas"/>
+        <IsPartOfProject Value="True"/>
         <ComponentName Value="Form1"/>
         <HasResources Value="True"/>
         <ResourceBaseClass Value="Form"/>
         <UnitName Value="Unit1"/>
+        <CursorPos Y="35"/>
+        <UsageCount Value="20"/>
+        <Loaded Value="True"/>
+        <LoadedDesigner Value="True"/>
+        <DefaultSyntaxHighlighter Value="Delphi"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\sources\Lazarus\BI.Arrays.Strings.pas"/>
         <EditorIndex Value="-1"/>
-        <TopLine Value="15"/>
-        <CursorPos X="19" Y="23"/>
-        <UsageCount Value="21"/>
-      </Unit1>
-      <Unit2>
-        <Filename Value="e:\lazarus_Nightly\lazarus\lcl\dbgrids.pas"/>
-        <UnitName Value="DBGrids"/>
-        <EditorIndex Value="-1"/>
-        <UsageCount Value="10"/>
-      </Unit2>
-      <Unit3>
-        <Filename Value="e:\lazarus_Nightly\fpc\packages\graph\src\win32\graph.pp"/>
-        <UnitName Value="Graph"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="1488"/>
-        <CursorPos X="31" Y="1504"/>
-        <UsageCount Value="10"/>
-      </Unit3>
-      <Unit4>
-        <Filename Value="e:\lazarus_Nightly\fpc\rtl\win\wininc\defines.inc"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="1860"/>
-        <CursorPos X="18" Y="1880"/>
-        <UsageCount Value="10"/>
-      </Unit4>
-      <Unit5>
-        <Filename Value="..\..\..\Sources\Lazarus\BI_DataSource.pas"/>
-        <EditorIndex Value="-1"/>
-        <UsageCount Value="10"/>
-      </Unit5>
-      <Unit6>
-        <Filename Value="..\..\..\Sources\Lazarus\BI_VCL_Grid_DBGrid.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="264"/>
-        <CursorPos X="12" Y="278"/>
-        <UsageCount Value="10"/>
-      </Unit6>
-      <Unit7>
-        <Filename Value="e:\lazarus_Nightly\lazarus\lcl\grids.pas"/>
-        <UnitName Value="Grids"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="4047"/>
-        <CursorPos X="38" Y="4072"/>
-        <UsageCount Value="10"/>
-      </Unit7>
-      <Unit8>
-        <Filename Value="..\..\..\Sources\Lazarus\BI_Dataset.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="45"/>
-        <CursorPos Y="59"/>
-        <UsageCount Value="10"/>
-      </Unit8>
-      <Unit9>
-        <Filename Value="e:\lazarus12_64\lcl\controls.pp"/>
-        <UnitName Value="Controls"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="207"/>
-        <CursorPos X="11" Y="217"/>
-        <UsageCount Value="10"/>
-      </Unit9>
-      <Unit10>
-        <Filename Value="..\..\..\Sources\Lazarus\BI_Summary.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="2242"/>
-        <CursorPos X="33" Y="2268"/>
-        <UsageCount Value="10"/>
-      </Unit10>
-      <Unit11>
-        <Filename Value="..\..\..\Sources\Lazarus\BI_VCL_Grid.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="4"/>
-        <CursorPos X="20" Y="17"/>
-        <UsageCount Value="10"/>
-      </Unit11>
-      <Unit12>
-        <Filename Value="..\..\..\Sources\Lazarus\BI_Data_Search.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="334"/>
-        <CursorPos X="15" Y="348"/>
-        <UsageCount Value="10"/>
-      </Unit12>
-      <Unit13>
-        <Filename Value="..\..\..\Sources\Lazarus\BI_VCL_DataControl.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="363"/>
-        <CursorPos Y="365"/>
-        <UsageCount Value="10"/>
-      </Unit13>
-      <Unit14>
-        <Filename Value="..\..\..\..\Sources\Lazarus\BI_VCL_Grid_DBGrid.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="596"/>
-        <CursorPos X="15" Y="609"/>
-        <UsageCount Value="11"/>
-      </Unit14>
-      <Unit15>
-        <Filename Value="..\..\..\..\Sources\Lazarus\BI_VCL_DataViewer.pas"/>
-        <HasResources Value="True"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="80"/>
-        <CursorPos X="3" Y="100"/>
-        <UsageCount Value="10"/>
-      </Unit15>
-      <Unit16>
-        <Filename Value="..\..\..\..\Sources\Lazarus\BI_VCL_DataSelect.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="333"/>
-        <CursorPos Y="348"/>
-        <UsageCount Value="11"/>
-      </Unit16>
-      <Unit17>
-        <Filename Value="..\..\..\..\Sources\Lazarus\BI_VCL_DataManager.pas"/>
-        <ComponentName Value="DataManager"/>
-        <HasResources Value="True"/>
-        <ResourceBaseClass Value="Form"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="947"/>
-        <CursorPos Y="962"/>
-        <UsageCount Value="11"/>
-      </Unit17>
-      <Unit18>
-        <Filename Value="..\..\..\..\Sources\Lazarus\BI_Data.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="1156"/>
-        <CursorPos Y="1166"/>
-        <UsageCount Value="10"/>
-      </Unit18>
-      <Unit19>
-        <Filename Value="..\..\..\..\Sources\Lazarus\BI_Summary.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="1266"/>
-        <CursorPos Y="1278"/>
-        <UsageCount Value="10"/>
-      </Unit19>
-      <Unit20>
-        <Filename Value="..\..\..\..\Sources\Lazarus\BI_Arrays.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="4019"/>
-        <CursorPos Y="4033"/>
-        <UsageCount Value="10"/>
-      </Unit20>
-      <Unit21>
-        <Filename Value="..\..\..\..\Sources\Lazarus\BI_Data_Expressions.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="1330"/>
-        <CursorPos Y="1332"/>
-        <UsageCount Value="10"/>
-      </Unit21>
-      <Unit22>
-        <Filename Value="..\..\..\..\Sources\Lazarus\BI_DataSource.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="2018"/>
-        <CursorPos X="15" Y="2032"/>
-        <UsageCount Value="10"/>
-      </Unit22>
-      <Unit23>
-        <Filename Value="..\..\..\..\Sources\Lazarus\BI_Dataset.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="916"/>
-        <CursorPos Y="946"/>
-        <UsageCount Value="10"/>
-      </Unit23>
-      <Unit24>
-        <Filename Value="E:\lazarus12_64\fpc\3.0.0\source\packages\fcl-db\src\base\dataset.inc"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="1111"/>
-        <CursorPos Y="1125"/>
-        <UsageCount Value="10"/>
-      </Unit24>
-      <Unit25>
-        <Filename Value="E:\lazarus12_64\fpc\3.0.0\source\packages\fcl-db\src\base\db.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="1570"/>
-        <CursorPos X="22" Y="1583"/>
-        <UsageCount Value="10"/>
-      </Unit25>
-      <Unit26>
-        <Filename Value="E:\lazarus_Nightly\fpc\packages\fcl-db\src\base\bufdataset.pas"/>
-        <UnitName Value="BufDataset"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="1269"/>
-        <CursorPos X="8" Y="1293"/>
-        <UsageCount Value="10"/>
-      </Unit26>
-      <Unit27>
-        <Filename Value="E:\lazarus_Nightly\fpc\packages\fcl-db\src\base\db.pas"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="1596"/>
-        <CursorPos X="15" Y="1617"/>
-        <UsageCount Value="10"/>
-      </Unit27>
-      <Unit28>
-        <Filename Value="E:\lazarus_Nightly\fpc\packages\fcl-db\src\base\fields.inc"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="853"/>
-        <CursorPos X="2" Y="864"/>
-        <UsageCount Value="10"/>
-      </Unit28>
-      <Unit29>
-        <Filename Value="E:\lazarus_Nightly\fpc\packages\fcl-db\src\base\dataset.inc"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="664"/>
-        <CursorPos X="3" Y="672"/>
-        <UsageCount Value="10"/>
-      </Unit29>
-      <Unit30>
-        <Filename Value="..\..\..\..\Sources\Packages\TeeBI_Lazarus.pas"/>
-        <EditorIndex Value="-1"/>
-        <CursorPos X="3" Y="5"/>
+        <CursorPos Y="17"/>
         <UsageCount Value="10"/>
         <DefaultSyntaxHighlighter Value="Delphi"/>
-      </Unit30>
-      <Unit31>
-        <Filename Value="..\..\..\..\Sources\Packages\teebi.pas"/>
-        <EditorIndex Value="-1"/>
-        <UsageCount Value="10"/>
-        <DefaultSyntaxHighlighter Value="Delphi"/>
-      </Unit31>
-      <Unit32>
-        <Filename Value="..\..\..\..\Sources\Compiled\Lazarus0\Packages\TeeBI_Lazarus.pas"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\sources\Lazarus\BI.FPC.pas"/>
         <IsVisibleTab Value="True"/>
-        <CursorPos X="7" Y="5"/>
+        <EditorIndex Value="1"/>
+        <CursorPos X="8" Y="15"/>
         <UsageCount Value="10"/>
         <Loaded Value="True"/>
         <DefaultSyntaxHighlighter Value="Delphi"/>
-      </Unit32>
+      </Unit>
     </Units>
-    <JumpHistory Count="2" HistoryIndex="1">
-      <Position1>
-        <Filename Value="..\..\..\..\Sources\Compiled\Lazarus0\Packages\TeeBI_Lazarus.pas"/>
-      </Position1>
-      <Position2>
-        <Filename Value="..\..\..\..\Sources\Compiled\Lazarus0\Packages\TeeBI_Lazarus.pas"/>
-        <Caret Line="5" Column="3"/>
-      </Position2>
-    </JumpHistory>
+    <JumpHistory HistoryIndex="-1"/>
+    <RunParams>
+      <FormatVersion Value="2"/>
+      <Modes ActiveMode=""/>
+    </RunParams>
   </ProjectSession>
-  <Debugging>
-    <BreakPoints Count="1">
-      <Item1>
-        <Kind Value="bpkSource"/>
-        <WatchScope Value="wpsLocal"/>
-        <WatchKind Value="wpkWrite"/>
-        <Source Value="..\..\..\..\Sources\Lazarus\BI_Summary.pas"/>
-        <Line Value="1278"/>
-      </Item1>
-    </BreakPoints>
-    <Watches Count="2">
-      <Item1>
-        <Expression Value="aposition"/>
-      </Item1>
-      <Item2>
-        <Expression Value="length(index)"/>
-      </Item2>
-    </Watches>
-  </Debugging>
 </CONFIG>
