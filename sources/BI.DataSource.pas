@@ -301,6 +301,7 @@ type
     function Import(const Strings:TStrings):TDataArray; overload; virtual;
 
     function ImportFile(const FileName:String):TDataArray; overload; virtual;
+    function ImportFolder(const Folder:String):TDataArray;
     function ImportStream(const AFileName: String; const AStream:TStream): TDataArray;
 
     class function Supports(const Extension:String):Boolean; virtual;
@@ -708,18 +709,68 @@ function TBIFileSource.ImportZip(const FileName:String):TDataArray;
        result:=IDefinition['ZipPassword'];
   end;
 
-var t : Integer;
-    tmpFiles : TStringArray;
+  {$IFDEF FPC}
+  procedure DeleteFolder(const Folder:String);
+  var Name : String;
+  begin
+    for Name in TDirectory.GetDirectories(Folder) do
+        DeleteFolder(TPath.Combine(Folder,Name));
+
+    for Name in TDirectory.GetFiles(Folder,'*') do
+        SysUtils.DeleteFile(TPath.Combine(Folder,Name));
+
+    if not RemoveDir(Folder) then
+       RaiseLastOSError;
+  end;
+  {$ENDIF}
+
+var ID : TGUID;
+    Folder : String;
+begin
+  if CreateGUID(ID)<>0 then
+     raise EBIException.Create('Cannot create a temporary ZIP folder');
+
+  Folder:=TPath.Combine(TPath.GetTempPath,'TeeBI-Zip-'+GUIDToString(ID));
+  if not CreateDir(Folder) then
+     RaiseLastOSError;
+
+  try
+    TCompression.ExtractToFolder(FileName,Folder,Password,CallOnError);
+    result:=ImportFolder(Folder);
+  finally
+    {$IFDEF FPC}
+    DeleteFolder(Folder);
+    {$ELSE}
+    TDirectory.Delete(Folder,True);
+    {$ENDIF}
+  end;
+end;
+
+function TBIFileSource.ImportFolder(const Folder:String):TDataArray;
+var Path : String;
+    Data : TDataArray;
+    Item : TDataItem;
 begin
   result:=nil;
 
-  tmpFiles:=TCompression.DeCompress(FileName,Password,CallOnError);
   try
-    for t:=Low(tmpFiles) to High(tmpFiles) do
-        AppendData(result,ImportFile(tmpFiles[t]));
-  finally
-    for t:=Low(tmpFiles) to High(tmpFiles) do
-        {$IFNDEF FPC}System.{$ENDIF}SysUtils.DeleteFile(tmpFiles[t]);
+    for Path in GetFilesFrom(Folder,'','',False) do
+        AppendData(result,ImportFile(Path));
+
+    for Path in TDirectory.GetDirectories(Folder) do
+    begin
+      {$IFDEF FPC}
+      Data:=ImportFolder(TPath.Combine(Folder,Path));
+      {$ELSE}
+      Data:=ImportFolder(Path);
+      {$ENDIF}
+      Item:=Data.ToItem;
+      Item.Name:=TPath.GetFileName(Path);
+      result.Add(Item);
+    end;
+  except
+    result.FreeAll;
+    raise;
   end;
 end;
 
