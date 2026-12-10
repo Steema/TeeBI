@@ -656,6 +656,7 @@ procedure TBIQuery.Assign(Source: TPersistent);
     TBIFilterAccess(FFilter).ICustom:=ASummary.Filter;
 
     // !! ASummary.Having
+    SortBy.CopyFrom(ASummary.SortBy);
   end;
 
   procedure AssignSelect(const ASelect:TDataSelect);
