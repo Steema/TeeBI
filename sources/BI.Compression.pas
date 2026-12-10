@@ -47,6 +47,8 @@ type
 
   TCompressionPlugin=class abstract
   public
+    procedure ExtractToFolder(const AFileName, AFolder, APassword:String;
+                              const AError:TCompressionError); virtual;
     function Compress(const AStream:TStream; const AName:String):TMemoryStream; virtual; abstract;
     function DeCompress(const AStream:TStream; const AName:String):TMemoryStream; overload; virtual; abstract;
     function DeCompress(const AFileName:String;
@@ -70,6 +72,10 @@ type
                               const APassword:String='';
                               const AError:TCompressionError=nil):TStringArray; overload; static; inline;
 
+    class procedure ExtractToFolder(const AFileName, AFolder:String;
+                                    const APassword:String='';
+                                    const AError:TCompressionError=nil); static;
+
     class property Plugin : TCompressionPluginClass read GetPlugin write SetPlugin;
   end;
 
@@ -81,8 +87,11 @@ type
 
 type
   TSystemCompression=class(TCompressionPlugin)
-  {$IFDEF ENCRYPTEDZIP}
   private
+    function ExtractFiles(const AFileName, AFolder, APassword:String;
+                          const AError:TCompressionError;
+                          const CreateSubDirs:Boolean):TStringArray;
+  {$IFDEF ENCRYPTEDZIP}
     function DecryptZipStream(const InStream: TStream;
                               const ZipFile: TZipFile;
                               const Item: TZipHeader;
@@ -90,6 +99,8 @@ type
   {$ENDIF}
 
   public
+    procedure ExtractToFolder(const AFileName, AFolder, APassword:String;
+                              const AError:TCompressionError); override;
     function Compress(const AStream:TStream; const AName:String):TMemoryStream; override;
     function DeCompress(const AStream:TStream; const AName:String):TMemoryStream; override;
 
@@ -108,6 +119,18 @@ uses
   {$ENDIF}
 
   BI.Languages.English, BI.UI, BI.Arrays;
+
+procedure TCompressionPlugin.ExtractToFolder(const AFileName, AFolder, APassword:String;
+                                             const AError:TCompressionError);
+var Zip : TSystemCompression;
+begin
+  Zip:=TSystemCompression.Create;
+  try
+    Zip.ExtractToFolder(AFileName,AFolder,APassword,AError);
+  finally
+    Zip.Free;
+  end;
+end;
 
 { TSystemCompression }
 
@@ -169,6 +192,20 @@ end;
 function TSystemCompression.DeCompress(const AFileName:String;
                                        const APassword:String;
                                        const AError:TCompressionError):TArrayOfStrings{TStringArray};
+begin
+  result:=ExtractFiles(AFileName,TPath.GetTempPath,APassword,AError,False);
+end;
+
+procedure TSystemCompression.ExtractToFolder(const AFileName, AFolder, APassword:String;
+                                             const AError:TCompressionError);
+begin
+  ExtractFiles(AFileName,AFolder,APassword,AError,True);
+end;
+
+function TSystemCompression.ExtractFiles(const AFileName, AFolder, APassword:String;
+                                         const AError:TCompressionError;
+                                         const CreateSubDirs:Boolean):TStringArray;
+
   procedure DoError;
   var tmp : String;
   begin
@@ -178,45 +215,46 @@ function TSystemCompression.DeCompress(const AFileName:String;
        raise EBIException.Create(tmp);
   end;
 
-var z : TZipFile;
-    tmpFile,
-    tmpTemp : String;
+var Zip : TZipFile;
+    Entry : String;
     t : Integer;
 begin
   result:=nil;
 
-  if TZipFile.IsValid(AFileName) then
+  if not TZipFile.IsValid(AFileName) then
   begin
-    z:=TZipFile.Create;
+    DoError;
+    Exit;
+  end;
+
+  Zip:=TZipFile.Create;
+  try
+    {$IFDEF ENCRYPTEDZIP}
+    if APassword<>'' then
+       Zip.OnCreateDecompressStream:=DecryptZipStream;
+    {$ENDIF}
+
+    Zip.Open(AFileName,zmRead);
     try
-      // Pending: CompressionLevel = Default, Deflate...
-      // TZipFile.RegisterCompressionHandler(...
+      for t:=0 to Zip.FileCount-1 do
+      begin
+        Entry:=StringReplace(Zip.FileName[t],'\','/',[rfReplaceAll]);
+        if CreateSubDirs and
+           ((Entry='') or (Copy(Entry,1,1)='/') or (Pos(':',Entry)>0) or
+            (Pos('/../','/'+Entry+'/')>0)) then
+           raise EBIException.Create('Invalid ZIP entry path: '+Entry);
 
-      {$IFDEF ENCRYPTEDZIP}
-      if APassword<>'' then
-         z.OnCreateDecompressStream:=DecryptZipStream;
-      {$ENDIF}
+        Zip.Extract(t,AFolder,CreateSubDirs);
 
-      z.Open(AFileName, zmRead);
-      try
-        tmpTemp:=TPath.GetTempPath;
-
-        for t:=0 to z.FileCount-1 do
-        begin
-          tmpFile:=TPath.Combine(tmpTemp,z.FileName[t]);
-
-          z.Extract(t,tmpTemp,False);
-          result.Add(tmpFile);
-        end;
-      finally
-        z.Close;
+        if not CreateSubDirs then
+           result.Add(TPath.Combine(AFolder,Copy(Entry,LastDelimiter('/',Entry)+1,Length(Entry))));
       end;
     finally
-      z.Free;
+      Zip.Close;
     end;
-  end
-  else
-    DoError;
+  finally
+    Zip.Free;
+  end;
 end;
 
 { TCompression }
@@ -250,6 +288,12 @@ class function TCompression.DeCompress(const AFileName:String;
                                        const AError:TCompressionError=nil):TArrayOfStrings{TStringArray};
 begin
   result:=IPlugin.DeCompress(AFileName,APassword,AError);
+end;
+
+class procedure TCompression.ExtractToFolder(const AFileName, AFolder, APassword:String;
+                                              const AError:TCompressionError);
+begin
+  IPlugin.ExtractToFolder(AFileName,AFolder,APassword,AError);
 end;
 
 {$IFNDEF FPC}
