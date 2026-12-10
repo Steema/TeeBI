@@ -972,6 +972,34 @@ begin
   end;
 end;
 
+function ParseSortDirection(const S:String; out IsAscending:Boolean):Boolean;
+begin
+  result:=True;
+
+  if S='' then
+     IsAscending:=True
+  else
+  if SameText(S,'ascending') or SameText(S,'asc') then
+     IsAscending:=True
+  else
+  if SameText(S,'descending') or SameText(S,'desc') then
+     IsAscending:=False
+  else
+     result:=False;
+end;
+
+function ValidSQLSortParts(const Parts:TStringArray):Boolean;
+var Ascending : Boolean;
+begin
+  case Length(Parts) of
+    1: result:=True;
+    2: result:=ParseSortDirection(Parts[1],Ascending);
+    3: result:=SameText(Parts[2],'case') and ParseSortDirection(Parts[1],Ascending);
+  else
+    result:=False;
+  end;
+end;
+
 class procedure TSQLParser.ParseSort(const AData:TDataItem; var ASort: TSortItems; const AOrder: TTextArray;
                                      const SQL:Boolean;
                                      const Error:TBIErrorProc;
@@ -983,22 +1011,6 @@ class procedure TSQLParser.ParseSort(const AData:TDataItem; var ASort: TSortItem
        result:=SplitIdents(S)
     else
        result:=TArrayOfStrings{TStringArray}.Split(S,':');
-  end;
-
-  function ParseDirection(const S:String; out IsAscending:Boolean):Boolean;
-  begin
-    result:=True;
-
-    if S='' then
-       IsAscending:=True
-    else
-    if SameText(S,'ascending') or SameText(S,'asc') then
-       IsAscending:=True
-    else
-    if SameText(S,'descending') or SameText(S,'desc') then
-       IsAscending:=False
-    else
-       result:=False;
   end;
 
   function GuessIgnoreCase(const ASort:TStringArray):Boolean;
@@ -1051,8 +1063,7 @@ begin
     begin
       tmpSort:=GetSortParts(tmp);
 
-      if SQL and ((Length(tmpSort)>3) or
-                  ((Length(tmpSort)=3) and (not GuessIgnoreCase(tmpSort)))) then
+      if SQL and (not ValidSQLSortParts(tmpSort)) then
       begin
         WrongSort(tmp);
         Continue;
@@ -1063,6 +1074,7 @@ begin
         // Pending:
         // Allow parsing string containing an expression, not just a data item
         tmpData:=FindAlias(tmpSort[0]);
+
         if tmpData=nil then
         begin
           tmpData:=DataOf(AData,tmpSort[0],tmpExp);
@@ -1074,7 +1086,7 @@ begin
         else
         if Length(tmpSort)>1 then
         begin
-          if ParseDirection(tmpSort[1],tmpAscending) then
+          if ParseSortDirection(tmpSort[1],tmpAscending) then
              ASort.Add(tmpData,tmpAscending,GuessIgnoreCase(tmpSort))
           else
              WrongSort(tmp);
@@ -1625,8 +1637,14 @@ var
       end
       else
       begin
-        // Pending: Sort in TSummary
-        // TBISQL.ParseSort(FData,tmpSum.SortBy,OrderBy,True);
+        {
+        // Summary sorting is pending, but its clause must still be valid.
+        for tmp in OrderBy do
+            if not ValidSQLSortParts(SplitIdents(tmp)) then
+               DoError('Invalid sort parameter: '+tmp);
+        }
+
+        TSQLParser.ParseSort(tmpData,tmpSum.SortBy,OrderBy,True,CallDoError{,tmpSum.Items});
 
         if Where<>'' then
         begin
@@ -1894,7 +1912,7 @@ class function TBISQL.SummaryOf(const AData:TDataItem; const ASummary,AHaving,AF
       tmp:=Data.Items.Find(S);
 
       if tmp=nil then
-         result:=Summary.AddGroupBy(TDataExpression.FromString(Data,S))
+         result:=Summary.AddGroupBy(TDataExpression.FromString(Data,S),True)
       else
          result:=Summary.AddGroupBy(tmp);
     end;
