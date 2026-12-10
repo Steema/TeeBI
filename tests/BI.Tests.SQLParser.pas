@@ -38,6 +38,11 @@ type
     [Test]
     procedure RejectsMalformedSummarySort;
     [Test]
+    [TestCase('Ascending','ascending,A,C,2,1')]
+    [TestCase('Descending','descending,C,A,1,2')]
+    procedure SortsGroupedSummary(const Direction,FirstGroup,LastGroup:String;
+                                  const FirstCount,LastCount:Integer);
+    [Test]
     procedure SortDistinctExpressionByAlias;
     [Test]
     procedure WhereUsesSelectAlias;
@@ -366,18 +371,59 @@ begin
     Query:=TBIQuery.Create(nil);
     try
       Query.Parse(Data,'count(CLOSE) group by Year(DATETIME) sort by CLOSE ascending, DATETIME ascending');
+      Assert.AreEqual(2,Query.SortBy.Count);
+      Assert.AreEqual('DATETIME',Query.SortBy[1].Data.Name);
+      Assert.IsTrue(Query.SortBy[1].Ascending);
 
       Assert.WillRaiseWithMessageRegex(
         procedure
         begin
           Query.Parse(Data,'count(CLOSE) group by Year(DATETIME) sort by CLOSE ascendingDATETIME ascending');
         end,
-        ESQLParser,'.*Invalid sort parameter.*ascendingDATETIME.*');
+        ESQLParser,'.*ascendingDATETIME.*');
     finally
       Query.Free;
     end;
   finally
     Data.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.SortsGroupedSummary(const Direction,FirstGroup,LastGroup:String;
+  const FirstCount,LastCount:Integer);
+var Input,GroupColumn,Data : TDataItem;
+    Query : TBIQuery;
+begin
+  Input:=TDataItem.Create(True);
+  try
+    GroupColumn:=Input.Items.Add('Category',dkText);
+    Input.Resize(4);
+    GroupColumn.TextData[0]:='B';
+    GroupColumn.TextData[1]:='C';
+    GroupColumn.TextData[2]:='A';
+    GroupColumn.TextData[3]:='A';
+
+    Query:=TBIQuery.Create(nil);
+    try
+      Query.Parse(Input,'count(Category) group by Category sort by Category '+Direction);
+      Data:=Query.Calculate;
+      try
+        Data.Load;
+        Assert.AreEqual<Int64>(3,Data.Count);
+        Assert.AreEqual(FirstGroup,Data['Category'].TextData[0]);
+        Assert.AreEqual('B',Data['Category'].TextData[1]);
+        Assert.AreEqual(LastGroup,Data['Category'].TextData[2]);
+        Assert.AreEqual<Int64>(FirstCount,Data[1].Int64Data[0]);
+        Assert.AreEqual<Int64>(1,Data[1].Int64Data[1]);
+        Assert.AreEqual<Int64>(LastCount,Data[1].Int64Data[2]);
+      finally
+        Data.Free;
+      end;
+    finally
+      Query.Free;
+    end;
+  finally
+    Input.Free;
   end;
 end;
 

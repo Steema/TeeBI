@@ -1527,7 +1527,7 @@ begin
   Clear;
 
   for tmp in ASort.Items do
-      AddSort(tmp.Data,tmp.Descending,tmp.IgnoreTextCase);
+      AddSort(tmp.Data,not tmp.Descending,tmp.IgnoreTextCase);
 end;
 
 function TQuerySort.Get(const Index: Integer): TQuerySortItem;

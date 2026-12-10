@@ -1030,7 +1030,7 @@ class procedure TSQLParser.ParseSort(const AData:TDataItem; var ASort: TSortItem
   procedure WrongSort(const S:String);
   begin
     if Assigned(Error) then
-       Error(nil,S)
+       Error(nil,Format(BIMsg_Summary_ErrorSortParameter,[S]))
     else
        raise EBIException.CreateFmt(BIMsg_Summary_ErrorSortParameter,[S]);
   end;
@@ -1637,14 +1637,7 @@ var
       end
       else
       begin
-        {
-        // Summary sorting is pending, but its clause must still be valid.
-        for tmp in OrderBy do
-            if not ValidSQLSortParts(SplitIdents(tmp)) then
-               DoError('Invalid sort parameter: '+tmp);
-        }
-
-        TSQLParser.ParseSort(tmpData,tmpSum.SortBy,OrderBy,True,CallDoError{,tmpSum.Items});
+        TSQLParser.ParseSort(tmpFirst,tmpSum.SortBy,OrderBy,True,CallDoError);
 
         if Where<>'' then
         begin
