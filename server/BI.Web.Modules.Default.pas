@@ -550,7 +550,12 @@ var T1 : TStopwatch;
           result:=result+' sort by ';
 
           for t:=0 to High(tmp) do
-              result:=result+tmp[t].PathAndField+' '+tmp[t].Ascending;
+          begin
+            if t>0 then
+               result:=result+', ';
+
+            result:=result+tmp[t].PathAndField+' '+tmp[t].Ascending;
+          end;
         end;
       end;
 
