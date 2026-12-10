@@ -454,6 +454,7 @@ type
 
     function AddGroupBy(const AData: TDataItem):TGroupBy; overload; inline;
     function AddGroupBy(const AExpression: TExpression):TGroupBy; overload; inline;
+    function AddGroupBy(const AExpression: TExpression; const AOwnsExpression:Boolean):TGroupBy; overload;
 
     function AddMeasure(const AExpression:TExpression; const Aggregate:TAggregate):TMeasure; overload; inline;
     function AddMeasure(const AData:TDataItem; const Aggregate:TAggregate):TMeasure; overload; inline;
@@ -1490,6 +1491,13 @@ end;
 function TSummary.AddGroupBy(const AExpression: TExpression):TGroupBy;
 begin
   result:=By.Add(AExpression);
+end;
+
+function TSummary.AddGroupBy(const AExpression: TExpression;
+  const AOwnsExpression:Boolean):TGroupBy;
+begin
+  result:=By.Add(AExpression);
+  result.KeepSource:=not AOwnsExpression;
 end;
 
 function TSummary.AddGroupBy(const AData: TDataItem):TGroupBy;

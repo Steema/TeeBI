@@ -207,6 +207,7 @@
         <DCCReference Include="..\BI.Convert.pas"/>
         <DCCReference Include="..\BI.DB.pas"/>
         <DCCReference Include="..\BI.CSV.pas"/>
+        <DCCReference Include="..\BI.PDF.pas"/>
         <DCCReference Include="..\BI.DB.Dataset.pas"/>
         <DCCReference Include="..\BI.Geographic.pas"/>
         <DCCReference Include="..\BI.Gridify.pas"/>

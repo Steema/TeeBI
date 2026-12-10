@@ -220,6 +220,7 @@
         <DCCReference Include="BI.Tests.TDataItem.pas"/>
         <DCCReference Include="BI.Tests.Exporting.pas"/>
         <DCCReference Include="BI.Tests.Importing.pas"/>
+        <DCCReference Include="BI.Tests.PDF.pas"/>
         <DCCReference Include="BI.Tests.Queries.pas"/>
         <DCCReference Include="BI.Tests.SQLParser.pas"/>
         <DCCReference Include="BI.Expressions.Samples.pas"/>

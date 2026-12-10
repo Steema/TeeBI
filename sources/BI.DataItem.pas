@@ -2925,9 +2925,23 @@ end;
 
 procedure TBIConsumers.Broadcast(const AEvent: TBIEvent);
 var t : Integer;
+    Consumer : TBIConsumer;
+    Snapshot : array of TBIConsumer;
 begin
   if Changing=0 then
   begin
+    if AEvent=TBIEvent.Destroyed then
+    begin
+      // Consumers can unregister themselves while handling destruction.
+      Snapshot:=Copy(Items);
+
+      for Consumer in Snapshot do
+          if IndexOf(Consumer)>=0 then
+             Consumer(AEvent);
+
+      Exit;
+    end;
+
     t:=0;
 
     while t<Length(Items) do

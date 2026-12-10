@@ -65,3 +65,5 @@ server/IIS/VCL/Win32/
 server/Linux/Linux64/
 server/fmx/Linux64/Debug/BI_FMX_Web
 sampledata/*.bilog
+demos/lazarus/BIGrid
+sources/packages/Win32/Debug/

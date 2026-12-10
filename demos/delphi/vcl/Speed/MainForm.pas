@@ -32,7 +32,7 @@ type
 
     Speed : TBISpeedTest;
   public
-    { Public declarations }
+    procedure VerifyAutoRun;
   end;
 
 var
@@ -96,6 +96,14 @@ procedure TFormSpeed.FormDestroy(Sender: TObject);
 begin
   // Free Speed object (to avoid memory leak)
   Speed.Free;
+end;
+
+procedure TFormSpeed.VerifyAutoRun;
+begin
+  Button1Click(Button1);
+
+  if Speed.Results.Count=0 then
+     raise Exception.Create('The speed benchmark did not produce any results');
 end;
 
 end.

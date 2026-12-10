@@ -34,7 +34,7 @@ type
     procedure SortByGroup;
     procedure TryColorizeRanks(const AGrid:TBIGrid);
   public
-    { Public declarations }
+    procedure VerifyAutoRun;
   end;
 
 var
@@ -257,6 +257,17 @@ begin
      HideDuplicates;
 
   TryColorizeRanks(BIGrid1);
+end;
+
+procedure TFormDataRank.VerifyAutoRun;
+var Rank : TDataItem;
+begin
+  CBGroup.ItemIndex:=1;
+  CBGroupChange(CBGroup);
+
+  Rank:=BIGrid1.Data.Items.Find('Rank');
+  if (Rank=nil) or (Rank.Count<>BIGrid1.Data.Count) or (Rank.Count=0) then
+     raise Exception.Create('The grouped ranking did not return a rank for each row');
 end;
 
 end.

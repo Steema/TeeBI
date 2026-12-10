@@ -74,7 +74,7 @@ type
     procedure ExecuteQuery;
     procedure RecalculateSummary(Sender: TObject);
   public
-    { Public declarations }
+    procedure VerifyAutoRun;
   end;
 
 var
@@ -175,6 +175,20 @@ begin
 
   SummaryEditor.Refresh(Summary);
   VisualizerEditor.Refresh(BIComposer1);
+end;
+
+procedure TMainForm.VerifyAutoRun;
+begin
+  // Run the sample grouped by customer country.
+  LBTest.ItemIndex:=3;
+  LBTestClick(LBTest);
+
+  if (Data=nil) or (BIComposer1.Data<>Data) or (BIGrid1.Data<>Data) then
+     raise Exception.Create('The query result was not attached to the composer and grid');
+
+  Data.Load;
+  if Data.Count=0 then
+     raise Exception.Create('The composer query returned no rows');
 end;
 
 end.

@@ -95,8 +95,11 @@ end;
 // Cleanup memory
 procedure TMainForm.FormDestroy(Sender: TObject);
 begin
-  Data2.Free;
-  Data1.Free;
+  BIChart1.Data:=nil;
+  BIGrid1.Data:=nil;
+  BIQuery1.Free;
+  FreeAndNil(Data2);
+  FreeAndNil(Data1);
 end;
 
 procedure TMainForm.RefreshQuery;

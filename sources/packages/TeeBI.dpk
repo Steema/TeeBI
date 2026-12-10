@@ -64,6 +64,7 @@ contains
   BI.Convert in '..\BI.Convert.pas',
   BI.DB in '..\BI.DB.pas',
   BI.CSV in '..\BI.CSV.pas',
+  BI.PDF in '..\BI.PDF.pas',
   BI.DB.Dataset in '..\BI.DB.Dataset.pas',
   BI.Geographic in '..\BI.Geographic.pas',
   BI.Gridify in '..\BI.Gridify.pas',

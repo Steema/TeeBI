@@ -36,6 +36,8 @@ type
     [Test]
     procedure RejectsInvalidSortModifier;
     [Test]
+    procedure RejectsMalformedSummarySort;
+    [Test]
     procedure SortDistinctExpressionByAlias;
     [Test]
     procedure WhereUsesSelectAlias;
@@ -77,7 +79,7 @@ type
 implementation
 
 uses
-  BI.Compare, BI.Tests.SummarySamples, BI.Tests.SelectSamples;
+  BI.Compare, BI.Query, BI.Tests.SummarySamples, BI.Tests.SelectSamples;
 
 { TSQLParser_Test }
 
@@ -351,6 +353,32 @@ begin
       Data.Free;
     end,
     ESQLParser);
+end;
+
+procedure TSQLParser_Test.RejectsMalformedSummarySort;
+var Data : TDataItem;
+    Query : TBIQuery;
+begin
+  Data:=TDataItem.Create(True);
+  try
+    Data.Items.Add('CLOSE',dkDouble);
+    Data.Items.Add('DATETIME',dkDateTime);
+    Query:=TBIQuery.Create(nil);
+    try
+      Query.Parse(Data,'count(CLOSE) group by Year(DATETIME) sort by CLOSE ascending, DATETIME ascending');
+
+      Assert.WillRaiseWithMessageRegex(
+        procedure
+        begin
+          Query.Parse(Data,'count(CLOSE) group by Year(DATETIME) sort by CLOSE ascendingDATETIME ascending');
+        end,
+        ESQLParser,'.*Invalid sort parameter.*ascendingDATETIME.*');
+    finally
+      Query.Free;
+    end;
+  finally
+    Data.Free;
+  end;
 end;
 
 procedure TSQLParser_Test.RejectsMalformedClause(const Clause:String);

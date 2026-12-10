@@ -76,7 +76,7 @@ end;
 // Create THypot by code
 procedure TCustomFuncTest.TestByCode;
 var h : THypot;
-    Three,Four : TExpression;
+    Three,Four,Previous : TExpression;
 
     {$IFNDEF XE7}
     Parameters : TExpressions;
@@ -92,6 +92,7 @@ begin
     Four:=TIntegerExpression.Create(4);
 
     // Change XY parameters
+    Previous:=h.Expression;
 
     {$IFDEF XE7}
     h.Expression:=h.Call([Three,Four]);
@@ -107,10 +108,8 @@ begin
 
     {$ENDIF}
 
+    Previous.Free;
     Label1.Caption:=Label1.Caption+' '+String(h.Value);
-
-    //  Four.Free;
-    //  Three.Free;
 
   finally
     h.Free;
@@ -155,8 +154,18 @@ begin
 end;
 
 procedure TCustomFuncTest.FormDestroy(Sender: TObject);
+var Input,ResultData : TDataItem;
 begin
-  BIGrid2.Data.Free;
+  ResultData:=BIGrid2.Data;
+  Input:=BIGrid1.Data;
+  BIGrid2.Data:=nil;
+  BIGrid1.Data:=nil;
+  try
+    if ResultData<>Input then
+       ResultData.Free;
+  finally
+    Input.Free;
+  end;
 end;
 
 initialization

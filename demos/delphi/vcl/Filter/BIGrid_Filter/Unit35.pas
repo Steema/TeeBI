@@ -81,7 +81,7 @@ type
 
     procedure ShowRowCount;
   public
-    { Public declarations }
+    procedure VerifyAutoRun;
   end;
 
 var
@@ -175,10 +175,17 @@ begin
 end;
 
 procedure TForm35.FormDestroy(Sender: TObject);
+var Data : TDataItem;
 begin
-  // Destroy sample data and our custom filter object
-  BIGrid1.Data.Free;
-  Filter.Free;
+  IEditor.Free;
+  Data:=BIGrid1.Data;
+  BIGrid1.Filter:=nil;
+  BIGrid1.Data:=nil;
+  try
+    Filter.Free;
+  finally
+    Data.Free;
+  end;
 end;
 
 // Invert the current filter
@@ -448,6 +455,18 @@ begin
 
   CBEnabled.Checked:=CurrentFilter.Enabled;
   CBInverted.Checked:=CurrentFilter.Inverted;
+end;
+
+procedure TForm35.VerifyAutoRun;
+begin
+  PageControl1.ActivePage:=TabNumber;
+  PageControl1Change(PageControl1);
+  NumberFilter.Enabled:=True;
+  LBNumberExamples.ItemIndex:=0;
+  LBNumberExamplesClick(LBNumberExamples);
+
+  if BIGrid1.DataSource.DataSet.RecordCount<>2 then
+     raise Exception.Create('The number filter did not find the two matching rows');
 end;
 
 end.
