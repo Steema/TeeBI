@@ -239,6 +239,21 @@ type
 
 class procedure TChartData.AddSeries(const ASeries: TChartSeries; const ADest: TDataItem);
 
+  procedure AddColumn(const Name:String; Kind:TDataKind);
+  var Candidate : String;
+      Suffix : Integer;
+  begin
+    Candidate:=Name;
+    Suffix:=0;
+    while ADest.Items.Exists(Candidate) do
+    begin
+      Inc(Suffix);
+      Candidate:=Name+IntToStr(Suffix);
+    end;
+
+    ADest.Items.Add(Candidate,Kind);
+  end;
+
 var t : Integer;
     tmp : TChartValueList;
     tmpContents : TeeFormatFlag;
@@ -264,13 +279,13 @@ begin
 
     if (tfNoMandatory in tmpContents) or (tmp<>ASeries.NotMandatoryValueList) then
        if tmp.DateTime then
-          ADest.Items.Add(tmp.Name,TDataKind.dkDateTime)
+          AddColumn(tmp.Name,TDataKind.dkDateTime)
        else
-          ADest.Items.Add(tmp.Name,TDataKind.dkDouble);
+          AddColumn(tmp.Name,TDataKind.dkDouble);
   end;
 
   if tfLabel in tmpContents then
-     ADest.Items.Add('Text',TDataKind.dkText);
+     AddColumn('Text',TDataKind.dkText);
 
   // Set ADest size
   ADest.Resize(ASeries.Count);
