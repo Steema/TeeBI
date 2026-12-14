@@ -67,3 +67,8 @@ server/fmx/Linux64/Debug/BI_FMX_Web
 sampledata/*.bilog
 demos/lazarus/BIGrid
 sources/packages/Win32/Debug/
+sources/packages/*.bpi
+sources/packages/*.dcp
+sources/packages/*.bpl
+tests/benchmarks/
+.codex-fix-transparent-contrast.ps1
