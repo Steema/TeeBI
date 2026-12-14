@@ -36,6 +36,7 @@ type
     procedure Redirect(const AURL: String); override;
     function ResponseSize:Int64; override;
     procedure ReturnFile(const AFile:String); override;
+    procedure SetResponseHeader(const AName,AValue:String); override;
   end;
 
 implementation
@@ -97,6 +98,11 @@ end;
 function TBIIISContext.Headers: TStrings;
 begin
   result:=TWebResponse(ResponseInfo).CustomHeaders;
+end;
+
+procedure TBIIISContext.SetResponseHeader(const AName, AValue: String);
+begin
+  TWebResponse(ResponseInfo).CustomHeaders.Values[AName]:=AValue;
 end;
 
 function TBIIISContext.Params: TStrings;

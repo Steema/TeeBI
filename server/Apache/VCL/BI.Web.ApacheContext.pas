@@ -28,6 +28,7 @@ type
     function PeerIP:String;
     function ResponseSize:Int64; override;
     procedure ReturnFile(const AFile:String); override;
+    procedure SetResponseHeader(const AName,AValue:String); override;
   end;
 
 implementation
@@ -50,6 +51,11 @@ begin
 
   tmp.ContentType:=AnsiString(ContentType);
   tmp.ContentStream:=ResponseStream;
+end;
+
+procedure TBIApacheContext.SetResponseHeader(const AName, AValue: String);
+begin
+  TApacheResponse(ResponseInfo).SetCustomHeader(AName,AValue);
 end;
 
 function TBIApacheContext.FormParams: String;

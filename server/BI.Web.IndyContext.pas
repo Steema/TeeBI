@@ -40,6 +40,7 @@ type
     function ResponseSize:Int64; override;
     procedure ReturnFile(const AFile:String); override;
     procedure ReturnIcon(const AStream:TStream); override;
+    procedure SetResponseHeader(const AName,AValue:String); override;
 
     procedure SetResponse(const AText: String); override;
     procedure SetResponse(const AType: String; const AStream:TStream); override;
@@ -113,6 +114,11 @@ begin
         result:=ResponseStream.Size
      else
         result:=Length(ContentText);
+end;
+
+procedure TBIIndyContext.SetResponseHeader(const AName, AValue: String);
+begin
+  TIdHTTPResponseInfo(ResponseInfo).CustomHeaders.Values[AName]:=AValue;
 end;
 
 procedure TBIIndyContext.Redirect(const AURL: String);
