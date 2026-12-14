@@ -73,6 +73,7 @@ type
     var
       Borders : Boolean;
       Colorizers : TDataColorizers;
+      Plain : Boolean;
       SortIcons : Boolean;
 
     Constructor Create; override;
@@ -515,6 +516,9 @@ type
 
 function TBIHTMLExport.CellAlign(const AData:TDataItem; const AddLeft:Boolean):String;
 begin
+  if Plain then
+     Exit('');
+
   case AData.Kind of
       dkInt32 : if TDataAccess(AData).IHasDate then
                    if AddLeft then
@@ -539,7 +543,7 @@ end;
 
 function TBIHTMLExport.CellValue(const AItem:TDataItem; const AIndex:TInteger):String;
 begin
-  if AItem.Kind=TDataKind.dkBoolean then
+  if (not Plain) and (AItem.Kind=TDataKind.dkBoolean) then
   begin
     if AItem.Missing[AIndex] then
        result:=''
@@ -577,7 +581,7 @@ var
       tmpColor : Integer;
       NewColor : TColor;
   begin
-    if Colorizers=nil then
+    if Plain or (Colorizers=nil) then
        result:=''
     else
     if Colorizers.TryColorize(AData,AIndex,tmpPercent,tmpColor) then
@@ -775,8 +779,14 @@ procedure TBIHTMLExport.DoEmit(const AItems: TStrings);
   end;
 
 var NumRows : TInteger;
+    TableAttributes : String;
 begin
-  AItems.Add('<table '+Border+'class="'+TBIHtmlHelper.TableClass+'">'+TCommonUI.CRLF);
+  if Plain then
+     TableAttributes:=''
+  else
+     TableAttributes:=' '+Border+'class="'+TBIHtmlHelper.TableClass+'"';
+
+  AItems.Add('<table'+TableAttributes+'>'+TCommonUI.CRLF);
 
   if Totals<>nil then
      AItems.Add('<tfoot><tr>'+Row(0,Totals.Items.AsArray)+'</tr></foot>');
