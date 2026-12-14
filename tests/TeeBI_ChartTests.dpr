@@ -135,6 +135,35 @@ begin
   end;
 end;
 
+procedure TestUSEducationMap;
+const
+  SampleName='US Education 1970-2014 by counties';
+var Data : TDataItem;
+    Chart : TBIChart;
+    Series : TWorldSeries;
+    Index, Populated : Integer;
+begin
+  Data:=TStore.Load('BISamples',SampleName)['USA_Counties_Education'];
+  Chart:=TBIChart.Create(nil);
+  try
+    Chart.Data:=Data;
+    Chart.CheckPendingData;
+    Check((Chart.Chart.SeriesCount=1) and (Chart.Chart[0] is TWorldSeries),
+          'US Education: expected a map series');
+    Series:=TWorldSeries(Chart.Chart[0]);
+    Check(Series.Map in [TWorldMap.wmUSACounties,TWorldMap.wmUSAAlaskaCounties],
+          'US Education: expected a US county map');
+    Populated:=0;
+    for Index:=0 to Series.Count-1 do
+        if not Series.IsNull(Index) then
+           Inc(Populated);
+
+    Check(Populated>3000,'US Education: expected over 3000 counties with values');
+  finally
+    Chart.Free;
+  end;
+end;
+
 procedure TestYearSummary;
 var Source, Data : TDataItem;
     Chart : TBIChart;
@@ -531,6 +560,8 @@ begin
   Writeln('PASS OHLC');
   Run('Chart.SQLiteGeo',procedure begin TestWorldMap end);
   Writeln('PASS SQLite/Geo');
+  Run('Chart.USEducationGeo',procedure begin TestUSEducationMap end);
+  Writeln('PASS US Education county map');
   Run('Chart.YearSummary',procedure begin TestYearSummary end);
   Writeln('PASS year summary');
   Run('Chart.SubtableCounts',procedure begin TestSubtableCounts end);

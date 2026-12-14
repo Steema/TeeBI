@@ -22,6 +22,7 @@ type
   TGeoContext=record
   public
     Map : TWorldMap;
+    EntityItem : TDataItem;
     ByCode,
     IsMulti : Boolean;
   end;
@@ -194,13 +195,6 @@ var
       end;
     end
     else
-    if AData.Kind=dkText then
-       if AData.TextData.Count>AIndex then
-          tmp:=AData.TextData[AIndex]
-       else
-          tmp:='' // <-- Error !!
-
-    else
        tmp:=AData.DataToString(AIndex);
 
     if tmp='' then
@@ -320,6 +314,9 @@ var t,
     tmp : TMasterDetail;
     tmpLink : TDataItem;
 begin
+  AEntity.Load;
+  AData.Load;
+
   if IsMulti then
      TGeo.IsMultiEntity(AEntity,tmpMultiData);
 
@@ -426,6 +423,7 @@ class procedure TGeoChart.Fill(const AChart:TBITChart;
   end;
 
 var tmpS : TWorldSeries;
+    EntityItem : TDataItem;
 begin
   TGeo.Check;
 
@@ -463,9 +461,13 @@ begin
 
   AChart.ShowHideAxesWalls(False);
 
-  if (AValues<>nil) and (AText<>nil) then
+  EntityItem:=AContext.EntityItem;
+  if EntityItem=nil then
+     EntityItem:=AText;
+
+  if (AValues<>nil) and (EntityItem<>nil) then
   begin
-    FillPolygons(tmpS,FirstNonSubTable(AValues),AText,AContext.ByCode,AContext.IsMulti);
+    FillPolygons(tmpS,FirstNonSubTable(AValues),EntityItem,AContext.ByCode,AContext.IsMulti);
 
     AChart.Legend.Title.Caption:=TrySplitLong(AValues.Name);
     AChart.Legend.TextStyle:=TLegendTextStyle.ltsLeftValue;
@@ -647,14 +649,21 @@ class function TGeoChart.Guess(const X,Text:TDataItem;
   begin
     tmp:=TGeo.LinkedTo(AData);
     result:=(tmp<>nil) and IEntityMaps.FindMapIn(tmp,AContext);
+
+    if result then
+       AContext.EntityItem:=AData;
   end;
 
 begin
   TGeo.Check;
 
-  result:=LinkedToGeo(Text) or
-          LinkedToGeo(X) or
-          ((Text<>nil) and AreEntities(Text,AContext)); // <-- Investigate !
+  AContext:=Default(TGeoContext);
+  if LinkedToGeo(Text) or LinkedToGeo(X) then
+     Exit(True);
+
+  result:=(Text<>nil) and AreEntities(Text,AContext);
+  if result then
+     AContext.EntityItem:=Text;
 end;
 
 { TEntityMapsHelper }
