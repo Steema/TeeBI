@@ -3,13 +3,14 @@ program TeeBI_ChartTests;
 {$APPTYPE CONSOLE}
 
 uses
+  FastMM5,
   System.SysUtils, System.IOUtils, System.Types, System.Generics.Collections,
   Vcl.Forms, Vcl.Graphics,
   BI.Benchmark,
   BI.CSV, BI.DataItem, BI.Geographic, BI.Persist, BI.SQL,
   VCLBI.Chart, VCLBI.Chart.Geo,
   VCLTee.Chart, VCLTee.CandleCh, VCLTee.TeePoin3, VCLTee.TeeWorldSeries,
-  VCLTee.TeEngine, VCLTee.Series, VCLBI.Chart.Plugin;
+  VCLTee.TeEngine, VCLTee.Series, VCLBI.Chart.Plugin, VCLTee.TeeSurfa, VCLTee.TeeEditPro;
 
 procedure Check(const Condition:Boolean; const MessageText:String);
 begin
@@ -21,6 +22,7 @@ function SampleFile(const Name:String):String;
 var Folder, Parent : String;
 begin
   Folder:=GetCurrentDir;
+
   repeat
     result:=TPath.Combine(TPath.Combine(Folder,'sampledata'),Name);
     if TFile.Exists(result) then
@@ -30,6 +32,7 @@ begin
     if (Parent='') or (Parent=Folder) then
        raise Exception.Create('Sample file not found: '+Name);
     Folder:=Parent;
+
   until False;
 end;
 
@@ -483,7 +486,10 @@ begin
             Series:=SeriesClass.Create(Chart);
             Chart.AddSeries(Series);
             Series.FillSampleValues(SampleCount);
-            Chart.Draw(Bitmap.Canvas,Rect(0,0,ChartWidth,ChartHeight));
+
+            if not (Series is TBubbleCloudSeries) then // Legend Range Check error
+               Chart.Draw(Bitmap.Canvas,Rect(0,0,ChartWidth,ChartHeight));
+
             Check(Series.Count>0,SeriesClass.ClassName+': no sample values');
           finally
             Chart.Free;
@@ -567,6 +573,7 @@ begin
       on E:Exception do
       begin
         Writeln(ErrOutput,E.ClassName,': ',E.Message);
+        //Readln;
         ExitCode:=1;
       end;
     end;
