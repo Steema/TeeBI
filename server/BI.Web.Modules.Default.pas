@@ -288,6 +288,7 @@ type
     Distinct : Boolean;
     Ascending : String;  // ascending, descending
     GroupDirection : String;
+    Title : String;
     Operation : String; // Count, Sum...
     // CaseSensitive : Boolean
 
@@ -296,6 +297,9 @@ type
   end;
 
   TJsonItems=Array of TJsonItem;
+
+  TWebQueryAccess=class(TBIQuery);
+  TWebSummaryAccess=class(TSummary);
 
 function TJsonItem.PathAndField: string;
 begin
@@ -350,6 +354,7 @@ procedure TDefaultModule.ProcessSingleData(const AData:TDataItem;
           SetLength(result,L+1);
 
           result[L].Field:=LItem.GetValue<string>('field');
+          LItem.TryGetValue<string>('title',result[L].Title);
 
           if LItem.TryGetValue<string>('distinct',tmp) then
              if tmp<>'' then
@@ -645,6 +650,85 @@ var T1 : TStopwatch;
         end;
       end;
 
+    function CalculateWithTitles(const AQuery:TBIQuery):TDataItem;
+
+      function HasTitles(const AItems:TJsonItems):Boolean;
+      var Item : TJsonItem;
+      begin
+        for Item in AItems do
+            if Item.Title<>'' then
+               Exit(True);
+
+        result:=False;
+      end;
+
+      procedure SetPivotGroupTitles(const AGroup:TDataItem; const AGroups:TGroupBys;
+                                    const AIndex:Integer);
+      var Item : TDataItem;
+      begin
+        if AGroups[AIndex].Name<>'' then
+           AGroup.Name:=AGroups[AIndex].Name;
+
+        if AIndex<High(AGroups) then
+           for Item in AGroup.Items.AsArray do
+               if Item.Items.Count>0 then
+                  SetPivotGroupTitles(Item.Items[0],AGroups,AIndex+1);
+      end;
+
+    var Provider : TDataProvider;
+        Summary : TSummary;
+        Selection : TDataSelect;
+        Groups : TGroupBys;
+        Index : Integer;
+    begin
+      if not (HasTitles(Rows) or HasTitles(Measures)) then
+         Exit(AQuery.Calculate);
+
+      Provider:=TWebQueryAccess(AQuery).CreateProvider;
+      try
+        if Provider is TSummary then
+        begin
+          Summary:=TSummary(Provider);
+
+          for Index:=0 to High(Rows) do
+              if Rows[Index].Title<>'' then
+                 Summary.By[Index].Name:=Rows[Index].Title;
+
+          for Index:=0 to High(Measures) do
+              if Measures[Index].Title<>'' then
+                 Summary.Measures[Index].Name:=Measures[Index].Title;
+
+          result:=Summary.Calculate;
+          try
+            Groups:=TWebSummaryAccess(Summary).ByCols;
+            if Length(Groups)>0 then
+               for Index:=0 to Summary.Measures.Count-1 do
+                   if (Summary.Measures[Index].DestData<>nil) and
+                      (Summary.Measures[Index].DestData.Items.Count>0) then
+                      SetPivotGroupTitles(Summary.Measures[Index].DestData.Items[0],Groups,0);
+          except
+            result.Free;
+            raise;
+          end;
+        end
+        else
+        if Provider is TDataSelect then
+        begin
+          Selection:=TDataSelect(Provider);
+
+          for Index:=0 to High(Rows) do
+              if Rows[Index].Title<>'' then
+                 Selection.Items[Index].Name:=Rows[Index].Title;
+
+          result:=Selection.Calculate;
+        end
+        else
+          result:=TDataItem.Create;
+      finally
+        Provider.Free;
+      end;
+    end;
+
   var tmpBI : TBIQuery;
       tmpData : TDataItem;
   begin
@@ -673,7 +757,7 @@ var T1 : TStopwatch;
         tmpBI.RemoveMissing.Rows:=Params.Values['filters']<>'';
         tmpBI.RemoveMissing.Columns:=Params.Values['filters']<>'';
 
-        AddHistory('queryEx',SQL,ReturnNormal(AContext,Params,Format,tmpBI.Calculate,'queryEx',SQL));
+        AddHistory('queryEx',SQL,ReturnNormal(AContext,Params,Format,CalculateWithTitles(tmpBI),'queryEx',SQL));
       finally
         tmpBI.Free;
       end;
