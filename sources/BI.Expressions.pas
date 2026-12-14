@@ -211,9 +211,10 @@ type
   // Helper methods to order a TDataItem using multiple sorting criteria
   TSortItems=record
   private
-    class procedure CheckExpression(const AItem:TSortItem; const AParent:TDataItem); static;
+    class procedure CheckExpression(const AItem:TSortItem; const AParent:TDataItem;
+                                    const Attach:Boolean); static;
     class function DataCount(const AData:TDataItem):TInteger; static;
-    procedure VerifySort(const AData:TDataItem);
+    procedure VerifySort(const AData:TDataItem; const AttachExpressions:Boolean);
   public
     Items : TSortItemArray;
 
@@ -1778,13 +1779,17 @@ begin
      Items[tmp].Descending:=not Items[tmp].Descending;
 end;
 
-class procedure TSortItems.CheckExpression(const AItem:TSortItem; const AParent:TDataItem);
+class procedure TSortItems.CheckExpression(const AItem:TSortItem; const AParent:TDataItem;
+  const Attach:Boolean);
 var tmp : TExpressionColumn;
 begin
   if AItem.Data is TExpressionColumn then
   begin
     tmp:=TExpressionColumn(AItem.Data);
 
+    if not Attach then
+       tmp.Fill(AParent)
+    else
     if tmp.Count=0 then
     begin
       if tmp.Data=nil then
@@ -1799,7 +1804,7 @@ begin
 end;
 
 // Checks all sort items are valid
-procedure TSortItems.VerifySort(const AData:TDataItem);
+procedure TSortItems.VerifySort(const AData:TDataItem; const AttachExpressions:Boolean);
 var t : Integer;
 begin
   // Safety checks
@@ -1812,9 +1817,9 @@ begin
           raise EBIException.Create(BIMsg_SortNoData)
        else
        begin
-         CheckExpression(Items[t],AData);
+         CheckExpression(Items[t],AData,AttachExpressions);
 
-         if AData<>nil then
+         if (AData<>nil) and (AttachExpressions or (not (Items[t].Data is TExpressionColumn))) then
             if (Items[t].Data<>AData) and (not Items[t].Data.IsChildOf(AData)) then
                raise EBIException.CreateFmt(BIMsg_SortWrongParent,[Items[t].Data.FullName,AData.Name]);
        end;
@@ -1879,7 +1884,7 @@ function TSortItems.Sort(const AData:TDataItem; const AIndex:TNativeIntArray): T
 var t : TLoopInteger;
     tmp : TInteger;
 begin
-  VerifySort(AData);
+  VerifySort(AData,False);
 
   if AIndex=nil then
   begin
@@ -2066,7 +2071,7 @@ begin
     PreserveSortData; // <-- remember all "real" sort data items
     ReplaceSortData(AData); // <-- try replacing sort items with AData items
     try
-      VerifySort(AData);
+      VerifySort(AData,True);
 
       RowItems:=GetRowItems;
 
