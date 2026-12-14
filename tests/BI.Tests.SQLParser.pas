@@ -49,6 +49,15 @@ type
     [Test]
     procedure SelectAliasesInExpressions;
     [Test]
+    procedure NestedExpressionsInSelectWhereAndSort;
+    [Test]
+    [TestCase('Standalone SQL','False,sqrt(sqr((Quantity * UnitPrice) - (2 + 3)))')]
+    [TestCase('TBIQuery','True,sqrt(sqr((Quantity * UnitPrice) - (2 + 3)))')]
+    [TestCase('Spaced arithmetic','False,(Quantity * UnitPrice) - (2 + 3)')]
+    procedure SortsByNestedExpression(const UseQuery:Boolean; const SortExpression:String);
+    [Test]
+    procedure NestedExpressionsInGroupByAndHaving;
+    [Test]
     procedure NumericRoundingFunctions;
     [Test]
     procedure LogarithmBases;
@@ -293,6 +302,121 @@ begin
       Assert.AreEqual('Arrel',Data[1].Name);
       Assert.AreEqual(Sqrt(20),Data[1].NumberAt(0),1E-5);
       Assert.AreEqual(6.0,Data[1].NumberAt(1),1E-5);
+    finally
+      Data.Free;
+    end;
+  finally
+    Source.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.NestedExpressionsInSelectWhereAndSort;
+var Source, Data : TDataItem;
+begin
+  Source:=TDataItem.Create(True);
+  try
+    Source.Items.Add('Quantity',dkInt32);
+    Source.Items.Add('UnitPrice',dkInt32);
+    Source.Append([2,10]);
+    Source.Append([4,8]);
+    Source.Append([3,12]);
+    Source.Append([5,2]);
+    Source.Append([1,2]);
+
+    Data:=TBISQL.From(Source,
+      'select Quantity as Units, sqrt(sqr((Units * (UnitPrice + 2)) - (Units * 2))) as Net '+
+      'where (((Net > 30) and (abs(Units - 3) <= 1)) or ((UnitPrice = 2) and (Units < 5))) '+
+      'sort by Net descending');
+    try
+      Data.Load;
+      Assert.AreEqual<Int64>(3,Data.Count);
+      Assert.AreEqual('Units',Data[0].Name);
+      Assert.AreEqual('Net',Data[1].Name);
+      Assert.AreEqual(3.0,Data[0].NumberAt(0),0.0);
+      Assert.AreEqual(36.0,Data[1].NumberAt(0),1E-6);
+      Assert.AreEqual(4.0,Data[0].NumberAt(1),0.0);
+      Assert.AreEqual(32.0,Data[1].NumberAt(1),1E-6);
+      Assert.AreEqual(1.0,Data[0].NumberAt(2),0.0);
+      Assert.AreEqual(2.0,Data[1].NumberAt(2),1E-6);
+    finally
+      Data.Free;
+    end;
+  finally
+    Source.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.SortsByNestedExpression(const UseQuery:Boolean;
+  const SortExpression:String);
+var Source, Data : TDataItem;
+    Query : TBIQuery;
+    SQL : String;
+begin
+  SQL:='select Quantity, UnitPrice where Quantity > 1 sort by '+
+       SortExpression+' descending, UnitPrice ascending';
+  Source:=TDataItem.Create(True);
+  try
+    Source.Items.Add('Quantity',dkInt32);
+    Source.Items.Add('UnitPrice',dkInt32);
+    Source.Append([2,10]);
+    Source.Append([4,8]);
+    Source.Append([3,12]);
+    Source.Append([6,6]);
+    Source.Append([1,100]);
+
+    Query:=nil;
+    try
+      if UseQuery then
+      begin
+        Query:=TBIQuery.Create(nil);
+        Query.Parse(Source,SQL);
+        Data:=Query.Calculate;
+      end
+      else
+         Data:=TBISQL.From(Source,SQL);
+      try
+        Data.Load;
+        Assert.AreEqual<Int64>(4,Data.Count);
+        Assert.AreEqual(2,Data.Items.Count);
+        Assert.AreEqual(2,Source.Items.Count);
+        Assert.AreEqual(2.0,Source['Quantity'].NumberAt(0),0.0);
+        Assert.AreEqual(6.0,Data['Quantity'].NumberAt(0),0.0);
+        Assert.AreEqual(3.0,Data['Quantity'].NumberAt(1),0.0);
+        Assert.AreEqual(4.0,Data['Quantity'].NumberAt(2),0.0);
+        Assert.AreEqual(2.0,Data['Quantity'].NumberAt(3),0.0);
+      finally
+        Data.Free;
+      end;
+    finally
+      Query.Free;
+    end;
+  finally
+    Source.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.NestedExpressionsInGroupByAndHaving;
+var Source, Data : TDataItem;
+begin
+  Source:=TDataItem.Create(True);
+  try
+    Source.Items.Add('Quantity',dkInt32);
+    Source.Items.Add('UnitPrice',dkInt32);
+    Source.Append([2,10]);
+    Source.Append([4,8]);
+    Source.Append([3,12]);
+    Source.Append([5,2]);
+
+    Data:=TBISQL.From(Source,
+      'select sum((UnitPrice + (3 - 3))) as Total group by floor((Quantity + (2 - 1)) / 2) '+
+      'having ((sqrt(sqr(Total)) >= 10) and (Total < (5 * (3 + 2))))');
+    try
+      Data.Load;
+      Assert.AreEqual<Int64>(2,Data.Count);
+      Assert.AreEqual(1.0,Data[0].NumberAt(0),1E-6);
+      Assert.AreEqual(10.0,Data['Total'].NumberAt(0),1E-6);
+      Assert.AreEqual(2.0,Data[0].NumberAt(1),1E-6);
+      Assert.AreEqual(20.0,Data['Total'].NumberAt(1),1E-6);
     finally
       Data.Free;
     end;

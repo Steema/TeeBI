@@ -42,6 +42,8 @@ uses
   DUnitTestRunner,
   GUITestRunner,
   {$ENDIF }
+  BI.Benchmark in '..\sources\BI.Benchmark.pas',
+  BI.Tests.Benchmark.DUnitX in 'BI.Tests.Benchmark.DUnitX.pas',
   BI.Tests.Expressions in 'BI.Tests.Expressions.pas',
   BI.Tests.TDataItem in 'BI.Tests.TDataItem.pas',
   BI.Tests.Exporting in 'BI.Tests.Exporting.pas',
@@ -57,8 +59,11 @@ var
   results : IRunResults;
   logger : ITestLogger;
   nunitLogger : ITestLogger;
+  benchmarkLogger : ITestLogger;
+  benchmarkSession : TBenchmarkSession;
 begin
   ReportMemoryLeaksOnShutdown:=True;
+  benchmarkSession:=nil;
   //NeverSleepOnMMThreadContention:=True;
 
 {$IFDEF TESTINSIGHT}
@@ -87,34 +92,52 @@ begin
 
     runner.AddLogger(logger);
 
+    benchmarkSession:=TBenchmarkSession.Create('TeeBI_Tests');
+    try
+      benchmarkLogger:=TBenchmarkDUnitXLogger.Create(benchmarkSession);
+      runner.AddLogger(benchmarkLogger);
+
     //Generate an NUnit compatible XML File
     nunitLogger := TDUnitXXMLNUnitFileLogger.Create(TDUnitX.Options.XMLOutputFile);
     runner.AddLogger(nunitLogger);
     runner.FailsOnNoAsserts := False; //When true, Assertions must be made during tests;
 
     //Run tests
-    results := runner.Execute;
-    if not results.AllPassed then
-      System.ExitCode := EXIT_ERRORS;
+      results := runner.Execute;
 
-    {$IFNDEF CI}
-    //We don't want this happening when running under CI.
-    if TDUnitX.Options.ExitBehavior = TDUnitXExitBehavior.Pause then
-    begin
-      System.Write('Done.. press <Enter> key to quit.');
-      System.Readln;
-    end;
-    {$ENDIF}
+      benchmarkSession.SaveIfPassed(results.AllPassed);
 
-    if DebugHook<>0 then
-    begin
-      System.Writeln('Press enter key to finish');
-      System.Readln;
+      if not results.AllPassed then
+        System.ExitCode := EXIT_ERRORS;
+
+      {$IFNDEF CI}
+      //We don't want this happening when running under CI.
+      if TDUnitX.Options.ExitBehavior = TDUnitXExitBehavior.Pause then
+      begin
+        System.Write('Done.. press <Enter> key to quit.');
+        System.Readln;
+      end;
+      {$ENDIF}
+
+      if DebugHook<>0 then
+      begin
+        System.Writeln('Press enter key to finish');
+        System.Readln;
+      end;
+
+      runner:=nil;
+      benchmarkLogger:=nil;
+    finally
+      benchmarkSession.Free;
+      benchmarkSession:=nil;
     end;
 
   except
     on E: Exception do
+    begin
+      System.ExitCode:=EXIT_ERRORS;
       System.Writeln(E.ClassName, ': ', E.Message);
+    end;
   end;
 end.
 

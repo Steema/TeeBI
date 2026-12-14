@@ -11,7 +11,8 @@ function RunDemoAutomatically(const Test:TDemoSmokeTest):Boolean;
 implementation
 
 uses
-  System.SysUtils, Vcl.Forms, Winapi.Windows;
+  System.SysUtils, Vcl.Forms, Winapi.Windows,
+  BI.Benchmark;
 
 type
   TAutoRunExceptions=class
@@ -40,6 +41,8 @@ end;
 
 function RunDemoAutomatically(const Test:TDemoSmokeTest):Boolean;
 var
+  Benchmark : TBenchmarkSession;
+  BenchmarkFile : String;
   Index : Integer;
   Handler : TAutoRunExceptions;
   PreviousHandler : TExceptionEvent;
@@ -59,13 +62,22 @@ begin
   ReportMemoryLeaksOnShutdown:=False;
   SetErrorMode(SEM_FAILCRITICALERRORS or SEM_NOGPFAULTERRORBOX or SEM_NOOPENFILEERRORBOX);
   Handler:=TAutoRunExceptions.Create;
+  Benchmark:=TBenchmarkSession.Create(ChangeFileExt(ExtractFileName(ParamStr(0)),''));
   PreviousHandler:=Application.OnException;
   Application.OnException:=Handler.Rethrow;
   try
     try
-      Test;
+      Benchmark.StartTest('Demo.AutoRun');
+      try
+        Test;
+      finally
+        Benchmark.FinishTest('Demo.AutoRun');
+      end;
+
       ExitCode:=0;
       Report('PASS '+ExtractFileName(ParamStr(0)),STD_OUTPUT_HANDLE);
+      BenchmarkFile:=Benchmark.SaveIfPassed(True);
+      Report('Benchmark: '+BenchmarkFile,STD_OUTPUT_HANDLE);
     except
       on E:Exception do
       begin
@@ -75,6 +87,7 @@ begin
     end;
   finally
     Application.OnException:=PreviousHandler;
+    Benchmark.Free;
     Handler.Free;
   end;
 end;

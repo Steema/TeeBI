@@ -9,7 +9,7 @@ unit BI.Tests.Expressions;
 interface
 
 uses
-  System.Classes, BI.Arrays, BI.DataItem, DUnitX.TestFramework,
+  System.Classes, System.SysUtils, BI.Arrays, BI.DataItem, DUnitX.TestFramework,
   BI.Expression;
 
 type
@@ -17,6 +17,7 @@ type
   TExpressions_Test=class(TObject)
   strict private
     List : TStrings;
+    PreviousFormat : TFormatSettings;
   public
     [Setup]
     procedure Setup;
@@ -31,12 +32,19 @@ type
     procedure Float;
     [Test]
     procedure InArray;
+    [Test]
+    [TestCase('Functions and arithmetic','sqrt(sqr((2 + (3 * 4)) - 4)),10')]
+    [TestCase('Logarithms','log2(sqr(4)) + ln(exp(2)),6')]
+    [TestCase('Nested negation','abs(-(2 + (3 * 4))) + floor(2.9),16')]
+    [TestCase('Text functions inside arithmetic','length(upper(trim(" ab "))) + ceil(1.25),4')]
+    [TestCase('Date functions inside arithmetic','year(date("5/5/2015")) - month(date("5/5/2015")),2010')]
+    procedure NestedNumeric(const Source:String; const Expected:Double);
   end;
 
 implementation
 
 uses
-  System.SysUtils, System.Variants, BI.Expressions.Samples;
+  System.Variants, BI.Expressions.Samples;
 
 { TExpressions_Test }
 
@@ -145,6 +153,7 @@ begin
   List:=TStringList.Create;
   List.Text:=TSampleExpressions.Text;
 
+  PreviousFormat:=FormatSettings;
   FormatSettings:=TFormatSettings.Invariant;
   FormatSettings.ShortTimeFormat:='hh:mm:ss';
   FormatSettings.ShortDateFormat:='M/d/yyyy';
@@ -152,7 +161,20 @@ end;
 
 procedure TExpressions_Test.TearDown;
 begin
+  FormatSettings:=PreviousFormat;
   List.Free;
+end;
+
+procedure TExpressions_Test.NestedNumeric(const Source:String; const Expected:Double);
+var Expression : TExpression;
+begin
+  Expression:=TExpression.FromString(Source);
+  try
+    Assert.IsNotNull(Expression,Source);
+    Assert.AreEqual(Expected,Double(Expression.Value),1E-8,Source);
+  finally
+    Expression.Free;
+  end;
 end;
 
 initialization

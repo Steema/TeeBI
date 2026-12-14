@@ -28,6 +28,8 @@ type
     [Test]
     procedure HTML;
     [Test]
+    procedure HTMLPlain;
+    [Test]
     procedure XML;
     [Test]
     procedure JSON;
@@ -53,6 +55,34 @@ begin
                     '"Apples",768,0.78,"Tn",False'+CRLF+
                     '"Bananas",42,-454.1,"Pounds",True'+CRLF
                     );
+end;
+
+procedure TExporting_Test.HTMLPlain;
+var Exporter : TBIHTMLExport;
+    S : String;
+begin
+  Exporter:=TBIHTMLExport.Create;
+  try
+    Exporter.Data:=Data;
+    Exporter.Plain:=True;
+
+    S:=Exporter.AsString;
+
+    Assert.AreEqual(S,'<table>'+CRLF+
+CRLF+
+'<thead><tr><th>Name</th><th>Quantity</th><th>Price</th><th>Units</th><th>HasStock</th></tr>'+CRLF+
+'</thead>'+CRLF+
+CRLF+
+'<tbody>'+CRLF+
+CRLF+
+'<tr><td>Tomato</td><td>1000</td><td>123.46</td><td>Kg</td><td>True</td></tr>'+CRLF+
+'<tr><td>Apples</td><td>768</td><td>0.78</td><td>Tn</td><td>False</td></tr>'+CRLF+
+'<tr><td>Bananas</td><td>42</td><td>-454.1</td><td>Pounds</td><td>True</td></tr>'+CRLF+
+'</tbody>'+CRLF+
+'</table>'+CRLF);
+  finally
+    Exporter.Free;
+  end;
 end;
 
 procedure TExporting_Test.HTML;
