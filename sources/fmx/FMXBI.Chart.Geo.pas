@@ -194,6 +194,12 @@ var
       end;
     end
     else
+    if AData.Kind=dkText then
+       if AData.TextData.Count>AIndex then
+          tmp:=AData.TextData[AIndex]
+       else
+          tmp:='' // <-- Error !!
+    else
        tmp:=AData.DataToString(AIndex);
 
     if tmp='' then
