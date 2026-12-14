@@ -949,7 +949,10 @@ begin
   if View3D and (not View3DOptions.Orthogonal) then
   begin
     {$IFDEF TEEPRO}
-    TryAddUniqueTool(Owner.Owner,TRotateTool,'Rotate');
+    if Owner=nil then
+       TryAddUniqueTool(Self,TRotateTool,'Rotate')
+    else
+       TryAddUniqueTool(Owner.Owner,TRotateTool,'Rotate');
     {$ENDIF}
 
     Zoom.Allow:=False;
