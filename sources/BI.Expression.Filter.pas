@@ -1370,6 +1370,7 @@ end;
 
 Destructor TBIFilter.Destroy;
 begin
+  ICustom.Free;
   FItems.Free;
   inherited;
 end;
@@ -1384,7 +1385,7 @@ procedure TBIFilter.Clear;
 begin
   Items.Clear;
   FText:='';
-  ICustom:=nil;
+  FreeAndNil(ICustom);
 end;
 
 function TBIFilter.Custom: TLogicalExpression;
@@ -1449,11 +1450,16 @@ end;
 
 procedure TBIFilter.Assign(Source: TPersistent);
 begin
+  if Source=Self then
+     Exit;
+
   if Source is TBIFilter then
   begin
     FEnabled:=TBIFilter(Source).FEnabled;
     Items:=TBIFilter(Source).FItems;
     FText:=TBIFilter(Source).FText;
+    FreeAndNil(ICustom);
+    ICustom:=TExpression.Clone(TBIFilter(Source).ICustom);
   end
   else
     inherited;
