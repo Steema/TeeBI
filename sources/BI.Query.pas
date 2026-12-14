@@ -207,6 +207,7 @@ type
 
   TQuerySortItem=class(TQueryItem)
   private
+    FOwnedData : IInterface;
     FAscending: Boolean;
     FIgnoreTextCase: Boolean; // Default is False (ie: case-sensitive text order)
 
@@ -653,7 +654,7 @@ procedure TBIQuery.Assign(Source: TPersistent);
     AddDimensions(ASummary);
     AddMeasures(ASummary);
 
-    TBIFilterAccess(FFilter).ICustom:=ASummary.Filter;
+    TBIFilterAccess(FFilter).ICustom:=TExpression.Clone(ASummary.Filter);
 
     // !! ASummary.Having
     SortBy.CopyFrom(ASummary.SortBy);
@@ -673,7 +674,7 @@ procedure TBIQuery.Assign(Source: TPersistent);
 
     SortBy.CopyFrom(ASelect.SortBy);
 
-    TBIFilterAccess(FFilter).ICustom:=ASelect.Filter;
+    TBIFilterAccess(FFilter).ICustom:=TExpression.Clone(ASelect.Filter);
 
     Changed;
   end;
@@ -1527,7 +1528,7 @@ begin
   Clear;
 
   for tmp in ASort.Items do
-      AddSort(tmp.Data,not tmp.Descending,tmp.IgnoreTextCase);
+      AddSort(tmp.Data,not tmp.Descending,tmp.IgnoreTextCase).FOwnedData:=tmp.OwnedData;
 end;
 
 function TQuerySort.Get(const Index: Integer): TQuerySortItem;
@@ -1569,6 +1570,7 @@ begin
 
       result.Items[L].Active:=True;
       result.Items[L].Data:=tmp.Data;
+      result.Items[L].OwnedData:=tmp.FOwnedData;
       result.Items[L].Descending:=not tmp.Ascending;
       result.Items[L].IgnoreTextCase:=tmp.IgnoreTextCase;
 
@@ -1588,6 +1590,9 @@ begin
   end;
 
   inherited;
+
+  if Source is TQuerySortItem then
+     FOwnedData:=TQuerySortItem(Source).FOwnedData;
 end;
 
 Constructor TQuerySortItem.Create(ACollection: TCollection);
