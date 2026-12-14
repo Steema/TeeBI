@@ -76,7 +76,8 @@ type
     class procedure ParseSort(const AData:TDataItem; var ASort:TSortItems; const AOrder:TTextArray;
                               const SQL:Boolean=False;
                               const Error:TBIErrorProc=nil;
-                              const SelectItems:TDataCursorItems=nil); static;
+                              const SelectItems:TDataCursorItems=nil;
+                              const AllowExpressions:Boolean=False); static;
 
     class function StringToData(const AData:TDataItem; const S:String; const ErrorProc:TBIErrorProc=nil):TDataItem; static;
 
@@ -886,26 +887,44 @@ begin
      IPos:=Old;
 end;
 
-class function TSQLParser.GetFunction(var S:String; out AFunc:String):Boolean;
-var i : Integer;
+function FunctionClose(const S:String; const Opening:Integer):Integer;
+var I,Depth : Integer;
+    Quote : Char;
 begin
-  result:=False;
+  Depth:=0;
+  Quote:=#0;
+  for I:=Opening to Length(S) do
+      if Quote<>#0 then
+      begin
+        if S[I]=Quote then
+           Quote:=#0;
+      end
+      else
+      case S[I] of
+        '"','''': Quote:=S[I];
+        '{': Quote:='}';
+        '(': Inc(Depth);
+        ')': begin
+               Dec(Depth);
+               if Depth=0 then
+                  Exit(I);
+             end;
+      end;
+  result:=0;
+end;
 
-  i:=Pos('(',S); //S.IndexOf('(');
+class function TSQLParser.GetFunction(var S:String; out AFunc:String):Boolean;
+var Opening,Closing : Integer;
+begin
+  Opening:=Pos('(',S);
+  if Opening=0 then
+     Exit(False);
 
-  if i>0 then
-  begin
-    AFunc:=Trim(Copy(S,1,i-1)); //S.Substring(0,i);
-
-    S:=Copy(S,i+1,Length(S)); //S.Substring(i+1);
-    i:=Pos(')',S); //S.IndexOf(')');
-
-    if i>0 then
-    begin
-      S:=Copy(S,1,i-1); //S.Substring(0,i);
-      result:=AFunc<>'';
-    end;
-  end;
+  AFunc:=Trim(Copy(S,1,Opening-1));
+  Closing:=FunctionClose(S,Opening);
+  result:=(AFunc<>'') and (Closing>Opening);
+  if result then
+     S:=Copy(S,Opening+1,Closing-Opening-1);
 end;
 
 function ReplaceDots(const S:String):String;
@@ -1003,14 +1022,38 @@ end;
 class procedure TSQLParser.ParseSort(const AData:TDataItem; var ASort: TSortItems; const AOrder: TTextArray;
                                      const SQL:Boolean;
                                      const Error:TBIErrorProc;
-                                     const SelectItems:TDataCursorItems);
+                                     const SelectItems:TDataCursorItems;
+                                     const AllowExpressions:Boolean);
 
   function GetSortParts(const S:String):TStringArray;
+  var Count, I : Integer;
+      Ascending : Boolean;
+      Operand : TArithmeticOperand;
+      Expression : String;
   begin
-    if SQL then
-       result:=SplitIdents(S)
-    else
-       result:=TArrayOfStrings{TStringArray}.Split(S,':');
+    if not SQL then
+       Exit(TArrayOfStrings{TStringArray}.Split(S,':'));
+
+    result:=SplitIdents(S);
+    if AllowExpressions and (Length(result)>1) and
+       TArithmeticOperand.FromString(result[1],Operand) then
+    begin
+      Count:=Length(result);
+      if SameText(result[Count-1],'case') then
+         Dec(Count);
+      if ParseSortDirection(result[Count-1],Ascending) then
+         Dec(Count);
+
+      Expression:=result[0];
+      for I:=1 to Count-1 do
+          Expression:=Expression+' '+result[I];
+
+      for I:=Count to High(result) do
+          result[I-Count+1]:=result[I];
+
+      SetLength(result,Length(result)-Count+1);
+      result[0]:=Expression;
+    end;
   end;
 
   function GuessIgnoreCase(const ASort:TStringArray):Boolean;
@@ -1055,6 +1098,7 @@ var tmp : String;
     tmpSort : TStringArray;
     tmpAscending : Boolean;
     tmpExp : TExpression;
+    OwnedData : IInterface;
 begin
   ASort.Clear;
 
@@ -1071,28 +1115,36 @@ begin
 
       if Length(tmpSort)>0 then
       begin
-        // Pending:
-        // Allow parsing string containing an expression, not just a data item
+        OwnedData:=nil;
         tmpData:=FindAlias(tmpSort[0]);
 
         if tmpData=nil then
         begin
           tmpData:=DataOf(AData,tmpSort[0],tmpExp);
-          tmpExp.Free;
+          if AllowExpressions and (tmpData=nil) and (tmpExp<>nil) then
+          begin
+            tmpData:=TExpressionColumn.Create(tmpExp);
+            OwnedData:=tmpData;
+            tmpData.Name:=tmpSort[0];
+          end
+          else
+             tmpExp.Free;
         end;
 
         if tmpData=nil then
            WrongSort(tmp)
         else
-        if Length(tmpSort)>1 then
         begin
-          if ParseSortDirection(tmpSort[1],tmpAscending) then
-             ASort.Add(tmpData,tmpAscending,GuessIgnoreCase(tmpSort))
+          tmpAscending:=True;
+          if (Length(tmpSort)>1) and (not ParseSortDirection(tmpSort[1],tmpAscending)) then
+             WrongSort(tmp)
           else
-             WrongSort(tmp);
-        end
-        else
-          ASort.Add(tmpData);
+          begin
+            ASort.Add(tmpData,tmpAscending,GuessIgnoreCase(tmpSort));
+            if OwnedData<>nil then
+               ASort.Items[High(ASort.Items)].OwnedData:=OwnedData;
+          end;
+        end;
       end
       else
         WrongSort(tmp);
@@ -1109,17 +1161,12 @@ begin
 end;
 
 class function TSQLParser.FindGroupByPart(var S:String; out APart:TDateTimePart):Boolean;
-var tmp : String;
+var tmp,Argument : String;
 begin
-  if GetFunction(S,tmp) then
-  begin
-    result:=TDateTimePart.FromString(tmp,APart);
-
-    if not result then
-       S:=tmp+'('+S+')';
-  end
-  else
-     result:=False;
+  Argument:=S;
+  result:=GetFunction(Argument,tmp) and TDateTimePart.FromString(tmp,APart);
+  if result then
+     S:=Argument;
 end;
 
 class function TSQLParser.DataFrom(const AProvider:TDataProvider): TDataItem;
@@ -1527,7 +1574,7 @@ var
         Value : Extended;
     begin
       result:=AArgument;
-      ClosingParen:=Pos(')',ASelectItem);
+      ClosingParen:=FunctionClose(ASelectItem,Pos('(',ASelectItem));
       Suffix:=Trim(Copy(ASelectItem,ClosingParen+1,Length(ASelectItem)));
 
       if Copy(Suffix,1,1)<>'/' then
@@ -1760,7 +1807,7 @@ var
     else
        tmpData:=FData;
 
-    TSQLParser.ParseSort(tmpData,ASelect.SortBy,OrderBy,True,CallDoError,ASelect.Items);
+    TSQLParser.ParseSort(tmpData,ASelect.SortBy,OrderBy,True,CallDoError,ASelect.Items,True);
 
     if Where<>'' then
        TDataCursorAccess(ASelect).SetDirectFilter(ParseWhere(tmpData,Where,ASelect.Items));
