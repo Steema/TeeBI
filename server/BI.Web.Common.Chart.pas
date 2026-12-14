@@ -96,11 +96,57 @@ implementation
 uses
   {$IFDEF FMX}
   FMX.Graphics, FMX.Surfaces, FMXTee.Editor.Export, FMXBI.Chart.Plugin,
+
+  {$IFDEF TEEPRO}
+  FMXTee.Functions.Stats,
+  FMXTee.Gauges.Circular, FMXTee.Gauges.Knob, FMXTee.Gauges.Linear,
+  FMXTee.Gauges.Numeric,
+  FMXTee.Series.ActivityGauge, FMXTee.Series.Arrow, FMXTee.Series.Bar3D,
+  FMXTee.Series.Bezier, FMXTee.Series.BoxPlot, FMXTee.Series.Bubble,
+  FMXTee.Series.Bullet, FMXTee.Series.Calendar, FMXTee.Series.Candle,
+  FMXTee.Series.Chord, FMXTee.Series.Donut, FMXTee.Series.DoubleHorizBar,
+  FMXTee.Series.Equalizer, FMXTee.Series.EquiVolume, FMXTee.Series.Error,
+  FMXTee.Series.ErrorPoint, FMXTee.Series.Funnel, FMXTee.Series.Gantt,
+  FMXTee.Series.HighLowLine, FMXTee.Series.ImagePoint, FMXTee.Series.Kagi,
+  FMXTee.Series.Map, FMXTee.Series.OHLC, FMXTee.Series.Organizational,
+  FMXTee.Series.Point3D, FMXTee.Series.Polar, FMXTee.Series.PolarContour,
+  FMXTee.Series.PolarGrid, FMXTee.Series.Pyramid, FMXTee.Series.Renko,
+  FMXTee.Series.Rose, FMXTee.Series.Sankey, FMXTee.Series.Shape,
+  FMXTee.Series.Slope, FMXTee.Series.Smith, FMXTee.Series.SquarifiedMap,
+  FMXTee.Series.Surface, FMXTee.Series.TagCloud, FMXTee.Series.Ternary,
+  FMXTee.Series.Tornado, FMXTee.Series.TreeMap, FMXTee.Series.TriSurface,
+  FMXTee.Series.VolumePipe, FMXTee.Series.World,
+  {$ENDIF}
   {$ELSE}
   VCLBI.Chart.Plugin,
+
+  {$IFDEF TEEPRO}
+  VCLTee.ArrowCha, VCLTee.Bar3D, VCLTee.BigCandl, VCLTee.BubbleCh,
+  VCLTee.CandleCh, VCLTee.ErrorBar, VCLTee.GanttCh, VCLTee.ImageBar,
+  VCLTee.ImaPoint, VCLTee.MyPoint, VCLTee.OHLChart, VCLTee.StatChar,
+  VCLTee.TeeActivityGauge, VCLTee.TeeBezie, VCLTee.TeeBoxPlot,
+  VCLTee.TeeBulletSeries, VCLTee.TeeCalendar, VCLTee.TeeChordSeries,
+  VCLTee.TeeCircularGauge, VCLTee.TeeDigitalSeries, VCLTee.TeeDonut,
+  VCLTee.TeeDoubleHorizBar, VCLTee.TeeEqualizerSeries,
+  VCLTee.TeeEquiVolume, VCLTee.TeeErrorPoint, VCLTee.TeeFunnel,
+  VCLTee.TeeGauges, VCLTee.TeeGIS, VCLTee.TeeHighLowLine,
+  VCLTee.TeeKagiSeries, VCLTee.TeeKnobGauge, VCLTee.TeeLinearGauge,
+  VCLTee.TeeMapSeries, VCLTee.TeeNumericGauge, VCLTee.TeeOrgSeries,
+  VCLTee.TeePoin3, VCLTee.TeePolar, VCLTee.TeePolarContour,
+  VCLTee.TeePolarGrid, VCLTee.TeePyramid, VCLTee.TeeRenkoSeries,
+  VCLTee.TeeRose, VCLTee.TeeSankeySeries, VCLTee.TeeShape,
+  VCLTee.TeeSlopeSeries, VCLTee.TeeSmith, VCLTee.TeeSquarifiedMap,
+  VCLTee.TeeSurfa, VCLTee.TeeTagCloud, VCLTee.TeeTernary,
+  VCLTee.TeeTornadoSeries, VCLTee.TeeTreeMapSeries, VCLTee.TeeTriSurface,
+  VCLTee.TeeVolumePipe, VCLTee.TeeWorldSeries,
+  {$ENDIF}
   {$ENDIF}
 
   System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
+
+type
+  TChartSeriesAccess=class(TChartSeries);
+  TChartSeriesAccessClass=class of TChartSeriesAccess;
 
 {$IFDEF TEEPRO}
 function FindThemeClass(const S:String):TChartThemeClass;
@@ -142,20 +188,120 @@ procedure ApplyChartFormat(const AChart:TChart; const AParams:TStrings);
         AChart.Series[t].Marks.Visible:=AValue;
   end;
 
-  procedure ApplySeriesType(const AValue:String);
+  function FindSeriesClass(const AValue:String):TChartSeriesClass;
+  const
+    SeriesIDs : array[0..90] of String=(
+      'activitygauge','area','arrow','bar','bar3d','barjoin','beeswarm',
+      'bezier','bigcandle','binary','boolean','box','bubble','bubble3d',
+      'bubblecloud','bullet','calendar','candle','chartshape','chord',
+      'circulargauge','clockgauge','colorgrid','contour','darvas','deltapoint',
+      'donut','doublehorizbar','equalizer','equivolume','error','errorbar',
+      'errorpoint','errorpoint3d','fastline','funnel','gantt','gauge',
+      'gisraster','highlow','highlowline','histogram','horizarea','horizbar',
+      'horizbeeswarm','horizbox','horizhistogram','horizline','horizviolin',
+      'imagebar','imagepoint','isosurface','kagi','knobgauge','line',
+      'lineargauge','map','mypoint','numericgauge','org','pie','point',
+      'point3d','pointfigure','polar','polarbar','polarcontour','polargrid',
+      'pyramid','radar','renko','rose','sankey','slope','smith',
+      'squarifiedmap','surface','tagcloud','ternary','tornado','tower',
+      'treemap','trisurface','vector3d','vertbullet','violin','volume',
+      'volumepipe','waterfall','windrose','world');
+
+    SeriesClasses : array[0..90] of String=(
+      'TActivityGauge','TAreaSeries','TArrowSeries','TBarSeries',
+      'TBar3DSeries','TBarJoinSeries','TBeeSwarmSeries','TBezierSeries',
+      'TBigCandleSeries','TBinarySeries','TBooleanSeries','TBoxSeries',
+      'TBubbleSeries','TBubble3DSeries','TBubbleCloudSeries','TBulletSeries',
+      'TCalendarSeries','TCandleSeries','TChartShape','TChordSeries',
+      'TCircularGauge','TClockGauge','TColorGridSeries','TContourSeries',
+      'TDarvasSeries','TDeltaPointSeries','TDonutSeries',
+      'TDoubleHorizBarSeries','TEqualizerSeries','TEquiVolumeSeries',
+      'TErrorSeries','TErrorBarSeries','TErrorPointSeries',
+      'TErrorPoint3DSeries','TFastLineSeries','TFunnelSeries','TGanttSeries',
+      'TGaugeSeries','TGISRaster','THighLowSeries','THighLowLineSeries',
+      'THistogramSeries','THorizAreaSeries','THorizBarSeries',
+      'THorizBeeSwarmSeries','THorizBoxSeries','THorizHistogramSeries',
+      'THorizLineSeries','THorizViolinSeries','TImageBarSeries',
+      'TImagePointSeries','TIsoSurfaceSeries','TKagiSeries','TKnobGauge',
+      'TLineSeries','TLinearGauge','TMapSeries','TMyPointSeries',
+      'TNumericGauge','TOrgSeries','TPieSeries','TPointSeries',
+      'TPoint3DSeries','TPointFigureSeries','TPolarSeries','TPolarBarSeries',
+      'TPolarContourSeries','TPolarGridSeries','TPyramidSeries','TRadarSeries',
+      'TRenkoSeries','TRoseSeries','TSankeySeries','TSlopeSeries',
+      'TSmithSeries','TSquarifiedMapSeries','TSurfaceSeries','TTagCloudSeries',
+      'TTernarySeries','TTornadoSeries','TTowerSeries','TTreeMapSeries',
+      'TTriSurfaceSeries','TVector3DSeries','TVertBulletSeries',
+      'TViolinSeries','TVolumeSeries','TVolumePipeSeries','TWaterFallSeries',
+      'TWindRoseSeries','TWorldSeries');
+  var tmp : Integer;
+  begin
+    result:=nil;
+
+    tmp:=IndexText(Trim(AValue),SeriesIDs);
+
+    if (tmp<>-1) and Assigned(TeeSeriesTypes) then
+       result:=TeeSeriesTypes.Find(SeriesClasses[tmp]);
+  end;
+
+  function VariantIndex(const ASeries,AValue:String):Integer;
+  begin
+    case IndexText(Trim(ASeries),
+           ['line','horizline','point','area','horizarea','bar','horizbar',
+            'pie','fastline']) of
+      0,1: result:=IndexText(Trim(AValue),
+             ['stairs','points','height','hollow','colors','marks',
+              'no-border','outline']);
+      2: result:=IndexText(Trim(AValue),
+             ['colors','marks','hollow','no-border','gradient','2d',
+              'triangle','star','circle','down-triangle','cross','diamond',
+              'hexagon','donut','arrow']);
+      3,4: result:=IndexText(Trim(AValue),
+             ['stairs','marks','colors','hollow','no-lines','stacked',
+              'stacked-100','points','gradient']);
+      5,6: result:=IndexText(Trim(AValue),
+             ['colors','pyramid','ellipse','inverted-pyramid','stacked',
+              'stacked-100','self-stack','side','side-all','self-stack-100']);
+      7: result:=IndexText(Trim(AValue),
+             ['patterns','exploded','shadow','marks','semi-pie','no-border',
+              'dark-pen','concentric']);
+      8: result:=IndexText(Trim(AValue),['marks','dotted','stairs']);
+    else
+      result:=-1;
+    end;
+
+    if result<>-1 then
+       Inc(result); // SetSubGallery indexes start at one; zero is the original.
+  end;
+
+  procedure ApplySeriesType(const AValue,AVariant:String);
   var t : Integer;
+      tmpVariant : Integer;
       tmpClass : TChartSeriesClass;
       tmpSeries : TChartSeries;
+      tmpChange : Boolean;
   begin
-    case IndexText(Trim(AValue),['bar','line','area','point','pie']) of
-      0: tmpClass:=TBarSeries;
-      1: tmpClass:=TLineSeries;
-      2: tmpClass:=TAreaSeries;
-      3: tmpClass:=TPointSeries;
-      4: tmpClass:=TPieSeries;
-    else
+    tmpClass:=FindSeriesClass(AValue);
+
+    if not Assigned(tmpClass) then
       Exit;
-    end;
+
+    tmpVariant:=VariantIndex(AValue,AVariant);
+
+    tmpChange:=False;
+
+    for t:=0 to AChart.SeriesCount-1 do
+        if AChart.Series[t].ClassType<>tmpClass then
+        begin
+          tmpChange:=True;
+          break;
+        end;
+
+    // Runtime TeeBI charts can contain equal component names under different
+    // group owners. ChangeSeriesType can move them to a common owner, where
+    // restoring those names would raise EComponentError (for example Series1).
+    if tmpChange then
+       for t:=0 to AChart.SeriesCount-1 do
+           AChart.Series[t].Name:='';
 
     for t:=AChart.SeriesCount-1 downto 0 do
     begin
@@ -163,13 +309,22 @@ procedure ApplyChartFormat(const AChart:TChart; const AParams:TStrings);
 
       if tmpSeries.ClassType<>tmpClass then
          ChangeSeriesType(tmpSeries,tmpClass);
+
+      if tmpVariant<>-1 then
+         TChartSeriesAccessClass(tmpClass).SetSubGallery(tmpSeries,tmpVariant);
     end;
   end;
 
-var tmpText : String;
+var tmpText,
+    tmpVariant : String;
 begin
   if HasText('series',tmpText) then
-     ApplySeriesType(tmpText);
+  begin
+    if not HasText('variant',tmpVariant) then
+       tmpVariant:='';
+
+    ApplySeriesType(tmpText,tmpVariant);
+  end;
 
   if AParams.Values['width']<>'' then
      AChart.Width:={$IFDEF FMX}StrToFloatDef{$ELSE}StrToIntDef{$ENDIF}(AParams.Values['width'],AChart.Width);
@@ -333,15 +488,40 @@ begin
   end;
 end;
 
+procedure SetChartStyleHeader(const AContext:TWebContext; const AChart:TChart);
+var tmpStyle : String;
+begin
+  if AChart.SeriesCount>0 then
+  begin
+    tmpStyle:=AChart.Series[0].ClassName;
+
+    if (tmpStyle<>'') and (tmpStyle[1]='T') then
+       Delete(tmpStyle,1,1);
+
+    if EndsText('Series',tmpStyle) then
+       Delete(tmpStyle,Length(tmpStyle)-5,6);
+
+    AContext.SetResponseHeader('X-Chart-Style',LowerCase(tmpStyle));
+  end;
+end;
+
 procedure TBIWebCommonChart.DoExport(const AExtension,AContent:String);
 var w,h : Integer;
     tmp : TStream;
+    tmpChart : TBIChart;
 begin
   GetWidthHeight(Params,w,h);
 
   Critical.Enter;
   try
-    tmp:=ChartToStream(Cursor,Params,AExtension,w,h);
+    tmpChart:=ChartFromCursor(Cursor,Params,w,h);
+    try
+      SetChartStyleHeader(Context,tmpChart.Chart);
+      tmp:=ChartToImage(tmpChart.Chart,AExtension);
+      tmp.Position:=0;
+    finally
+      tmpChart.Free;
+    end;
   finally
     Critical.Leave;
   end;
@@ -361,6 +541,8 @@ begin
 
   result.Chart.Color:=clNone; //{$IFDEF FMX}TAlphaColors.White{$ELSE}clWhite{$ENDIF};
   result.Chart.View3DOptions.FontZoom:=StrToIntDef(Params.Values['fontzoom'],100); // %
+
+  SetChartStyleHeader(Context,result.Chart);
 end;
 
 procedure TBIWebCommonChart.ExportChartHTML5;
@@ -542,6 +724,7 @@ function ReturnChart(const AContext: TWebContext; const AChart:TChart;
 
 begin
   ApplyChartFormat(AChart,AParams);
+  SetChartStyleHeader(AContext,AChart);
 
   result:=True;
 
