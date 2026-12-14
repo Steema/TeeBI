@@ -232,6 +232,7 @@ type
     Active : Boolean;
 
     Data : TDataItem; // The item we want the data to be sorted by.
+    OwnedData : IInterface; // Keeps a calculated sort column alive without adding it to the table.
     Descending: Boolean;  // Default is False (ie: Ascending sort order)
 
     // For Text Data Kind only:
@@ -2926,7 +2927,7 @@ end;
 procedure TBIConsumers.Broadcast(const AEvent: TBIEvent);
 var t : Integer;
     Consumer : TBIConsumer;
-    Snapshot : array of TBIConsumer;
+    Snapshot : TArray<TBIConsumer>;
 begin
   if Changing=0 then
   begin
