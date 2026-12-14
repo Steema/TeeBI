@@ -209,13 +209,15 @@ type
     FOptions : TBIChartOptions;
 
     IDataInfo : TDataInfo;
+    IPercentComposition : Boolean;
     IDirtyData : TDataItem;
 
+    procedure AddItemsCount(const AMain:TDataItem);
     procedure AddXY(const AItems:TBIChartItems);
 
     procedure ApplyData(const AData:TDataItem);
     procedure CreateChart;
-    function CreateSeries(const X,Y:TDataItem):TChartSeries;
+    function CreateSeries(const X,Y:TDataItem; const AClass:TChartSeriesClass=nil):TChartSeries;
     function DirectChart:TBITChart;
     procedure FillSeries(const ASeries:TChartSeries; const X,Y,AText:TDataItem);
     function DoFreeSeries:Boolean;
@@ -299,7 +301,7 @@ uses
 
   {$ENDIF}
 
-  BI.Persist, BI.Store.Component, BI.Geographic;
+  BI.Persist, BI.Store.Component, BI.Geographic, BI.Expression;
 
 function MapCount(const AData:TDataItem):TInteger;
 begin
@@ -320,11 +322,16 @@ end;
 type
   TDataItemAccess=class(TDataItem);
 
+function IsDatePart(const AData:TDataItem):Boolean;
+begin
+  result:=TDataItemAccess(AData).IDate<>TDateTimePart.None;
+end;
+
 function CanBeMeasure(const ANumeric:TDataItem):Boolean;
 begin
-  result:=(not ANumeric.Primary) and
+  result:=(ANumeric.Kind<>dkDateTime) and (not ANumeric.Primary) and
          //(not TDataItemAccess(ANumeric).HasMaster) and
-         (not TDataItemAccess(ANumeric).IHasDate) and
+         (not IsDatePart(ANumeric)) and
          (not ANumeric.Missing.All);
 
 //  if result then
@@ -458,7 +465,7 @@ procedure TBIChartItems.Guess(const AData:TDataArray);
         X:=tmp;
       end
       else
-      if IsNumericOrDateTime(tmp) then
+      if IsNumericOrDateTime(tmp) and (tmp.Kind<>dkDateTime) and (not IsDatePart(tmp)) then
       begin
         if (Y=nil) and CanBeMeasure(tmp) then
            Y:=tmp
@@ -512,13 +519,13 @@ procedure TBIChartItems.Guess(const AData:TDataArray);
     *)
   end;
 
-  function TryGetAnyNot(const Y:TDataArray):TDataItem;
+  function TryGetAnyNot(const Y:TDataArray; const ForLabels:Boolean=False):TDataItem;
   var tmp : TDataItem;
   begin
     for tmp in AData do
         if tmp.Kind<>TDataKind.dkUnknown then
            if not Y.Exists(tmp) then
-              if tmp.Count>1 then // <-- at least 2 rows
+              if (tmp.Count>1) and ((not ForLabels) or (Length(AData)<3) or (not IsMeasure(tmp))) then
                  Exit(tmp);
 
     result:=nil;
@@ -583,6 +590,16 @@ procedure TBIChartItems.Guess(const AData:TDataArray);
     end;
   end;
 
+  function FirstDatePart:TDataItem;
+  var Item : TDataItem;
+  begin
+    for Item in AData do
+        if IsDatePart(Item) then
+           Exit(Item);
+
+    result:=nil;
+  end;
+
 var tmpY : TDataItem;
 begin
   GetXY(X,tmpY);
@@ -593,10 +610,16 @@ begin
   if X=nil then
      TryFindX;
 
+  if (X=nil) and (Y<>nil) then
+     X:=AnyOfKind(AData,dkDateTime);
+
   Text:=AnyOfKind(AData,dkText);
 
   if (Text=nil) and (X=nil) then
-     Text:=TryGetAnyNot(Y);
+     Text:=FirstDatePart;
+
+  if (Text=nil) and (X=nil) then
+     Text:=TryGetAnyNot(Y,True);
 
   if Text=nil then
      Text:=AnyOfKind(AData,dkBoolean);
@@ -684,6 +707,7 @@ end;
 
 procedure TBIChart.Clear;
 begin
+  IPercentComposition:=False;
   Chart.Init(DoFreeSeries);
 
   Chart.Legend.Visible:=Options.Legend<>TBIChartLegend.Hide;
@@ -922,7 +946,7 @@ begin
   {$ENDIF}
 end;
 
-function TBIChart.CreateSeries(const X,Y:TDataItem):TChartSeries;
+function TBIChart.CreateSeries(const X,Y:TDataItem; const AClass:TChartSeriesClass):TChartSeries;
 begin
   result:=nil;
 
@@ -947,7 +971,13 @@ begin
   else
   if Y<>nil then
   begin
-    result:=Chart.NewSeries(X.Name,Y.Name);
+    if AClass=nil then
+       result:=Chart.NewSeries(X.Name,Y.Name)
+    else
+    begin
+      result:=Chart.NewSeries(AClass);
+      result.XValues.Order:=loNone;
+    end;
     result.Title:=Y.Name;
 
     result.NotMandatoryValueList.DateTime:=X.Kind=dkDateTime;
@@ -1035,6 +1065,16 @@ procedure TBIChart.DirectRefresh;
     result:=tmp.Items.AsArray;
   end;
 
+  {$IFDEF TEEPRO}
+  function HasXYZColumns:Boolean;
+  var X,Y,Z : TDataItem;
+  begin
+    Options.Items.GetXYZ(X,Y,Z);
+    result:=(X<>nil) and (Y<>nil) and (Z<>nil) and
+            SameText(X.Name,'X') and SameText(Y.Name,'Y') and SameText(Z.Name,'Z');
+  end;
+  {$ENDIF}
+
   function GuessRealMode:TBIChartMode;
   begin
     {$IFDEF TEEPRO}
@@ -1044,7 +1084,10 @@ procedure TBIChart.DirectRefresh;
     if Options.Items.CanFinancial then
        result:=TBIChartMode.Financial
     else
-    if Options.Items.CanThreeD and (Data<>nil) and (Data.Count>32) then // min rows to consider XYZ
+    if Options.Items.CanThreeD and (Data<>nil) and (Data.Count>32) and
+       ((Options.Items.X=nil) or (Options.Items.X.Kind<>dkDateTime)) and
+       (HasXYZColumns or (Options.Items.Group<>nil) or
+        ((Options.Items.Y<>nil) and Options.Items.Y[0].AsTable)) then
        result:=TBIChartMode.ThreeD
     else
     {$ENDIF}
@@ -1362,7 +1405,122 @@ end;
 type
   TSeriesAccess=class(TChartSeries);
 
+procedure TBIChart.AddItemsCount(const AMain:TDataItem);
+var tmpS : TChartSeries;
+    t : Integer;
+    tmp : TDataItem;
+begin
+  tmpS:=Chart.NewSeries(THorizBarSeries);
+  tmpS.Title:=AMain.FullName;
+  tmpS.Marks.Style:=smsValue;
+
+  Chart.Title.Caption:=AMain.FullName;
+  Chart.Legend.Hide;
+
+  tmpS.BeginUpdate;
+  try
+    for t:=0 to AMain.Items.Count-1 do
+    begin
+      tmp:=AMain.Items[t];
+
+      tmp.Load;
+      if (not tmp.AsTable) and (tmp.Count=0) then
+         tmpS.Add(tmp.Items.Count,tmp.Name)
+      else
+         tmpS.Add(tmp.Count,tmp.Name);
+    end;
+  finally
+    tmpS.EndUpdate;
+  end;
+end;
+
 procedure TBIChart.AddXY(const AItems:TBIChartItems);
+
+  function IsPercentageComposition: Boolean;
+  var Columns : TDataArray;
+      Item : TDataItem;
+      Row : TLoopInteger;
+      Value, Total : Double;
+  begin
+    result:=False;
+    if Chart.SeriesCount<2 then
+       Exit;
+
+    Columns:=AItems.Y;
+    if (Length(Columns)=1) and Columns[0].AsTable then
+    begin
+      Item:=Columns[0];
+      while (Item.Items.Count>0) and Item.Items[0].AsTable do
+          Item:=Item.Items[0];
+      Columns:=Item.Items.AsArray;
+    end;
+
+    if Length(Columns)<>Chart.SeriesCount then
+       Exit;
+
+    for Item in Columns do
+        if Item.AsTable or (Item.NumericValues<>TNumericData.Percentages) or
+           (Item.Count<>Columns[0].Count) then
+           Exit;
+
+    for Row:=0 to Columns[0].Count-1 do
+    begin
+      Total:=0;
+      for Item in Columns do
+      begin
+        if Item.Missing[Row] then
+           Exit;
+
+        Value:=Item.NumberAt(Row);
+        if (Value<0) or (Value>100) then
+           Exit;
+        Total:=Total+Value;
+      end;
+      if Abs(Total-100)>1E-4 then
+         Exit;
+    end;
+
+    result:=Columns[0].Count>0;
+  end;
+
+  function IsScatterPair:Boolean;
+  var X,Y : TDataItem;
+      Row : TLoopInteger;
+      Previous,Value : Double;
+      Rises,Falls : Boolean;
+  begin
+    result:=False;
+    if (Chart.Series2D<>nil) or (AItems.Text<>nil) or
+       (AItems.X=nil) or (Length(AItems.Y)<>1) then
+       Exit;
+
+    X:=AItems.X;
+    Y:=AItems.Y[0];
+    if X.AsTable or Y.AsTable or (X.Parent=nil) or (X.Parent<>Y.Parent) or
+       (X.Parent.Items.Count<>2) or (X.Count<>Y.Count) or (X.Count<3) or
+       not (X.Kind in [dkSingle,dkDouble]) or not (Y.Kind in [dkSingle,dkDouble]) then
+       Exit;
+
+    if X.Missing[0] then
+       Exit;
+
+    Previous:=X.NumberAt(0);
+    Rises:=False;
+    Falls:=False;
+    for Row:=1 to X.Count-1 do
+    begin
+      if X.Missing[Row] then
+         Exit;
+
+      Value:=X.NumberAt(Row);
+      Rises:=Rises or (Value>Previous);
+      Falls:=Falls or (Value<Previous);
+      if Rises and Falls then
+         Exit(True);
+
+      Previous:=Value;
+    end;
+  end;
 
   procedure AddByRows;
   var tmpS : TChartSeries;
@@ -1370,7 +1528,14 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
       tmpX : String;
       tmpY : TDataItem;
   begin
-    tmpS:=CreateSeries(AItems.X,AItems.Y[0]);
+    if IsScatterPair then
+    begin
+      tmpS:=CreateSeries(AItems.X,AItems.Y[0],TPointSeries);
+      TPointSeries(tmpS).Pointer.HorizSize:=2;
+      TPointSeries(tmpS).Pointer.VertSize:=2;
+    end
+    else
+      tmpS:=CreateSeries(AItems.X,AItems.Y[0]);
 
     tmpX:='';
 
@@ -1418,33 +1583,6 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
 
   procedure AddByColumns(const AMain:TDataItem);
 
-    procedure AddItemsCount;
-    var tmpS : TChartSeries;
-        t : Integer;
-        tmp : TDataItem;
-    begin
-      tmpS:=Chart.NewSeries(THorizBarSeries);
-      tmpS.Title:=AMain.FullName;
-      tmpS.Marks.Style:=smsValue;
-
-      Chart.Title.Caption:=AMain.FullName;
-      Chart.Legend.Hide;
-
-      tmpS.BeginUpdate;
-      try
-        for t:=0 to AMain.Items.Count-1 do
-        begin
-          tmp:=AMain.Items[t];
-
-          if tmp.Count=0 then
-             tmpS.Add(tmp.Items.Count,tmp.Name)
-          else
-             tmpS.Add(tmp.Count,tmp.Name);
-        end;
-      finally
-        tmpS.EndUpdate;
-      end;
-    end;
 
   var tmpS : TChartSeries;
       t,
@@ -1456,7 +1594,7 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
     tmpX:=0;
 
     if (AMain.Count=0) and (AMain.Items.Count>0) then
-       AddItemsCount
+       AddItemsCount(AMain)
     else
     for t:=0 to AMain.Count-1 do
     begin
@@ -1495,13 +1633,17 @@ begin
   tmp:=Options.Direction;
 
   if tmp=TBIChartDirection.Automatic then
-     if tmpData.Count>AItems.Y.Count then
+     if ((AItems.X<>nil) and (AItems.X.Kind=dkDateTime)) or
+        (tmpData.Count>AItems.Y.Count) then
         tmp:=TBIChartDirection.Rows
      else
         tmp:=TBIChartDirection.Columns;
 
   if tmp=TBIChartDirection.Rows then
-     AddByRows
+  begin
+    AddByRows;
+    IPercentComposition:=IsPercentageComposition;
+  end
   else
      AddByColumns(tmpData);
 end;
@@ -1538,13 +1680,51 @@ begin
 end;
 
 procedure TBIChart.Fill(const AData:TDataArray);
+
+  function TablesParent:TDataItem;
+  var Item,Parent : TDataItem;
+      Items : TDataArray;
+  begin
+    result:=nil;
+    if Options.Mode<>TBIChartMode.Automatic then
+       Exit;
+
+    Items:=AData;
+    if (Length(Items)=1) and (Items[0].Kind=dkUnknown) and (not Items[0].AsTable) then
+       Items:=Items[0].Items.AsArray;
+
+    if Length(Items)<2 then
+       Exit;
+
+    Parent:=Items[0].Parent;
+    if (Parent=nil) or Parent.AsTable or (Parent.Items.Count<>Length(Items)) then
+       Exit;
+
+    for Item in Items do
+        if (not Item.AsTable) or (Item.Parent<>Parent) then
+           Exit;
+
+    result:=Parent;
+  end;
+
+var Parent : TDataItem;
 begin
   Options.Items.Clear;
 
   if AData.Count>0 then
   begin
-    Options.Items.Guess(GuessRealData(AData));
-    DirectRefresh;
+    Parent:=TablesParent;
+    if Parent=nil then
+    begin
+      Options.Items.Guess(GuessRealData(AData));
+      DirectRefresh;
+    end
+    else
+    begin
+      RealMode:=TBIChartMode.XY;
+      Clear;
+      AddItemsCount(Parent);
+    end;
   end
 end;
 
@@ -1967,11 +2147,16 @@ type
 {$ENDIF}
 
 procedure TBIChartOptions.Finish;
+const
+  MaxAutomaticBarMarks=24;
 
   procedure InitAllSeries;
 
     function CustomSeriesStack:TCustomSeriesStack;
     begin
+      if (FStacked=TBIChartStacked.Automatic) and IChart.IPercentComposition then
+         Exit(TCustomSeriesStack.cssStack100);
+
       case FStacked of
          TBIChartStacked.Yes: result:=TCustomSeriesStack.cssStack;
   TBIChartStacked.Stacked100: result:=TCustomSeriesStack.cssStack100;
@@ -1985,6 +2170,9 @@ procedure TBIChartOptions.Finish;
 
     function CustomBarStack:TMultiBar;
     begin
+      if (FStacked=TBIChartStacked.Automatic) and IChart.IPercentComposition then
+         Exit(TMultiBar.mbStacked100);
+
       case FStacked of
           TBIChartStacked.No: result:=TMultiBar.mbNone;
          TBIChartStacked.Yes: result:=TMultiBar.mbStacked;
@@ -2031,7 +2219,13 @@ procedure TBIChartOptions.Finish;
       end
       else
       if tmp is TCustomBarSeries then
-         TCustomBarSeries(tmp).MultiBar:=CustomBarStack
+      begin
+        TCustomBarSeries(tmp).MultiBar:=CustomBarStack;
+
+        if (FMarks=TBIChartMarks.Automatic) and
+           (tmp.Count>MaxAutomaticBarMarks) then
+           tmp.Marks.Visible:=False;
+      end
       else
       if tmp is TPieSeries then
          TPieSeries(tmp).MultiPie:=PieStack
