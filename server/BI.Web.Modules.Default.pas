@@ -27,7 +27,8 @@ type
 
     class function CursorToText(var ACursor:TDataCursor; const AFormat:String;
                           const GetText:TExportGetText=nil;
-                          const ATotals:TDataItem=nil):String; static;
+                          const ATotals:TDataItem=nil;
+                          const APlainTable:Boolean=False):String; static;
 
     procedure DataLink(const Sender:TBIExport; const AData:TDataItem;
                              const AIndex:TInteger; var Text:String);
@@ -265,7 +266,7 @@ begin
   if AFormat<>'' then
      if AContext.ContentType='' then
      begin
-       if SameText(AFormat,'.HTM') or SameText(AFormat,'.HTML') or SameText(AFormat,'.HTML5')  then
+       if SameText(AFormat,'table') or SameText(AFormat,'.HTM') or SameText(AFormat,'.HTML') or SameText(AFormat,'.HTML5')  then
           AContext.ContentType:='text/html'
        else
        if SameText(AFormat,'.CSV') then
@@ -502,10 +503,96 @@ var T1 : TStopwatch;
   var Rows, //Cols,
       Measures : TJsonItems;
 
+      function FiltersSQL:String;
+      var JsonValue : TJSONValue;
+          JsonArray, PathArray : TJSONArray;
+          JsonItem : TJSONObject;
+          FieldName, Operand, Logic, Comparator, Segment : String;
+          I : Integer;
+
+        function QuotedValue(const AValue:String):String;
+        var Value : String;
+        begin
+          Value:=AValue;
+
+          if Value.StartsWith('@') then
+             Value:=Params.Values[Copy(Value,2,Length(Value))];
+
+          result:=''''+StringReplace(Value,'''','''''',[rfReplaceAll])+'''';
+        end;
+
+      begin
+        result:='';
+        JsonValue:=TJSONObject.ParseJSONValue(Params.Values['filters']);
+        try
+          if JsonValue is TJSONArray then
+          begin
+            JsonArray:=TJSONArray(JsonValue);
+
+            for var Element in JsonArray do
+            begin
+              JsonItem:=Element as TJSONObject;
+              FieldName:='';
+              PathArray:=JsonItem.GetValue<TJSONArray>('path');
+
+              if PathArray<>nil then
+                 for I:=1 to PathArray.Count-2 do
+                 begin
+                   Segment:=FixQuotes(PathArray.Items[I].Value);
+
+                   if FieldName<>'' then
+                      FieldName:=FieldName+'.';
+
+                   FieldName:=FieldName+Segment;
+                 end;
+
+              if FieldName<>'' then
+                 FieldName:=FieldName+'.';
+
+              FieldName:=FieldName+FixQuotes(JsonItem.GetValue<string>('field'));
+              Operand:=JsonItem.GetValue<string>('operand');
+
+              if result<>'' then
+              begin
+                if not JsonItem.TryGetValue<string>('logic',Logic) then
+                   Logic:='and';
+
+                result:=result+' '+Logic+' ';
+              end;
+
+              if not JsonItem.TryGetValue<string>('comparator',Comparator) then
+                 Comparator:='equal';
+
+              if SameText(Comparator,'not_equal') then
+                 Comparator:='<>'
+              else
+              if SameText(Comparator,'greater') then
+                 Comparator:='>'
+              else
+              if SameText(Comparator,'greater_equal') then
+                 Comparator:='>='
+              else
+              if SameText(Comparator,'less') then
+                 Comparator:='<'
+              else
+              if SameText(Comparator,'less_equal') then
+                 Comparator:='<='
+              else
+                 Comparator:='=';
+
+              result:=result+FieldName+' '+Comparator+' '+QuotedValue(Operand);
+            end;
+          end;
+        finally
+          JsonValue.Free;
+        end;
+      end;
+
       function SQL:String;
       var t : Integer;
           tmp : TJsonItems;
           tmpData : TDataItem;
+          tmpFilters : String;
       begin
         result:='';
 
@@ -531,17 +618,12 @@ var T1 : TStopwatch;
           result:=result+Rows[t].FullField;
         end;
 
+        tmpFilters:=FiltersSQL;
+
+        if tmpFilters<>'' then
+           result:=result+' where '+tmpFilters;
+
         tmpData:=AData;
-
-        tmp:=ParseItems(tmpData,Params.Values['filter'],False);
-
-        if tmp<>nil then
-        begin
-          result:=result+' where ';
-
-//          for t:=0 to High(tmp) do
-//              result:=result+tmp[t].Field+' '+tmp[t].Ascending;
-        end;
 
         tmp:=ParseItems(tmpData,Params.Values['order'],False);
 
@@ -575,6 +657,8 @@ var T1 : TStopwatch;
       tmpBI:=TBIQuery.Create(nil);
       try
         tmpBI.Parse(tmpData,SQL);
+        tmpBI.RemoveMissing.Rows:=Params.Values['filters']<>'';
+        tmpBI.RemoveMissing.Columns:=Params.Values['filters']<>'';
 
         AddHistory('queryEx',SQL,ReturnNormal(AContext,Params,Format,tmpBI.Calculate,'queryEx',SQL));
       finally
@@ -1004,20 +1088,38 @@ procedure TDefaultModule.ReturnCursor(const AContext: TWebContext;
 
 var tmp, tmpNav : String;
     tmpTotals : TDataItem;
+    tmpFormat : String;
+    tmpPlainTable : Boolean;
 begin
   try
     {$IFDEF TEECHART}
     if not TBIWebCommonChart.ExportChart(AContext,ACursor,Params,AFormat) then
     {$ENDIF}
     begin
-      if SameText(AFormat,'.htm') then
+      tmpPlainTable:=SameText(AFormat,'table');
+
+      if tmpPlainTable then
+         tmpFormat:='.htm'
+      else
+         tmpFormat:=AFormat;
+
+      if SameText(tmpFormat,'.htm') and (not tmpPlainTable) then
          tmp:=ExportHTMLHeader(tmpNav)
       else
+      begin
          tmp:='';
+         tmpNav:='';
+
+         if tmpPlainTable then
+            TBIHtmlHelper.TableClass:='';
+      end;
 
       tmpTotals:=TotalsOf(Params,ACursor);
       try
-        tmp:=tmp+CursorToText(ACursor,AFormat,GetText,tmpTotals);
+        if tmpPlainTable then
+           tmp:=tmp+CursorToText(ACursor,tmpFormat,nil,tmpTotals,True)
+        else
+           tmp:=tmp+CursorToText(ACursor,tmpFormat,GetText,tmpTotals);
         if tmpNav<>'' then
            tmp:=tmp+TBIHtmlHelper.Return+tmpNav;
 
@@ -1108,7 +1210,8 @@ end;
 class function TDefaultModule.CursorToText(var ACursor:TDataCursor;
                                            const AFormat:String;
                                            const GetText:TExportGetText=nil;
-                                           const ATotals:TDataItem=nil):String;
+                                           const ATotals:TDataItem=nil;
+                                           const APlainTable:Boolean=False):String;
 var tmpClass : TBIExportClass;
     tmp : TBIExport;
 begin
@@ -1126,6 +1229,18 @@ begin
       begin
         tmp.OnGetText:=GetText;
         tmp.Cursor:=ACursor;
+
+        if tmp is TBIHTMLExport then
+        begin
+          TBIHTMLExport(tmp).Plain:=APlainTable;
+
+          if APlainTable then
+          begin
+            TBIHTMLExport(tmp).Borders:=False;
+            TBIHTMLExport(tmp).Colorizers:=nil;
+            TBIHTMLExport(tmp).SortIcons:=False;
+          end;
+        end;
 
         tmp.Totals:=ATotals;  // grand totals
 
