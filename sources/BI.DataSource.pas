@@ -3532,15 +3532,16 @@ const
 
 var
   FilterHops : TDataHops;
-  HasSort : Boolean;
+  HasSort, SortAtSource : Boolean;
   tmpItems : TDataArray;
   tmpValid : Boolean;
 
   procedure LoopMain;
-  var tmpMain : TLoopInteger;
+  var tmpMain,Row : TLoopInteger;
       tmpSkip,
-      tmpPos : TInteger;
+      tmpPos,RowCount : TInteger;
       tmpDataItems : TDataArray;
+      SortedRows : TNativeIntArray;
   begin
     tmpPos:=0;
 
@@ -3551,9 +3552,17 @@ var
 
     tmpDataItems:=AData.Items.AsArray;
 
-    // This should be always a complete loop, from 0 to Hops.Main.Count-1
-    for tmpMain:=0 to Hops.Main.Count-1 do
+    RowCount:=Hops.Main.Count;
+    if SortAtSource then
+       SortedRows:=SortBy.Sort(Hops.Main);
+
+    for Row:=0 to RowCount-1 do
     begin
+      if SortAtSource then
+         tmpMain:=SortedRows[Row]
+      else
+         tmpMain:=Row;
+
       // Apply filter ("where")
       if FilterHops<>nil then
       begin
@@ -3682,6 +3691,7 @@ var
   end;
 
 var L : Integer;
+    SortItem : TSortItem;
 begin
   AData.Clear;
 
@@ -3707,17 +3717,25 @@ begin
       tmpValid:=True;
 
       HasSort:=SortBy.ActiveCount>0;
+        SortAtSource:=False;
+        for SortItem in SortBy.Items do
+            if SortItem.Active and (SortItem.OwnedData<>nil) then
+            begin
+              SortAtSource:=True;
+              Break;
+            end;
 
       FilterHops:=HopsFromFilter;
       try
-        if CanDirectCopy then
+        if (not SortAtSource) and CanDirectCopy then
            DirectCopy
         else
            LoopMain;
 
         if HasSort then
         begin
-          SortBy.SortData(AData);
+          if not SortAtSource then
+             SortBy.SortData(AData);
 
           if Start>0 then
              AData.Delete(0,Start);
