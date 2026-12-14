@@ -287,6 +287,7 @@ type
     DateFormat : String; // Year, Month...
     Distinct : Boolean;
     Ascending : String;  // ascending, descending
+    GroupDirection : String;
     Operation : String; // Count, Sum...
     // CaseSensitive : Boolean
 
@@ -357,6 +358,9 @@ procedure TDefaultModule.ProcessSingleData(const AData:TDataItem;
           if LItem.TryGetValue<string>('direction',tmp) then
              if tmp<>'' then
                 result[L].Ascending:=tmp;
+
+          if not LItem.TryGetValue<string>('direccio',result[L].GroupDirection) then
+             result[L].GroupDirection:=result[L].Ascending;
 
           result[L].Path:='';
 
@@ -657,6 +661,15 @@ var T1 : TStopwatch;
       tmpBI:=TBIQuery.Create(nil);
       try
         tmpBI.Parse(tmpData,SQL);
+
+        if Measures<>nil then
+           for var GroupIndex:=0 to High(Rows) do
+               if SameText(Rows[GroupIndex].GroupDirection,'vertical') then
+                  tmpBI.Dimensions[GroupIndex].Style:=TDimensionStyle.Row
+               else
+               if SameText(Rows[GroupIndex].GroupDirection,'horizontal') then
+                  tmpBI.Dimensions[GroupIndex].Style:=TDimensionStyle.Column;
+
         tmpBI.RemoveMissing.Rows:=Params.Values['filters']<>'';
         tmpBI.RemoveMissing.Columns:=Params.Values['filters']<>'';
 
