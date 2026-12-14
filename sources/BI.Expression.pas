@@ -2319,10 +2319,14 @@ begin
             end;
 
       '(' : begin
-              if Token='' then
+              if (Token='') or (Token='+') or (Token='-') then
               begin
                 CheckNotLeftSide(C);
                 tmp:=FromString;
+                if (Token='-') and (tmp<>nil) then
+                   tmp:=TArithmeticExpression.Create(TIntegerExpression.Create(0),TArithmeticOperand.Subtract,tmp);
+
+                Token:='';
               end
               else
               begin
