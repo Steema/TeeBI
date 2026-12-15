@@ -800,7 +800,7 @@ begin
 
   AItems.Add('</tbody>'+TCommonUI.CRLF+'</table>');
 
-  AItems.Insert(1,'<thead>'+Headers(SortIcons and (NumRows>1))+'</thead>'+TCommonUI.CRLF);
+  AItems.Insert(1,'<thead>'+Headers(SortIcons and (not Plain) and (NumRows>1))+'</thead>'+TCommonUI.CRLF);
 end;
 
 class function TBIHTMLExport.FileFilter: TFileFilters;
