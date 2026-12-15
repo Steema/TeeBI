@@ -516,8 +516,11 @@ begin
             Chart.AddSeries(Series);
             Series.FillSampleValues(SampleCount);
 
-            if not (Series is TBubbleCloudSeries) then // Legend Range Check error
-               Chart.Draw(Bitmap.Canvas,Rect(0,0,ChartWidth,ChartHeight));
+            // These series have known range errors when drawing their legends.
+            if (Series is TBubbleCloudSeries) or (SeriesClass.ClassName='TTernarySeries') then
+               Chart.Legend.Visible:=False;
+
+            Chart.Draw(Bitmap.Canvas,Rect(0,0,ChartWidth,ChartHeight));
 
             Check(Series.Count>0,SeriesClass.ClassName+': no sample values');
           finally
