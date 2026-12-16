@@ -10,7 +10,7 @@ unit FMXBI.Chart.ThreeD;
 interface
 
 uses
-  BI.DataItem,
+  BI.DataItem, BI.Arrays,
 
   {$IFDEF FMX}
   FMXTee.Constants, FMXTee.Procs, FMXBI.DataControl, FMXBI.Grid,
@@ -48,7 +48,8 @@ type
                                     const ADirection:TBIChartDirection); static;
 
     class procedure CreateXYZ(const AChart:TBITChart;
-                              const X,Y,Z:TDataItem); static;
+                              const X,Y,Z:TDataItem; const Index:TNativeIntArray;
+                              const CartesianXYZ:Boolean); static;
 
     class function Create3DSeries(const AChart:TBITChart):TCustom3DSeries; static;
 
@@ -67,8 +68,6 @@ type
 implementation
 
 uses
-  BI.Arrays,
-
   {$IFDEF FMX}
   FMXTee.Series.Point3D
   {$ELSE}
@@ -288,41 +287,109 @@ begin
   AChart.View3DOptions.Zoom:=75;
 end;
 
-class procedure TThreeDChart.CreateXYZ(const AChart:TBITChart; const X,Y,Z:TDataItem);
-var tmpClass : TChartSeriesClass;
-    tmp : TCustom3DSeries;
-    t : Integer;
+class procedure TThreeDChart.CreateXYZ(const AChart:TBITChart; const X,Y,Z:TDataItem;
+                                      const Index:TNativeIntArray; const CartesianXYZ:Boolean);
+
+  function IsXYGrid:Boolean;
+  var Row,XBin,YBin,Cell : TNativeInteger;
+      Width,Height : TInteger;
+      Seen : array of Boolean;
+  begin
+    result:=False;
+    if (X.Count<>Y.Count) or (X.Count<>Z.Count) or
+       ((Index<>nil) and (Length(Index)<>X.Count)) then
+       Exit;
+
+    X.Stats;
+    Y.Stats;
+    if (X.DataMap=nil) or (Y.DataMap=nil) then
+       Exit;
+
+    Width:=X.DataMap.Count;
+    Height:=Y.DataMap.Count;
+    if (Width<2) or (Height<2) or (X.Count mod Width<>0) or (X.Count div Width<>Height) then
+       Exit;
+
+    SetLength(Seen,X.Count);
+    for Row:=0 to X.Count-1 do
+    begin
+      if X.Missing[Row] or Y.Missing[Row] or
+         not X.FindInMap(Row,XBin) or not Y.FindInMap(Row,YBin) then
+         Exit;
+
+      Cell:=YBin*Width+XBin;
+      if Seen[Cell] then
+         Exit;
+
+      Seen[Cell]:=True;
+    end;
+    result:=True;
+  end;
+
+var SeriesClass : TChartSeriesClass;
+    Series : TCustom3DSeries;
+    ValueAxis,DepthAxis : TDataItem;
+    Row,Position,RowCount : TLoopInteger;
 begin
   AChart.ClearTitles;
 
+  X.Load;
+  Y.Load;
+  Z.Load;
+
   if (AChart.Series3D<>nil) and AChart.Series3D.InheritsFrom(TCustom3DSeries) then
-     tmpClass:=AChart.Series3D
+     SeriesClass:=AChart.Series3D
   else
-     tmpClass:=TPoint3DSeries;
+  if CartesianXYZ and IsXYGrid then
+     SeriesClass:=TSurfaceSeries
+  else
+     SeriesClass:=TPoint3DSeries;
 
-  tmp:=AChart.NewSeries(tmpClass) as TCustom3DSeries;
+  ValueAxis:=Y;
+  DepthAxis:=Z;
 
-  tmp.BeginUpdate;
+  Series:=AChart.NewSeries(SeriesClass) as TCustom3DSeries;
+  if CartesianXYZ and (Series is TCustom3DGridSeries) then
+  begin
+    // TeeChart uses Y for height and Z for depth.
+    ValueAxis:=Z;
+    DepthAxis:=Y;
+    TCustom3DGridSeries(Series).IrregularGrid:=True;
+  end;
+
+  Series.BeginUpdate;
   try
-    if tmp is TPoint3DSeries then
+    if Series is TPoint3DSeries then
     begin
-      TPoint3DSeries(tmp).LinePen.Hide;
-      TPoint3DSeries(tmp).Pointer.Style:=psCircle;
-      TPoint3DSeries(tmp).Pointer.Pen.Hide;
+      TPoint3DSeries(Series).LinePen.Hide;
+      TPoint3DSeries(Series).Pointer.Style:=psCircle;
+      TPoint3DSeries(Series).Pointer.Pen.Hide;
     end;
 
-    for t:=0 to X.Parent.Count-1 do
-        tmp.AddXYZ(TBITChart.GetValue(X,t),
-                   TBITChart.GetValue(Y,t),
-                   TBITChart.GetValue(Z,t));
+    if Index=nil then
+       RowCount:=X.Count
+    else
+       RowCount:=Length(Index);
 
-    AChart.SetAxesTitles(tmp,X.Name,Y.Name);
+    for Position:=0 to RowCount-1 do
+    begin
+      if Index=nil then
+         Row:=Position
+      else
+         Row:=Index[Position];
 
-    tmp.ParentChart.Axes.Depth.Title.Caption:=Z.Name;
+      if not (X.Missing[Row] or DepthAxis.Missing[Row]) then
+         if ValueAxis.Missing[Row] then
+            Series.SetNull(Series.AddXYZ(TBITChart.GetValue(X,Row),0,TBITChart.GetValue(DepthAxis,Row)))
+         else
+            Series.AddXYZ(TBITChart.GetValue(X,Row),TBITChart.GetValue(ValueAxis,Row),TBITChart.GetValue(DepthAxis,Row));
+    end;
 
+    AChart.SetAxesTitles(Series,X.Name,ValueAxis.Name);
+    AChart.Axes.Depth.Title.Caption:=DepthAxis.Name;
     FinishXYZ(AChart);
   finally
-    tmp.EndUpdate;
+    Series.EndUpdate;
   end;
 end;
 
