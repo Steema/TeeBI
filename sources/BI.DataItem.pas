@@ -79,6 +79,9 @@ type
     function ToString:String;
   end;
 
+  // Runtime metadata. An unspecified measure must not be assumed summable.
+  TDataAdditivity=(daUnknown,daAdditive,daNonAdditive);
+
   TDataItem=class;
 
   // Maintains the list of "null" (empty / missing) values of a TDataItem
@@ -375,6 +378,7 @@ type
     {$IFDEF AUTOREFCOUNT}[Weak]{$ENDIF}
     FParent : TDataItem;
 
+    FAdditivity : TDataAdditivity;
     FStats   : TDataStats;
 
     //[Weak]
@@ -527,6 +531,7 @@ type
     property Item[const Name:String]:TDataItem read GetItem; default;
 
     property Items:TDataItems read GetItems;
+    property Additivity:TDataAdditivity read FAdditivity write FAdditivity;
     property Kind:TDataKind read FKind; // <-- Read-only. It should never be made writeable
     property Master:TDataItem read GetMaster write SetMaster;
 
@@ -1504,6 +1509,7 @@ begin
   end;
 
   FCount:=0;
+  FAdditivity:=daUnknown;
   FKind:=TDataKind.dkUnknown;
   AsTable:=False;
 
