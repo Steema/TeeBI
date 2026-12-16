@@ -115,6 +115,7 @@ type
   TBIChart3DMode=(Automatic, Table, Grid, XYZ);
   TBIChartDimensions=(Automatic, View2D, Orthogonal, View3D);
   TBIChartLegend=(Automatic, Show, Hide);
+  TBIChartOthers=(Automatic, Yes, No);
   TBIChartMarks=(Automatic, Show, Hide);
   TBIChartTitle=(Automatic, Custom);
   TBISeriesDirection=(Automatic, Horizontal, Vertical);
@@ -128,6 +129,7 @@ type
     FItems : TBIChartItems;
     FLegend: TBIChartLegend;
     FMarks: TBIChartMarks;
+    FOthers: TBIChartOthers;
     FMode: TBIChartMode;
     FSeriesDirection: TBISeriesDirection;
     FStacked: TBIChartStacked;
@@ -161,6 +163,7 @@ type
     procedure SetItems(const Value: TBIChartItems);
     procedure SetLegend(const Value: TBIChartLegend);
     procedure SetMarks(const Value: TBIChartMarks);
+    procedure SetOthers(const Value:TBIChartOthers);
     procedure SetMode(const Value: TBIChartMode);
     procedure SetSeries2D(const Value: TChartSeriesClass);
     procedure SetSeries3D(const Value: TChartSeriesClass);
@@ -189,6 +192,7 @@ type
                         default TBIChartLegend.Automatic;
     property Marks:TBIChartMarks read FMarks write SetMarks
                         default TBIChartMarks.Automatic;
+    property Others:TBIChartOthers read FOthers write SetOthers default TBIChartOthers.Automatic;
     property Mode:TBIChartMode read FMode write SetMode default TBIChartMode.Automatic;
     property SeriesDirection: TBISeriesDirection read FSeriesDirection write SetSeriesDirection
                           default TBISeriesDirection.Automatic;
@@ -209,9 +213,12 @@ type
     FOptions : TBIChartOptions;
 
     IDataInfo : TDataInfo;
+    FOtherRows : TArray<Integer>;
+    FVisibleRows : TArray<Integer>;
     IPercentComposition : Boolean;
     IDirtyData : TDataItem;
 
+    function TryOthers(const Items:TBIChartItems):Boolean;
     procedure AddItemsCount(const AMain:TDataItem);
     procedure AddXY(const AItems:TBIChartItems);
 
@@ -228,6 +235,7 @@ type
   protected
     Index : TCursorIndex;
 
+    RealDirection : TBIChartDirection;
     RealMode : TBIChartMode;
     RealMode3D : TBIChart3DMode;
 
@@ -252,6 +260,10 @@ type
     Destructor Destroy; override;
 
     procedure Assign(Source:TPersistent); override;
+
+    // Original zero-based row indices for a grouped chart, empty otherwise.
+    property OtherRows:TArray<Integer> read FOtherRows;
+    property VisibleRows:TArray<Integer> read FVisibleRows;
 
     procedure CheckPendingData;
     procedure Clear;
@@ -301,7 +313,8 @@ uses
 
   {$ENDIF}
 
-  BI.Persist, BI.Store.Component, BI.Geographic, BI.Expression;
+  System.Math, System.Generics.Collections, System.Generics.Defaults,
+  BI.Chart.Others, BI.Persist, BI.Store.Component, BI.Geographic, BI.Expression;
 
 function MapCount(const AData:TDataItem):TInteger;
 begin
@@ -321,6 +334,7 @@ end;
 
 type
   TDataItemAccess=class(TDataItem);
+  TBITChartAccess=class(TBITChart);
 
 function IsDatePart(const AData:TDataItem):Boolean;
 begin
@@ -370,35 +384,24 @@ end;
 { TBIChartItems }
 
 procedure TBIChartItems.GetXYZ(out AX, AY, AZ: TDataItem);
+var Offset : Integer;
 begin
-  if X=nil then
+  AX:=X;
+  AZ:=Z;
+  AY:=nil;
+  Offset:=0;
+
+  if (AX=nil) and (Y.Count>0) then
   begin
-    if Z=nil then
-    begin
-      AX:=Y[0];
-      AY:=Y[1];
-      AZ:=Y[2];
-    end
-    else
-    begin
-      AX:=Y[0];
-      AY:=Y[1];
-      AZ:=Z;
-    end;
-  end
-  else
-  if Z=nil then
-  begin
-    AX:=X;
-    AY:=Y[1];
-    AZ:=Y[2];
-  end
-  else
-  begin
-    AX:=X;
-    AY:=Y[0];
-    AZ:=Z;
+    AX:=Y[0];
+    Inc(Offset);
   end;
+
+  if Y.Count>Offset then
+     AY:=Y[Offset];
+
+  if (AZ=nil) and (Y.Count>Offset+1) then
+     AZ:=Y[Offset+1];
 end;
 
 procedure TBIChartItems.Guess(const AData:TDataArray);
@@ -600,8 +603,37 @@ procedure TBIChartItems.Guess(const AData:TDataArray);
     result:=nil;
   end;
 
+  {$IFDEF TEEPRO}
+  function GuessXYZ:Boolean;
+  var AX,AY,AZ : TDataItem;
+  begin
+    result:=False;
+    if Length(AData)<>3 then
+       Exit;
+
+    AX:=AData.Find('X');
+    AY:=AData.Find('Y');
+    AZ:=AData.Find('Z');
+    if (AX=nil) or (AY=nil) or (AZ=nil) or AX.AsTable or AY.AsTable or AZ.AsTable or
+       (AX.Parent=nil) or (AX.Parent<>AY.Parent) or (AX.Parent<>AZ.Parent) or
+       (not AX.Kind.IsNumeric) or (not AY.Kind.IsNumeric) or (not AZ.Kind.IsNumeric) then
+       Exit;
+
+    X:=AX;
+    Y.Add(AY);
+    Z:=AZ;
+    result:=True;
+  end;
+
+  {$ENDIF}
+
 var tmpY : TDataItem;
 begin
+  {$IFDEF TEEPRO}
+  if GuessXYZ then
+     Exit;
+  {$ENDIF}
+
   GetXY(X,tmpY);
 
   if tmpY<>nil then
@@ -707,7 +739,10 @@ end;
 
 procedure TBIChart.Clear;
 begin
+  FOtherRows:=nil;
+  FVisibleRows:=nil;
   IPercentComposition:=False;
+  RealDirection:=TBIChartDirection.Automatic;
   Chart.Init(DoFreeSeries);
 
   Chart.Legend.Visible:=Options.Legend<>TBIChartLegend.Hide;
@@ -972,7 +1007,10 @@ begin
   if Y<>nil then
   begin
     if AClass=nil then
-       result:=Chart.NewSeries(X.Name,Y.Name)
+       if (Chart.Series2D=nil) and (Options.SeriesDirection=TBISeriesDirection.Horizontal) then
+         result:=Chart.NewSeries(THorizBarSeries)
+      else
+         result:=Chart.NewSeries(X.Name,Y.Name)
     else
     begin
       result:=Chart.NewSeries(AClass);
@@ -1084,9 +1122,12 @@ procedure TBIChart.DirectRefresh;
     if Options.Items.CanFinancial then
        result:=TBIChartMode.Financial
     else
+    if HasXYZColumns and Options.Items.CanXYZ then
+       result:=TBIChartMode.ThreeD
+    else
     if Options.Items.CanThreeD and (Data<>nil) and (Data.Count>32) and
        ((Options.Items.X=nil) or (Options.Items.X.Kind<>dkDateTime)) and
-       (HasXYZColumns or (Options.Items.Group<>nil) or
+       ((Options.Items.Group<>nil) or
         ((Options.Items.Y<>nil) and Options.Items.Y[0].AsTable)) then
        result:=TBIChartMode.ThreeD
     else
@@ -1132,7 +1173,7 @@ procedure TBIChart.DirectRefresh;
   var X,Y,Z : TDataItem;
   begin
     Options.Items.GetXYZ(X,Y,Z);
-    TThreeDChart.CreateXYZ(Chart,X,Y,Z);
+    TThreeDChart.CreateXYZ(Chart,X,Y,Z,Index,HasXYZColumns);
   end;
 
   procedure TryGeo;
@@ -1160,6 +1201,9 @@ procedure TBIChart.DirectRefresh;
   begin
     if Options.XYZMode=TBIChart3DMode.Automatic then
     begin
+      if HasXYZColumns then
+         RealMode3D:=TBIChart3DMode.XYZ
+      else
       if Options.Items.CanXYZ then
          if Options.Items.Y.Count>3 then
             RealMode3D:=TBIChart3DMode.Table // <-- priority is Table3D
@@ -1204,6 +1248,8 @@ begin
      Exit;
 
   CalcRealMode;
+  if RealMode=TBIChartMode.Automatic then
+     RealMode:=TBIChartMode.XY;
 
   Old:=Chart.Title.Caption;
   Clear;
@@ -1212,6 +1258,10 @@ begin
   Chart.View3DOptions.Orthogonal:=True;
 
   Chart.ShowHideAxesWalls(True);
+  if Options.SeriesDirection=TBISeriesDirection.Horizontal then
+     TBITChartAccess(Chart).DefaultXYSeries:=THorizBarSeries
+  else if Options.SeriesDirection=TBISeriesDirection.Vertical then
+     TBITChartAccess(Chart).DefaultXYSeries:=TBarSeries;
 
   {$IFDEF TEEPRO}
   if RealMode=TBIChartMode.Financial then
@@ -1302,6 +1352,12 @@ procedure TBIChart.FillSeries(const ASeries:TChartSeries; const X,Y,AText:TDataI
          ASeries.Add(tmpYVal,tmpLabel)
       else
          ASeries.AddXY(TBITChart.GetValue(X,APosition),tmpYVal,tmpLabel);
+
+      if (Options.Items.Colors<>nil) and (ASeries.Count>0) and
+         not Options.Items.Colors.Missing[APosition] and
+         (Options.Items.Colors.NumberAt(APosition)>=0) and
+         (Options.Items.Colors.NumberAt(APosition)<=$FFFFFF) then
+         ASeries.ValueColor[ASeries.Count-1]:=Round(Options.Items.Colors.NumberAt(APosition));
     end;
 
   var t : TLoopInteger;
@@ -1434,6 +1490,71 @@ begin
   end;
 end;
 
+function TBIChart.TryOthers(const Items:TBIChartItems):Boolean;
+var Labels,Values : TDataItem;
+    Kind : TChartSeriesClass;
+    Pie,Auto : Boolean;
+    Rows,Grouped : TArray<Integer>;
+    I,Keep : Integer;
+    Small : Double;
+    Caption : String;
+    Series : TChartSeries;
+
+  procedure AddOthers;
+  begin
+    Series.Add(Small,Caption,{$IFDEF FMX}$FF909090{$ELSE}$00909090{$ENDIF});
+  end;
+
+begin
+  result:=False;
+  if (Options.Others=TBIChartOthers.No) or (Length(Items.Y)<>1) or
+     (Items.X<>nil) or (Items.Group<>nil) or (Items.Text=nil) or
+     (Chart.SeriesCount<>0) then
+     Exit;
+
+  Labels:=Items.Text;
+  Values:=Items.Y[0];
+  Auto:=Options.Others=TBIChartOthers.Automatic;
+  if IsDatePart(Labels) then
+     Exit;
+
+  Kind:=Chart.Series2D;
+  if Kind=nil then
+     Kind:=TBarSeries; // Automatic XY uses vertical or horizontal bars below 100 points.
+  Pie:=Kind.InheritsFrom(TPieSeries);
+  if not Pie and (Kind<>TBarSeries) and (Kind<>THorizBarSeries) then
+     Exit;
+
+  if not TBIChartOthersCalculator.TryGroup(Labels,Values,Index,Pie,Auto,Rows,Grouped,Small,Caption) then
+     Exit;
+
+  Keep:=Length(Rows);
+  Series:=Chart.NewSeries(Keep+1);
+  Series.Title:=Values.Name;
+  AssociateSeries(Series,Values);
+  Chart.SetAxesTitles(Series,Labels.Name,Series.Title);
+  Series.BeginUpdate;
+  try
+    Series.ColorEachPoint:=True;
+    FVisibleRows:=Copy(Rows);
+    if not Series.YMandatory then
+    begin
+      // Horizontal bars are filled bottom-up, as in FillOneSeries.
+      AddOthers;
+      for I:=0 to Keep-1 do
+         FVisibleRows[I]:=Rows[Keep-1-I];
+    end;
+    for I in FVisibleRows do
+       Series.Add(Values.NumberAt(I),Labels.DataToString(I));
+    if Series.YMandatory then
+       AddOthers;
+    FOtherRows:=Grouped;
+  finally
+    Series.EndUpdate;
+  end;
+  result:=True;
+end;
+
 procedure TBIChart.AddXY(const AItems:TBIChartItems);
 
   function IsPercentageComposition: Boolean;
@@ -1528,6 +1649,10 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
       tmpX : String;
       tmpY : TDataItem;
   begin
+    if AItems.Colors<>nil then AItems.Colors.Load;
+    if TryOthers(AItems) then
+       Exit;
+
     if IsScatterPair then
     begin
       tmpS:=CreateSeries(AItems.X,AItems.Y[0],TPointSeries);
@@ -1581,6 +1706,55 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
           tmpS.ColorEachPoint:=True
   end;
 
+  procedure AddByGroup;
+  var Groups : TDictionary<String,Integer>;
+      Buckets : TObjectList<TList<Integer>>;
+      Names : TList<String>;
+      Original : TCursorIndex;
+      Key : String;
+      I,J,K,First,Count,Row : Integer;
+  begin
+    Original:=Index;
+    Groups:=TDictionary<String,Integer>.Create;
+    Buckets:=TObjectList<TList<Integer>>.Create;
+    Names:=TList<String>.Create;
+    try
+      AItems.Group.Load;
+      if Original=nil then Count:=AItems.Group.Count else Count:=Length(Original);
+      for I:=0 to Count-1 do
+      begin
+        if Original=nil then Row:=I else Row:=Original[I];
+        Key:=AItems.Group.DataToString(Row);
+        if not Groups.TryGetValue(Key,J) then
+        begin
+          J:=Names.Add(Key);
+          Groups.Add(Key,J);
+          Buckets.Add(TList<Integer>.Create);
+        end;
+        Buckets[J].Add(Row);
+      end;
+      Index:=nil;
+      for J:=0 to Buckets.Count-1 do
+      begin
+        SetLength(Index,Buckets[J].Count);
+        for K:=0 to High(Index) do Index[K]:=Buckets[J][K];
+        First:=Chart.SeriesCount;
+        AddByRows;
+        for K:=First to Chart.SeriesCount-1 do
+        begin
+          Chart[K].ColorEachPoint:=False;
+          if Length(AItems.Y)=1 then Chart[K].Title:=Names[J]
+          else Chart[K].Title:=Names[J]+' - '+Chart[K].Title;
+        end;
+      end;
+    finally
+      Index:=Original;
+      Names.Free;
+      Buckets.Free;
+      Groups.Free;
+    end;
+  end;
+
   procedure AddByColumns(const AMain:TDataItem);
 
 
@@ -1590,14 +1764,17 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
       tmp,
       tmpX : TChartValue;
       tmpY : TDataItem;
+      Row,Count : Integer;
   begin
+    if Index=nil then Count:=AMain.Count else Count:=Length(Index);
     tmpX:=0;
 
     if (AMain.Count=0) and (AMain.Items.Count>0) then
        AddItemsCount(AMain)
     else
-    for t:=0 to AMain.Count-1 do
+    for Row:=0 to Count-1 do
     begin
+      if Index=nil then t:=Row else t:=Index[Row];
       tmpS:=Chart.NewSeries(AItems.Y.Count);
 
       if AItems.Text<>nil then
@@ -1639,10 +1816,16 @@ begin
      else
         tmp:=TBIChartDirection.Columns;
 
+  RealDirection:=tmp;
   if tmp=TBIChartDirection.Rows then
   begin
-    AddByRows;
-    IPercentComposition:=IsPercentageComposition;
+    if AItems.Group<>nil then
+       AddByGroup
+    else
+    begin
+      AddByRows;
+      IPercentComposition:=IsPercentageComposition;
+    end;
   end
   else
      AddByColumns(tmpData);
@@ -2130,6 +2313,9 @@ begin
     FStacked:=tmp.FStacked;
 
     FDirection:=tmp.FDirection;
+    FSeriesDirection:=tmp.FSeriesDirection;
+    FTitle:=tmp.FTitle;
+    FOthers:=tmp.FOthers;
     FMode:=tmp.FMode;
     FItems.Assign(tmp.FItems);
     FXYZMode:=tmp.FXYZMode;
@@ -2398,6 +2584,16 @@ begin
   end;
 end;
 
+procedure TBIChartOptions.SetOthers(const Value:TBIChartOthers);
+begin
+  if FOthers<>Value then
+  begin
+    FOthers:=Value;
+    if not Loading then
+       IChart.DirectRefresh;
+  end;
+end;
+
 procedure TBIChartOptions.SetMode(const Value: TBIChartMode);
 begin
   if FMode<>Value then
@@ -2449,6 +2645,8 @@ begin
   if FSeriesDirection<>Value then
   begin
     FSeriesDirection:=Value;
+    if Value=TBISeriesDirection.Automatic then
+       TBITChartAccess(IChart.Chart).DefaultXYSeries:=TBarSeries;
 
     if not Loading then
        IChart.DirectRefresh;

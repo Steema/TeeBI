@@ -451,6 +451,14 @@ type
     class function TryConvert(const Value:String):Boolean; overload; static; inline;
   end;
 
+  // Returns True when some of the Values of a TDataItem is suitable to be grouped as "Other" 
+  TBIChartOthersCalculator=class
+  public
+    class function TryGroup(const Labels,Values:TDataItem; const Index:TCursorIndex;
+                            const Pie,Auto:Boolean; out VisibleRows,OtherRows:TArray<Integer>;
+                            out Small:Double; out Caption:String):Boolean; static;
+  end;
+
 implementation
 
 {$IFNDEF FPC}
@@ -3941,6 +3949,152 @@ begin
   end
   else
     ADest.CopyFrom(ADestPos,ASource,AIndex);
+end;
+
+resourcestring
+  SChartOthers = 'Others (%d)';
+
+class function TBIChartOthersCalculator.TryGroup(const Labels,Values:TDataItem;
+  const Index:TCursorIndex; const Pie,Auto:Boolean; out VisibleRows,OtherRows:TArray<Integer>;
+  out Small:Double; out Caption:String):Boolean;
+const
+  MaxVisible : array[Boolean] of Integer = (12,8);
+  MaxShare : array[Boolean] of Double = (0.02,0.03);
+  MaxTotal = 0.15;
+var Rows : TArray<Integer>;
+    Names : TDictionary<String,Boolean>;
+    N,I,J,Keep,Positive : Integer;
+    Total,Value,Next,Concentration : Double;
+begin
+  result:=False;
+
+  if (Labels.Kind<>dkText) or Values.AsTable or
+     not Values.Kind.IsNumeric or (Values.Additivity=daNonAdditive) or
+     (Auto and (Values.Additivity<>daAdditive)) then
+     Exit;
+
+  Labels.Load;
+  Values.Load;
+
+  N:=Values.Count;
+
+  if N<>Labels.Count then
+     Exit;
+
+  if Index<>nil then
+     N:=Length(Index);
+
+  if (N<3) or (Auto and (N<=MaxVisible[Pie])) then
+     Exit;
+
+  Total:=0;
+  Positive:=0;
+
+  SetLength(Rows,N);
+
+  Names:=TDictionary<String,Boolean>.Create;
+  try
+    for I:=0 to N-1 do
+    begin
+      if Index=nil then
+         J:=I
+      else
+         J:=Index[I];
+
+      if Labels.Missing[J] or Values.Missing[J] then
+         Exit;
+
+      Caption:=Trim(Labels.DataToString(J));
+
+      if (Caption='') or Names.ContainsKey(Caption) then
+         Exit;
+
+      Names.Add(Caption,True);
+
+      Value:=Values.NumberAt(J);
+ 
+      if IsNan(Value) or IsInfinite(Value) or (Value<0) or (Value>MaxDouble-Total) then
+         Exit;
+ 
+      if Value>0 then
+         Inc(Positive);
+ 
+      Total:=Total+Value;
+      Rows[I]:=J;
+    end;
+ 
+    if Total<=0 then
+       Exit;
+
+    if Auto then
+    begin
+      // Inverse Herfindahl index: require at most half as many effective
+      // categories as positive observations. Zeros cannot create concentration.
+
+      Concentration:=0;
+
+      for I in Rows do
+         Concentration:=Concentration+Sqr(Values.NumberAt(I)/Total);
+
+      if Positive*Concentration<2 then
+         Exit;
+    end;
+
+    TArray.Sort<Integer>(Rows,TComparer<Integer>.Construct(
+      function(const A,B:Integer):Integer
+      begin
+        if Values.NumberAt(A)>Values.NumberAt(B) then
+           result:=-1
+        else 
+        if Values.NumberAt(A)<Values.NumberAt(B) then
+           result:=1
+        else
+           result:=A-B;
+      end));
+
+    Keep:=N;
+    Small:=0;
+
+    while Keep>0 do
+    begin
+      Value:=Values.NumberAt(Rows[Keep-1]);
+
+      if Value>Total*MaxShare[Pie] then
+         Break;
+
+      // Include a whole tie or none of it.
+      J:=Keep-1;
+
+      while (J>0) and (Values.NumberAt(Rows[J-1])=Value) do
+         Dec(J);
+
+      Next:=Small+Value*(Keep-J);
+
+      if Next>Total*MaxTotal then
+         Break;
+
+      Small:=Next;
+      Keep:=J;
+    end;
+
+    if (Small<=0) or (N-Keep<2) or
+       (Auto and ((N-Keep<3) or (Keep+1>MaxVisible[Pie]) or
+                  (4*Int64(Keep+1)>3*Int64(N)))) then
+       Exit;
+
+    Caption:=Format(SChartOthers,[N-Keep]);
+
+    if Names.ContainsKey(Caption) then
+       Exit;
+  finally
+    Names.Free;
+  end;
+
+  VisibleRows:=Copy(Rows,0,Keep);
+
+  OtherRows:=Copy(Rows,Keep,N-Keep);
+
+  result:=True;
 end;
 
 type
