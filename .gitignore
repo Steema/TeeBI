@@ -72,3 +72,5 @@ sources/packages/*.dcp
 sources/packages/*.bpl
 tests/benchmarks/
 .codex-fix-transparent-contrast.ps1
+.maps
+geo_work/

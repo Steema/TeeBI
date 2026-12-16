@@ -1,0 +1,98 @@
+# Geo entity sources
+
+Geo.bi stores the schema and Geo.databi stores the values. Update both files together.
+Under GEO / Entities, New IDs are text to preserve leading zeroes. Foreign keys match the parent column type, including integer province IDs in Spain and Italy.
+Each foreign key references the parent table's ID through Master.
+
+| Entity | Tables and coverage | Source and identifiers |
+| --- | --- | --- |
+| Andorra | Parishes (7) | [ISO 3166-2 via pycountry](https://github.com/pycountry/pycountry/blob/main/src/pycountry/databases/iso3166-2.json), full AD codes |
+| Argentina | Provinces (24 including the autonomous city), Departments (529 including partidos and comunas) | [IGN via Georef](https://www.argentina.gob.ar/georef/descarga-de-la-base-completa), province and department IDs. Type preserves the category. |
+| Catalonia | Vegueries (8 plus Aran, code 00), Comarques (42 plus Aran), Municipis (947) | [Idescat](https://www.idescat.cat/codis/?id=50&n=84) and [Generalitat](https://analisi.transparenciacatalunya.cat/d/5ryy-c5zw). Aiguafreda follows Law 7/2025. Anoia spans two vegueries, so use Municipis.Vegueria for municipal totals. |
+| Colombia | Departments (33 including Bogotá), Municipalities (1,122 including 18 non-municipalized areas and one island) | [DANE DIVIPOLA](https://www.datos.gov.co/d/gdxc-w37w), 30 December 2024. Type distinguishes the three categories. |
+| Nigeria | States (37 including the Federal Capital Territory), Local Government Areas (774) | [OCHA COD-AB v01](https://data.humdata.org/dataset/cod-ab-nga), P-codes. Office for the Surveyor General of the Federation of Nigeria (OSGOF), Ehealth, United Nations Cartographic Section (UNCS). CC BY-IGO. Extracted names, codes and parent links. Ward coverage is partial and omitted. |
+| Pakistan | Provinces (7 including the federal capital territory and two Pakistan-administered areas) | [ISO 3166-2 via pycountry](https://github.com/pycountry/pycountry/blob/main/src/pycountry/databases/iso3166-2.json), full PK codes. Type distinguishes the categories. |
+| Poland | Voivodeships (16), Counties (380), Municipalities (2,479) | [GUS TERYT](https://eteryt.stat.gov.pl/) via [TERC snapshot](https://github.com/KGPSP/SGR-ANALIZA/tree/main/materialy_referencyjne/teryt-referencyjny-2026-07-17/csv). Concatenated codes of 2, 4 and 7 digits. Only RODZ 1–3 count as municipalities. |
+| Turkey | Provinces (81), Districts (973) | [TürkiyeAPI](https://api.turkiyeapi.dev/v1/provinces), two-digit province codes and district IDs. |
+
+## Additional entities and municipal tables
+
+English table names follow the existing schema. Name uses local spelling where available. Alias stores the Latin-script source label for bilingual rows. Coverage reflects each source edition, including historical boundaries.
+
+### European municipalities
+
+[Eurostat LAU workbook](https://ec.europa.eu/eurostat/web/nuts/local-administrative-units), file labelled 2025, PERIOD 2024 in the imported sheets. National codes and names were extracted and linked to Geo. [ISO 3166-2 via pycountry](https://github.com/pycountry/pycountry/blob/main/src/pycountry/databases/iso3166-2.json) supplies parent names and codes for Austria, Belgium, Denmark and Sweden.
+
+- Austria has 9 states and 2,093 municipalities. Belgium has 3 regions and 581 municipalities. The province layer contains 10 provinces and Brussels as a separate equivalent grouping.
+- Denmark has 5 regions and 98 municipalities, excluding Christiansø. Sweden has 21 counties and 290 municipalities.
+- [Kartverket](https://api.kartverket.no/kommuneinfo/v1/kommuner) supplies Norway's 357 municipalities and [15 counties](https://api.kartverket.no/kommuneinfo/v1/fylker).
+- Spain has 8,132 municipalities. France has 34,935 communes after excluding Saint-Martin, a separate collectivity. Department codes 971–974 and 976 were added. Existing French regions retain their historical definitions.
+- Italy has 7,896 municipalities. Province 111 (Sud Sardegna) was added for this edition. Historical provinces 104–107 remain in Geo.
+- Portugal has 308 municipalities from [Central de Dados](https://github.com/centraldedados/codigos_postais/blob/master/data/concelhos.csv) and 3,092 LAU parishes. Island codes 31–32 map to Madeira (30) and 41–49 to the Azores (20).
+
+### Bilingual hierarchies
+
+- [Bangladesh Geocode](https://github.com/nuhil/bangladesh-geocode) supplies BBS codes, Bengali and English names for 8 divisions, 64 districts and 495 upazilas.
+- [Algeria Wilayas](https://github.com/islam-re/Algeria-wilayas) supplies 69 provinces, 587 districts and 1,541 municipalities under the 2026 reform. Only province IDs are source codes. District and municipality IDs are internal keys combining the parent ID and source ASCII name.
+- Morocco follows ISO 3166-2, including its territorial scope, with 12 regions and 75 provinces or prefectures. ISO labels remain in Alias. Arabic forms for Morocco and Egyptian governorates and districts were transcribed for this sample and still need official spelling verification. Egyptian subdistricts use source Arabic labels. Thailand uses the source Thai labels.
+
+### Humanitarian boundary datasets
+
+[OCHA COD-AB](https://data.humdata.org/dataset/cod-ab-global), version 01, CC BY-IGO. Extracted names, P-codes and parent relationships. These are dataset identifiers and snapshots, not national registers. Only country-prefixed records were included. Coverage includes statistical equivalents such as cities and areas outside local jurisdiction. New Zealand's territorial areas are split by region. Venezuela's partial parish layer was omitted.
+
+| Source | Levels and counts | Data providers |
+| --- | --- | --- |
+| [Chile](https://data.humdata.org/dataset/cod-ab-chl) | Regions (16), Provinces (56), Communes (345) | La Biblioteca del Congreso Nacional de Chile (BCN) |
+| [Peru](https://data.humdata.org/dataset/cod-ab-per) | Departments (25), Provinces (196), Districts (1873) | Instituto Geográfico Nacional - IGN |
+| [Venezuela](https://data.humdata.org/dataset/cod-ab-ven) | States (25), Municipalities (336) | Instituto Nacional de Estadística |
+| [Vietnam](https://data.humdata.org/dataset/cod-ab-vnm) | Provinces (34), Communes (3317) | Vietnam Department of Surveying, Mapping and Geographic Information - Ministry of Agriculture and Environment |
+| [Philippines](https://data.humdata.org/dataset/cod-ab-phl) | Regions (17), Provinces (88), Municipalities (1641), Barangays (42047) | National Mapping and Resource Information Authority (NAMRIA), Philippines Statistics Authority (PSA) |
+| [Thailand](https://data.humdata.org/dataset/cod-ab-tha) | Provinces (77), Districts (928), Subdistricts (7425) | Royal Thai Survey Department |
+| [Egypt](https://data.humdata.org/dataset/cod-ab-egy) | Governorates (27), Districts (402), Subdistricts (5866) | CAPMAS; SALB |
+| [New Zealand](https://data.humdata.org/dataset/cod-ab-nzl) | Regions (17), Territorial Areas (80) | SALB |
+
+### Source license notices
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Nuhil Mehdy
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+MIT License
+
+Copyright (c) 2026 islam-re
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
