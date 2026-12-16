@@ -1901,6 +1901,12 @@ procedure TSummary.Calculate(const AData:TDataItem);
       AMeasure.Dest[0]:=AMeasure.Current;
 
       AMeasure.FDestData:=AMeasure.Current;
+      if (AMeasure.Aggregate in [TAggregate.Sum,TAggregate.Count]) and
+         (AMeasure.Calculation.Running=TCalculationRunning.No) and
+         (AMeasure.Calculation.Percentage=TCalculationPercentage.None) then
+         AMeasure.Current.Additivity:=daAdditive
+      else
+         AMeasure.Current.Additivity:=daNonAdditive;
     end
     else
     begin
