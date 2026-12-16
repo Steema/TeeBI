@@ -9,7 +9,7 @@ unit BI.Web.Common.Chart;
 interface
 
 uses
-  System.Classes,
+  System.Classes, System.NetEncoding,
 
   {$IFDEF FMX}
   FMXTee.Constants, FMXTee.Canvas, FMXTee.Procs, FMXTee.Chart,
@@ -142,9 +142,11 @@ uses
   {$ENDIF}
   {$ENDIF}
 
-  System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
+  BI.Arrays, System.JSON, System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
 
 type
+  TChartAccess=class(TBIChart);
+  TStackAccess=class(TCustomStackSeries);
   TChartSeriesAccess=class(TChartSeries);
   TChartSeriesAccessClass=class of TChartSeriesAccess;
 
@@ -171,6 +173,61 @@ begin
 end;
 {$ENDIF}
 
+function FindSeriesClass(const AValue:String):TChartSeriesClass;
+const
+  SeriesIDs : array[0..90] of String=(
+    'activitygauge','area','arrow','bar','bar3d','barjoin','beeswarm',
+    'bezier','bigcandle','binary','boolean','box','bubble','bubble3d',
+    'bubblecloud','bullet','calendar','candle','chartshape','chord',
+    'circulargauge','clockgauge','colorgrid','contour','darvas','deltapoint',
+    'donut','doublehorizbar','equalizer','equivolume','error','errorbar',
+    'errorpoint','errorpoint3d','fastline','funnel','gantt','gauge',
+    'gisraster','highlow','highlowline','histogram','horizarea','horizbar',
+    'horizbeeswarm','horizbox','horizhistogram','horizline','horizviolin',
+    'imagebar','imagepoint','isosurface','kagi','knobgauge','line',
+    'lineargauge','map','mypoint','numericgauge','org','pie','point',
+    'point3d','pointfigure','polar','polarbar','polarcontour','polargrid',
+    'pyramid','radar','renko','rose','sankey','slope','smith',
+    'squarifiedmap','surface','tagcloud','ternary','tornado','tower',
+    'treemap','trisurface','vector3d','vertbullet','violin','volume',
+    'volumepipe','waterfall','windrose','world');
+
+  SeriesClasses : array[0..90] of String=(
+    'TActivityGauge','TAreaSeries','TArrowSeries','TBarSeries',
+    'TBar3DSeries','TBarJoinSeries','TBeeSwarmSeries','TBezierSeries',
+    'TBigCandleSeries','TBinarySeries','TBooleanSeries','TBoxSeries',
+    'TBubbleSeries','TBubble3DSeries','TBubbleCloudSeries','TBulletSeries',
+    'TCalendarSeries','TCandleSeries','TChartShape','TChordSeries',
+    'TCircularGauge','TClockGauge','TColorGridSeries','TContourSeries',
+    'TDarvasSeries','TDeltaPointSeries','TDonutSeries',
+    'TDoubleHorizBarSeries','TEqualizerSeries','TEquiVolumeSeries',
+    'TErrorSeries','TErrorBarSeries','TErrorPointSeries',
+    'TErrorPoint3DSeries','TFastLineSeries','TFunnelSeries','TGanttSeries',
+    'TGaugeSeries','TGISRaster','THighLowSeries','THighLowLineSeries',
+    'THistogramSeries','THorizAreaSeries','THorizBarSeries',
+    'THorizBeeSwarmSeries','THorizBoxSeries','THorizHistogramSeries',
+    'THorizLineSeries','THorizViolinSeries','TImageBarSeries',
+    'TImagePointSeries','TIsoSurfaceSeries','TKagiSeries','TKnobGauge',
+    'TLineSeries','TLinearGauge','TMapSeries','TMyPointSeries',
+    'TNumericGauge','TOrgSeries','TPieSeries','TPointSeries',
+    'TPoint3DSeries','TPointFigureSeries','TPolarSeries','TPolarBarSeries',
+    'TPolarContourSeries','TPolarGridSeries','TPyramidSeries','TRadarSeries',
+    'TRenkoSeries','TRoseSeries','TSankeySeries','TSlopeSeries',
+    'TSmithSeries','TSquarifiedMapSeries','TSurfaceSeries','TTagCloudSeries',
+    'TTernarySeries','TTornadoSeries','TTowerSeries','TTreeMapSeries',
+    'TTriSurfaceSeries','TVector3DSeries','TVertBulletSeries',
+    'TViolinSeries','TVolumeSeries','TVolumePipeSeries','TWaterFallSeries',
+    'TWindRoseSeries','TWorldSeries');
+var tmp : Integer;
+begin
+  result:=nil;
+
+  tmp:=IndexText(Trim(AValue),SeriesIDs);
+
+  if (tmp<>-1) and Assigned(TeeSeriesTypes) then
+     result:=TeeSeriesTypes.Find(SeriesClasses[tmp]);
+end;
+
 procedure ApplyChartFormat(const AChart:TChart; const AParams:TStrings);
 
   function HasText(const ATag:String; out AText:String):Boolean;
@@ -186,61 +243,6 @@ procedure ApplyChartFormat(const AChart:TChart; const AParams:TStrings);
   begin
     for t:=0 to AChart.SeriesCount-1 do
         AChart.Series[t].Marks.Visible:=AValue;
-  end;
-
-  function FindSeriesClass(const AValue:String):TChartSeriesClass;
-  const
-    SeriesIDs : array[0..90] of String=(
-      'activitygauge','area','arrow','bar','bar3d','barjoin','beeswarm',
-      'bezier','bigcandle','binary','boolean','box','bubble','bubble3d',
-      'bubblecloud','bullet','calendar','candle','chartshape','chord',
-      'circulargauge','clockgauge','colorgrid','contour','darvas','deltapoint',
-      'donut','doublehorizbar','equalizer','equivolume','error','errorbar',
-      'errorpoint','errorpoint3d','fastline','funnel','gantt','gauge',
-      'gisraster','highlow','highlowline','histogram','horizarea','horizbar',
-      'horizbeeswarm','horizbox','horizhistogram','horizline','horizviolin',
-      'imagebar','imagepoint','isosurface','kagi','knobgauge','line',
-      'lineargauge','map','mypoint','numericgauge','org','pie','point',
-      'point3d','pointfigure','polar','polarbar','polarcontour','polargrid',
-      'pyramid','radar','renko','rose','sankey','slope','smith',
-      'squarifiedmap','surface','tagcloud','ternary','tornado','tower',
-      'treemap','trisurface','vector3d','vertbullet','violin','volume',
-      'volumepipe','waterfall','windrose','world');
-
-    SeriesClasses : array[0..90] of String=(
-      'TActivityGauge','TAreaSeries','TArrowSeries','TBarSeries',
-      'TBar3DSeries','TBarJoinSeries','TBeeSwarmSeries','TBezierSeries',
-      'TBigCandleSeries','TBinarySeries','TBooleanSeries','TBoxSeries',
-      'TBubbleSeries','TBubble3DSeries','TBubbleCloudSeries','TBulletSeries',
-      'TCalendarSeries','TCandleSeries','TChartShape','TChordSeries',
-      'TCircularGauge','TClockGauge','TColorGridSeries','TContourSeries',
-      'TDarvasSeries','TDeltaPointSeries','TDonutSeries',
-      'TDoubleHorizBarSeries','TEqualizerSeries','TEquiVolumeSeries',
-      'TErrorSeries','TErrorBarSeries','TErrorPointSeries',
-      'TErrorPoint3DSeries','TFastLineSeries','TFunnelSeries','TGanttSeries',
-      'TGaugeSeries','TGISRaster','THighLowSeries','THighLowLineSeries',
-      'THistogramSeries','THorizAreaSeries','THorizBarSeries',
-      'THorizBeeSwarmSeries','THorizBoxSeries','THorizHistogramSeries',
-      'THorizLineSeries','THorizViolinSeries','TImageBarSeries',
-      'TImagePointSeries','TIsoSurfaceSeries','TKagiSeries','TKnobGauge',
-      'TLineSeries','TLinearGauge','TMapSeries','TMyPointSeries',
-      'TNumericGauge','TOrgSeries','TPieSeries','TPointSeries',
-      'TPoint3DSeries','TPointFigureSeries','TPolarSeries','TPolarBarSeries',
-      'TPolarContourSeries','TPolarGridSeries','TPyramidSeries','TRadarSeries',
-      'TRenkoSeries','TRoseSeries','TSankeySeries','TSlopeSeries',
-      'TSmithSeries','TSquarifiedMapSeries','TSurfaceSeries','TTagCloudSeries',
-      'TTernarySeries','TTornadoSeries','TTowerSeries','TTreeMapSeries',
-      'TTriSurfaceSeries','TVector3DSeries','TVertBulletSeries',
-      'TViolinSeries','TVolumeSeries','TVolumePipeSeries','TWaterFallSeries',
-      'TWindRoseSeries','TWorldSeries');
-  var tmp : Integer;
-  begin
-    result:=nil;
-
-    tmp:=IndexText(Trim(AValue),SeriesIDs);
-
-    if (tmp<>-1) and Assigned(TeeSeriesTypes) then
-       result:=TeeSeriesTypes.Find(SeriesClasses[tmp]);
   end;
 
   function VariantIndex(const ASeries,AValue:String):Integer;
@@ -338,13 +340,20 @@ begin
   if AParams.Values['fontzoom']<>'' then
      AChart.View3DOptions.FontZoom:=StrToIntDef(AParams.Values['fontzoom'],100); // %
 
-  if HasText('view3d',tmpText) then
+  if SameText(AParams.Values['dimensions'],'2d') then
+     AChart.View3D:=False
+  else if MatchText(AParams.Values['dimensions'],['3d','orthogonal']) then
+  begin
+    AChart.View3D:=True;
+    AChart.View3DOptions.Orthogonal:=SameText(AParams.Values['dimensions'],'orthogonal');
+  end
+  else if (AParams.Values['dimensions']='') and HasText('view3d',tmpText) then
      AChart.View3D:=StrToBoolDef(tmpText,AChart.View3D);
 
   if HasText('legend',tmpText) then
      AChart.Legend.Visible:=StrToBoolDef(tmpText,AChart.Legend.Visible);
 
-  if HasText('marks',tmpText) then
+  if HasText('marks',tmpText) and MatchText(tmpText,['true','false']) then
      ShowMarks(StrToBoolDef(tmpText,True));
 end;
 
@@ -354,32 +363,175 @@ class function TBIWebCommonChart.ChartFromCursor(var ACursor: TDataCursor;
                     const Params : TStrings;
                     const AWidth, AHeight: Integer;
                     const AUseTheme:Boolean=True): TBIChart;
+var SeriesClass : TChartSeriesClass;
+    Items : TBIChartItems;
+    Fields,Y : TDataArray;
+    Item,X,Z,Labels,Group,Colors : TDataItem;
+
+    I,J : Integer;
+    Caption : String;
+
+  function Choice(const Key:String; const Values:array of String):Integer;
+  begin
+    result:=IndexText(Params.Values[Key],Values);
+  end;
+
+  function FindField(const Key:String):TDataItem;
+  var Field : TDataItem;
+  begin
+    result:=nil;
+    if Key<>'' then
+       for Field in Fields do
+           if (not Field.AsTable) and SameText(Field.Name,Key) then
+              Exit(Field);
+  end;
+
+  // Only accept columns exposed by the current cursor. Invalid mappings
+  // revert to the regular inference path as a single unit.
+  function MapFields:Boolean;
+  var Name : String;
+  begin
+    result:=False;
+    if (Params.Values['charty']='') or (ACursor.Count=0) then Exit;
+    Fields:=ACursor.DataItems;
+    if Fields=nil then Fields:=ACursor.Data.Items.AsArray;
+    X:=FindField(Params.Values['chartx']);
+    Z:=FindField(Params.Values['chartz']);
+    Labels:=FindField(Params.Values['charttext']);
+    Group:=FindField(Params.Values['chartgroup']);
+    Colors:=FindField(Params.Values['chartcolors']);
+    if ((X=nil) and (Params.Values['chartx']<>'')) or
+       ((Z=nil) and (Params.Values['chartz']<>'')) or
+       ((Labels=nil) and (Params.Values['charttext']<>'')) or
+       ((Group=nil) and (Params.Values['chartgroup']<>'')) or
+       ((Colors=nil) and (Params.Values['chartcolors']<>'')) then Exit;
+    if (Z<>nil) and ((X=nil) or not X.Kind.IsNumeric or not Z.Kind.IsNumeric) then Exit;
+    if (Colors<>nil) and not Colors.Kind.IsNumeric then Exit;
+    for Name in Params.Values['charty'].Split([',']) do
+    begin
+      Item:=FindField(Trim(Name));
+      if (Item=nil) or not Item.Kind.IsNumeric then Exit;
+      Y.Add(Item);
+    end;
+    result:=Length(Y)>0;
+  end;
 
 begin
   result:=TBIChart.Create(nil);
+  try
 
-  result.Chart.BufferedDisplay:=True;
+    result.Chart.BufferedDisplay:=True;
 
-  {$IFDEF TEEPRO}
-  if AUseTheme then
-  begin
-    ApplyChartTheme(FindThemeClass(Params.Values['theme']),result.Chart);
+    {$IFDEF TEEPRO}
+    if AUseTheme then
+    begin
+      ApplyChartTheme(FindThemeClass(Params.Values['theme']),result.Chart);
 
-    // Force disable bevels after applying theme
-    result.Chart.BevelOuter:=bvNone;
+      // Force disable bevels after applying theme
+      result.Chart.BevelOuter:=bvNone;
+    end;
+    {$ENDIF}
+
+    result.Width:=AWidth;
+    result.Height:=AHeight;
+
+    // Pending: change size internally at TBIChart
+    result.Chart.Width:=AWidth;
+    result.Chart.Height:=AHeight;
+
+    case Choice('others',['true','false']) of
+      0: result.Options.Others:=TBIChartOthers.Yes;
+      1: result.Options.Others:=TBIChartOthers.No;
+    end;
+    case Choice('direction',['rows','columns']) of
+      0: result.Options.Direction:=TBIChartDirection.Rows;
+      1: result.Options.Direction:=TBIChartDirection.Columns;
+    end;
+    case Choice('orientation',['horizontal','vertical']) of
+      0: result.Options.SeriesDirection:=TBISeriesDirection.Horizontal;
+      1: result.Options.SeriesDirection:=TBISeriesDirection.Vertical;
+    end;
+    case Choice('mode',['xy','3d','financial','geographic']) of
+      0: result.Options.Mode:=TBIChartMode.XY;
+      1: result.Options.Mode:=TBIChartMode.ThreeD;
+      2: result.Options.Mode:=TBIChartMode.Financial;
+      3: result.Options.Mode:=TBIChartMode.Geographic;
+    end;
+    case Choice('xyzmode',['table','grid','xyz']) of
+      0: result.Options.XYZMode:=TBIChart3DMode.Table;
+      1: result.Options.XYZMode:=TBIChart3DMode.Grid;
+      2: result.Options.XYZMode:=TBIChart3DMode.XYZ;
+    end;
+    case Choice('stacked',['none','yes','100','side','sideall','self']) of
+      0: result.Options.Stacked:=TBIChartStacked.No;
+      1: result.Options.Stacked:=TBIChartStacked.Yes;
+      2: result.Options.Stacked:=TBIChartStacked.Stacked100;
+      3: result.Options.Stacked:=TBIChartStacked.Side;
+      4: result.Options.Stacked:=TBIChartStacked.SideAll;
+      5: result.Options.Stacked:=TBIChartStacked.SelfStack;
+    end;
+
+    SeriesClass:=FindSeriesClass(Params.Values['series']);
+    if Assigned(SeriesClass) then
+    begin
+      {$IFDEF TEEPRO}
+      if SeriesClass.InheritsFrom(TCustom3DSeries) then
+      begin
+        result.Options.Series3D:=SeriesClass;
+        result.Options.Others:=TBIChartOthers.No;
+      end
+      else
+      {$ENDIF}
+      if (SeriesClass=TBarSeries) or (SeriesClass=THorizBarSeries) or
+         SeriesClass.InheritsFrom(TPieSeries) or (SeriesClass=TLineSeries) or
+         (SeriesClass=TFastLineSeries) or (SeriesClass=TAreaSeries) or
+         (SeriesClass=TPointSeries) then
+      begin
+        result.Options.Series2D:=SeriesClass;
+        if result.Options.Mode=TBIChartMode.Automatic then result.Options.Mode:=TBIChartMode.XY;
+      end
+      else
+         result.Options.Others:=TBIChartOthers.No;
+    end;
+
+    if MapFields then
+    begin
+      if (Group<>nil) and (result.Options.Mode=TBIChartMode.Automatic) then
+         result.Options.Mode:=TBIChartMode.XY;
+      Items:=result.Options.Items;
+      Items.Clear;
+      Items.X:=X;
+      Items.Y:=Y;
+      Items.Z:=Z;
+      Items.Text:=Labels;
+      Items.Group:=Group;
+      Items.Colors:=Colors;
+      TChartAccess(result).Index:=ACursor.Index;
+      TChartAccess(result).DirectRefresh;
+
+    end
+    else
+       result.Fill(ACursor,nil);
+
+    if Length(result.OtherRows)>0 then
+    begin
+      Caption:=Trim(Params.Values['otherlabel']);
+      if (Caption<>'') and (Length(Caption)<=40) and
+         (Caption.IndexOfAny(['<','>',#10,#13])<0) then
+      begin
+        Caption:=Caption+' ('+IntToStr(Length(result.OtherRows))+')';
+        I:=Ord(result.Chart[0].YMandatory)*(result.Chart[0].Count-1);
+        for J in result.VisibleRows do
+            if Trim(result.Options.Items.Text.DataToString(J))=Caption then Caption:='';
+        if Caption<>'' then
+           result.Chart[0].Labels[I]:=Caption;
+      end;
+    end;
+    ApplyChartFormat(result.Chart,Params);
+  except
+    result.Free;
+    raise;
   end;
-  {$ENDIF}
-
-  result.Width:=AWidth;
-  result.Height:=AHeight;
-
-  // Pending: change size internally at TBIChart
-  result.Chart.Width:=AWidth;
-  result.Chart.Height:=AHeight;
-
-  result.Fill(ACursor,nil);
-
-  ApplyChartFormat(result.Chart,Params);
 end;
 
 {$IFDEF FMX}
@@ -488,8 +640,18 @@ begin
   end;
 end;
 
-procedure SetChartStyleHeader(const AContext:TWebContext; const AChart:TChart);
+procedure SetChartStyleHeader(const AContext:TWebContext; const AChart:TChart;
+  const BI:TBIChart=nil; const Params:TStrings=nil);
 var tmpStyle : String;
+    S : TChartSeries;
+    I : Integer;
+    Total : Double;
+
+  procedure AddOption(const AName,AValue:String);
+  begin
+    tmpStyle:=tmpStyle+'&'+AName+'='+TNetEncoding.URL.Encode(AValue);
+  end;
+
 begin
   if AChart.SeriesCount>0 then
   begin
@@ -501,7 +663,73 @@ begin
     if EndsText('Series',tmpStyle) then
        Delete(tmpStyle,Length(tmpStyle)-5,6);
 
-    AContext.SetResponseHeader('X-Chart-Style',LowerCase(tmpStyle));
+    tmpStyle:=LowerCase(tmpStyle);
+
+    // Series identifier followed by URL-encoded name/value pairs.
+    AddOption('view3d',BoolToStr(AChart.View3D,True));
+    AddOption('marks',BoolToStr(AChart.Series[0].Marks.Visible,True));
+    AddOption('legend',BoolToStr(AChart.Legend.Visible,True));
+    AddOption('title',AChart.Title.Caption);
+
+    S:=AChart[0];
+    AddOption('seriescount',IntToStr(AChart.SeriesCount));
+    AddOption('pointcount',IntToStr(S.Count));
+    if not AChart.View3D then AddOption('dimensions','2d')
+    else if AChart.View3DOptions.Orthogonal then AddOption('dimensions','orthogonal')
+    else AddOption('dimensions','3d');
+    if S is TCustomBarSeries then
+    begin
+      if S.YMandatory then AddOption('orientation','vertical')
+      else AddOption('orientation','horizontal');
+      case TCustomBarSeries(S).MultiBar of
+        mbStacked: AddOption('stacked','yes');
+        mbStacked100: AddOption('stacked','100');
+        mbSide: AddOption('stacked','side');
+        mbSideAll: AddOption('stacked','sideall');
+        mbSelfStack: AddOption('stacked','self');
+        else AddOption('stacked','none');
+      end;
+    end
+    else if S is TCustomStackSeries then
+      case TStackAccess(S).Stacked of
+        cssStack: AddOption('stacked','yes');
+        cssStack100: AddOption('stacked','100');
+        cssOverlap: AddOption('stacked','side');
+        else AddOption('stacked','none');
+      end;
+    if BI<>nil then
+    begin
+      AddOption('seriesauto',BoolToStr(FindSeriesClass(Params.Values['series'])=nil,True));
+      case TChartAccess(BI).RealMode of
+        TBIChartMode.XY: AddOption('mode','xy');
+        TBIChartMode.Geographic: AddOption('mode','geographic');
+        TBIChartMode.Financial: AddOption('mode','financial');
+        TBIChartMode.ThreeD:
+        begin
+          AddOption('mode','3d');
+          case TChartAccess(BI).RealMode3D of
+            TBIChart3DMode.Table: AddOption('xyzmode','table');
+            TBIChart3DMode.Grid: AddOption('xyzmode','grid');
+            TBIChart3DMode.XYZ: AddOption('xyzmode','xyz');
+          end;
+        end;
+      end;
+      case TChartAccess(BI).RealDirection of
+        TBIChartDirection.Rows: AddOption('direction','rows');
+        TBIChartDirection.Columns: AddOption('direction','columns');
+      end;
+      AddOption('others',BoolToStr(Length(BI.OtherRows)>0,True));
+      AddOption('othercount',IntToStr(Length(BI.OtherRows)));
+      if Length(BI.OtherRows)>0 then
+      begin
+        AddOption('sourcecount',IntToStr(Length(BI.OtherRows)+Length(BI.VisibleRows)));
+        Total:=0;
+        for I:=0 to S.Count-1 do Total:=Total+S.MandatoryValueList[I];
+        if Total>0 then
+           AddOption('othershare',FloatToStr(S.MandatoryValueList[Ord(S.YMandatory)*(S.Count-1)]/Total,TFormatSettings.Invariant));
+      end;
+    end;
+    AContext.SetResponseHeader('X-Chart-Style',tmpStyle);
   end;
 end;
 
@@ -516,7 +744,7 @@ begin
   try
     tmpChart:=ChartFromCursor(Cursor,Params,w,h);
     try
-      SetChartStyleHeader(Context,tmpChart.Chart);
+      SetChartStyleHeader(Context,tmpChart.Chart,tmpChart,Params);
       tmp:=ChartToImage(tmpChart.Chart,AExtension);
       tmp.Position:=0;
     finally
@@ -537,12 +765,12 @@ begin
 
   result:=ChartFromCursor(Cursor,Params,w,h{,False});
 
-  result.Chart.Title.Caption:=Params.Values['title'];
+
 
   result.Chart.Color:=clNone; //{$IFDEF FMX}TAlphaColors.White{$ELSE}clWhite{$ENDIF};
   result.Chart.View3DOptions.FontZoom:=StrToIntDef(Params.Values['fontzoom'],100); // %
 
-  SetChartStyleHeader(Context,result.Chart);
+  SetChartStyleHeader(Context,result.Chart,result,Params);
 end;
 
 procedure TBIWebCommonChart.ExportChartHTML5;
@@ -666,7 +894,43 @@ end;
 {$ENDIF}
 
 function TBIWebCommonChart.DoExportChart(const AFormat:String):Boolean;
+var BI : TBIChart;
+    Rows : TJSONArray;
+    I,W,H : Integer;
 begin
+  if MatchText(Params.Values['chartdetail'],['style','others']) then
+  begin
+    GetWidthHeight(Params,W,H);
+    Critical.Enter;
+    try
+      BI:=ChartFromCursor(Cursor,Params,W,H);
+      try
+        if SameText(Params.Values['chartdetail'],'style') then
+        begin
+          SetChartStyleHeader(Context,BI.Chart,BI,Params);
+          Context.ContentType:='application/json';
+          Context.ContentText:='{}';
+          Exit(True);
+        end;
+        Rows:=TJSONArray.Create;
+        try
+          for I in BI.OtherRows do
+             Rows.AddElement(TJSONObject.Create.AddPair('row',TJSONNumber.Create(I))
+               .AddPair('label',BI.Options.Items.Text.DataToString(I))
+               .AddPair('value',TJSONNumber.Create(BI.Options.Items.Y[0].NumberAt(I))));
+          Context.ContentType:='application/json';
+          Context.ContentText:=Rows.ToJSON;
+        finally
+          Rows.Free;
+        end;
+      finally
+        BI.Free;
+      end;
+    finally
+      Critical.Leave;
+    end;
+    Exit(True);
+  end;
   result:=True;
 
   if SameText(AFormat,'.PNG') then
