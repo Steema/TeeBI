@@ -288,6 +288,7 @@ type
     Distinct : Boolean;
     Ascending : String;  // ascending, descending
     GroupDirection : String;
+    HistogramBins : Integer;
     Title : String;
     Operation : String; // Count, Sum...
     // CaseSensitive : Boolean
@@ -354,6 +355,10 @@ procedure TDefaultModule.ProcessSingleData(const AData:TDataItem;
           SetLength(result,L+1);
 
           result[L].Field:=LItem.GetValue<string>('field');
+
+          if LItem.TryGetValue<Integer>('bins',result[L].HistogramBins) then
+             if (result[L].HistogramBins<1) or (result[L].HistogramBins>1000) then
+                result[L].HistogramBins:=0;
           LItem.TryGetValue<string>('title',result[L].Title);
 
           if LItem.TryGetValue<string>('distinct',tmp) then
@@ -738,6 +743,17 @@ var T1 : TStopwatch;
     //Cols:=ParseItems(tmpData,Params.Values['columns'],False);
     Measures:=ParseItems(tmpData,Params.Values['measures'],True);
 
+    if Measures=nil then
+       for var GroupIndex:=0 to High(Rows) do
+           if Rows[GroupIndex].HistogramBins>0 then
+           begin
+             SetLength(Measures,1);
+             Measures[0]:=Rows[GroupIndex];
+             Measures[0].Title:='';
+             Measures[0].Operation:='count';
+             Break;
+           end;
+
     result:=(Rows<>nil) {or (Cols<>nil)} or (Measures<>nil);
 
     if result then
@@ -748,11 +764,25 @@ var T1 : TStopwatch;
 
         if Measures<>nil then
            for var GroupIndex:=0 to High(Rows) do
-               if SameText(Rows[GroupIndex].GroupDirection,'vertical') then
-                  tmpBI.Dimensions[GroupIndex].Style:=TDimensionStyle.Row
-               else
-               if SameText(Rows[GroupIndex].GroupDirection,'horizontal') then
-                  tmpBI.Dimensions[GroupIndex].Style:=TDimensionStyle.Column;
+           begin
+             var Dimension:=tmpBI.Dimensions[GroupIndex];
+
+             if SameText(Rows[GroupIndex].GroupDirection,'vertical') then
+                Dimension.Style:=TDimensionStyle.Row
+             else
+             if SameText(Rows[GroupIndex].GroupDirection,'horizontal') then
+                Dimension.Style:=TDimensionStyle.Column;
+
+             if Rows[GroupIndex].HistogramBins>0 then
+             begin
+               var Field:=Dimension.RealData;
+               if (Field<>nil) and Field.Kind.IsNumeric then
+               begin
+                 Dimension.Histogram.NumBins:=Rows[GroupIndex].HistogramBins;
+                 Dimension.Histogram.Active:=True;
+               end;
+             end;
+           end;
 
         tmpBI.RemoveMissing.Rows:=Params.Values['filters']<>'';
         tmpBI.RemoveMissing.Columns:=Params.Values['filters']<>'';
