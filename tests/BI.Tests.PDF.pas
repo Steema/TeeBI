@@ -38,8 +38,10 @@ uses
   BI.Arrays, BI.DataItem, BI.DataSource, BI.PDF;
 
 class function TPDFImport_Test.FindPDF(const AFileName:String):String;
-const Folders : Array[0..3] of String=(
+const Folders : Array[0..5] of String=(
         'files\pdf',
+        '..\files\pdf',
+        '..\..\files\pdf',
         'tests\files\pdf',
         '..\tests\files\pdf',
         '..\..\tests\files\pdf');

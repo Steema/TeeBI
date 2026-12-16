@@ -30,6 +30,8 @@ Run `TeeBI_StartHere.exe --autorun` with the executable's directory as the worki
 directory. The demo loads the sample CSV and verifies that the stock summary
 returns rows. It exits with code 0 on success or 1 on error, and writes the
 result to standard output or the error message to standard error when redirected.
+Successful unattended runs also write a timestamped performance result to
+`tests/benchmarks` and compare it with the most recent result for this demo.
 
 
 

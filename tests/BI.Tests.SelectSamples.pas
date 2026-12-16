@@ -34,12 +34,39 @@ end;
 
 type
   TDataItemAccess=class(TDataItem);
+  TDataSelectAccess=class(TDataSelect);
+
+  TDataItemOwner=class(TComponent)
+  public
+    Data : TDataItem;
+
+    Destructor Destroy; override;
+  end;
+
+Destructor TDataItemOwner.Destroy;
+begin
+  Data.Free;
+  inherited;
+end;
 
 // Return an example Query
 class function TSelectSamples.CreateSelect(const AOwner:TComponent; const AIndex: Integer): TDataSelect;
 
-  function CitiesOf(const ACountry:String):TDataItem;
-  var tmp : TDataSelect;
+  procedure SetFilter(const AQuery:TDataSelect; const AData:TDataItem;
+                      const AExpression:String);
+  var Filter : TExpression;
+  begin
+    Filter:=TDataFilter.FromString(AData,AExpression);
+    try
+      AQuery.Filter:=Filter;
+    finally
+      Filter.Free;
+    end;
+  end;
+
+  function CitiesOf(const AOwner:TComponent; const ACountry:String):TDataItem;
+  var DataOwner : TDataItemOwner;
+      tmp : TDataSelect;
   begin
     // select distinct City, Country from Customers where Country=ACountry
     tmp:=TDataSelect.Create(AOwner);
@@ -50,12 +77,11 @@ class function TSelectSamples.CreateSelect(const AOwner:TComponent; const AIndex
     tmp.Add(Samples.Customers['Country']);
 
     tmp.Distinct:=True;
-    tmp.Filter:=TDataFilter.FromString(Samples.Customers,'Country="'+ACountry+'"');
+    SetFilter(tmp,Samples.Customers,'Country="'+ACountry+'"');
 
     result:=tmp.NewData;
-
-    // Ensure proper destroy to avoid memory leak
-    //TStores.GlobalCache.Items.Add(result);
+    DataOwner:=TDataItemOwner.Create(AOwner);
+    DataOwner.Data:=result;
   end;
 
   // Average(UnitPrice)
@@ -67,12 +93,16 @@ class function TSelectSamples.CreateSelect(const AOwner:TComponent; const AIndex
 
   // UnitPrice > Avg(UnitPrice)
   function BiggerThanAverage:TLogicalExpression;
+  var Average : TDataItem;
   begin
+    Average:=CalculateAverage.NewData;
+    TDataItemAccess(Average).KeepProvider:=False;
+
     // UnitPrice > Average
     result:=TLogicalExpression.Create(
                 TDataItemExpression.Create(Samples.Products['UnitPrice']),
                 TLogicalOperand.Greater,
-                TDataItemExpression.Create(CalculateAverage.NewData));
+                TDataItemExpression.Create(Average,True));
   end;
 
   procedure DistinctOrderDetails(const AQuery:TDataSelect);
@@ -141,27 +171,27 @@ class function TSelectSamples.CreateSelect(const AOwner:TComponent; const AIndex
            result.Add(Samples.Customers['Country']);
            result.SortBy.Add(result.Items[0].Data);
            result.Distinct:=True;
-           result.Filter:=TDataFilter.FromString(Samples.Customers,'Country<>"Mexico"');
+           SetFilter(result,Samples.Customers,'Country<>"Mexico"');
          end;
 
       8: begin
            result.Add(Samples.Customers['Country']);
            result.SortBy.Add(result.Items[0].Data);
            result.Distinct:=True;
-           result.Filter:=TDataFilter.FromString(Samples.Customers,'City<>"Cork"');
+           SetFilter(result,Samples.Customers,'City<>"Cork"');
          end;
 
       9: begin
            result.Add(Samples.Customers['Country']);
            result.SortBy.Add(result.Items[0].Data);
            result.Distinct:=True;
-           result.Filter:=TDataFilter.FromString(Samples.Customers,'(City<>"Salzburg") and (City<>"Graz")');
+           SetFilter(result,Samples.Customers,'(City<>"Salzburg") and (City<>"Graz")');
          end;
 
      10: begin
            result.Add(Samples.Customers['Country']);
            result.SortBy.Add(result.Items[0].Data);
-           result.Filter:=TDataFilter.FromString(Samples.Customers,'City="Madrid"');
+           SetFilter(result,Samples.Customers,'City="Madrid"');
          end;
 
      11: begin
@@ -224,9 +254,7 @@ class function TSelectSamples.CreateSelect(const AOwner:TComponent; const AIndex
            // SELECT ProductName, Price FROM SELECT * from Products
 
            // Add City column from nested select query:
-           result.Add(CitiesOf('France')['City']);
-
-           // Note: Pending to fix the memory leak of creating CitiesOf and never destroying it
+           result.Add(CitiesOf(result,'France')['City']);
          end;
 
      21: begin
@@ -237,9 +265,7 @@ class function TSelectSamples.CreateSelect(const AOwner:TComponent; const AIndex
            result.Add(Samples.Products['ProductName']);
            result.Add(Samples.Products['UnitPrice']);
 
-           result.Filter:=BiggerThanAverage;
-
-           // Note: Pending to fix the memory leak of creating the nested select and never destroying it
+           TDataSelectAccess(result).SetDirectFilter(BiggerThanAverage);
          end;
 
      22: begin
@@ -329,7 +355,7 @@ class function TSelectSamples.CreateSelect(const AOwner:TComponent; const AIndex
            result.Add(Samples.Customers['Country']);
            //result.SortBy.Add(result.Items[0].Data);
 
-           result.Filter:=TDataFilter.FromString(Samples.Customers,'City="Madrid"');
+           SetFilter(result,Samples.Customers,'City="Madrid"');
 
            result.Start:=2;
            result.Max:=1;

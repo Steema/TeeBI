@@ -45,4 +45,7 @@ begin
   FSession.SetTestCounts(testCount,testActiveCount);
 end;
 
+initialization
+  // This unit precedes BI.Tests.SummarySamples, which loads data at startup.
+  ConfigureSampleStore;
 end.

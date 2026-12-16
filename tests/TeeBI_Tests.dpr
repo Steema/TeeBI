@@ -22,6 +22,7 @@ program TeeBI_Tests;
 
 {$STRONGLINKTYPES ON}
 uses
+  FastMM5,
   SysUtils,
   {$IFDEF TESTINSIGHT}
   TestInsight.DUnitX,
@@ -54,61 +55,38 @@ uses
   BI.Expressions.Samples in 'BI.Expressions.Samples.pas',
   BI.Tests.DataCursor in 'BI.Tests.DataCursor.pas';
 
-var
-  runner : ITestRunner;
-  results : IRunResults;
-  logger : ITestLogger;
-  nunitLogger : ITestLogger;
-  benchmarkLogger : ITestLogger;
-  benchmarkSession : TBenchmarkSession;
+var benchmarkSession : TBenchmarkSession;
+
+function RunSuite:Boolean;
+var runner : ITestRunner;
+    results : IRunResults;
+begin
+  runner:=TDUnitX.CreateRunner;
+  runner.UseRTTI:=True;
+  {$IFDEF USECONSOLE}
+  runner.AddLogger(TDUnitXConsoleLogger.Create(True));
+  {$ELSE}
+  runner.AddLogger(TDUnitXGuiTestRunner.Create(nil));
+  {$ENDIF}
+  runner.AddLogger(TBenchmarkDUnitXLogger.Create(benchmarkSession));
+  runner.AddLogger(TDUnitXXMLNUnitFileLogger.Create(TDUnitX.Options.XMLOutputFile));
+  runner.FailsOnNoAsserts:=False;
+  results:=runner.Execute;
+  result:=results.AllPassed;
+end;
+
 begin
   ReportMemoryLeaksOnShutdown:=True;
-  benchmarkSession:=nil;
-  //NeverSleepOnMMThreadContention:=True;
-
 {$IFDEF TESTINSIGHT}
   TestInsight.DUnitX.RunRegisteredTests;
   exit;
 {$ENDIF}
   try
-    //Check command line options, will exit if invalid
     TDUnitX.CheckCommandLine;
-
-    //Create the test runner
-    runner := TDUnitX.CreateRunner;
-
-    //Tell the runner to use RTTI to find Fixtures
-    runner.UseRTTI := True;
-
-    //tell the runner how we will log things
-
-    //Log to the console window
-
-    {$IFDEF USECONSOLE}
-    logger := TDUnitXConsoleLogger.Create(true);
-    {$ELSE}
-    logger := TDUnitXGuiTestRunner.Create(nil);
-    {$ENDIF}
-
-    runner.AddLogger(logger);
-
     benchmarkSession:=TBenchmarkSession.Create('TeeBI_Tests');
     try
-      benchmarkLogger:=TBenchmarkDUnitXLogger.Create(benchmarkSession);
-      runner.AddLogger(benchmarkLogger);
-
-    //Generate an NUnit compatible XML File
-    nunitLogger := TDUnitXXMLNUnitFileLogger.Create(TDUnitX.Options.XMLOutputFile);
-    runner.AddLogger(nunitLogger);
-    runner.FailsOnNoAsserts := False; //When true, Assertions must be made during tests;
-
-    //Run tests
-      results := runner.Execute;
-
-      benchmarkSession.SaveIfPassed(results.AllPassed);
-
-      if not results.AllPassed then
-        System.ExitCode := EXIT_ERRORS;
+      if not benchmarkSession.Run(RunSuite) then
+         System.ExitCode:=EXIT_ERRORS;
 
       {$IFNDEF CI}
       //We don't want this happening when running under CI.
@@ -125,11 +103,8 @@ begin
         System.Readln;
       end;
 
-      runner:=nil;
-      benchmarkLogger:=nil;
     finally
       benchmarkSession.Free;
-      benchmarkSession:=nil;
     end;
 
   except

@@ -42,7 +42,6 @@ end;
 function RunDemoAutomatically(const Test:TDemoSmokeTest):Boolean;
 var
   Benchmark : TBenchmarkSession;
-  BenchmarkFile : String;
   Index : Integer;
   Handler : TAutoRunExceptions;
   PreviousHandler : TExceptionEvent;
@@ -67,17 +66,17 @@ begin
   Application.OnException:=Handler.Rethrow;
   try
     try
-      Benchmark.StartTest('Demo.AutoRun');
-      try
-        Test;
-      finally
-        Benchmark.FinishTest('Demo.AutoRun');
-      end;
+      Benchmark.Run(function:Boolean
+        begin
+          Benchmark.StartTest('Demo.AutoRun');
+          Test;
+          Benchmark.FinishTest('Demo.AutoRun');
+          result:=True;
+        end);
 
       ExitCode:=0;
       Report('PASS '+ExtractFileName(ParamStr(0)),STD_OUTPUT_HANDLE);
-      BenchmarkFile:=Benchmark.SaveIfPassed(True);
-      Report('Benchmark: '+BenchmarkFile,STD_OUTPUT_HANDLE);
+      Report('Benchmark: '+Benchmark.ResultFile,STD_OUTPUT_HANDLE);
     except
       on E:Exception do
       begin
