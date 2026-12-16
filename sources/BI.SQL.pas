@@ -146,6 +146,20 @@ uses
   {$ENDIF}
   {System.}SysUtils, BI.Languages.English, BI.Query;
 
+type
+  TSQLDataItemOwner=class(TComponent)
+  public
+    Data : TDataItem;
+
+    Destructor Destroy; override;
+  end;
+
+Destructor TSQLDataItemOwner.Destroy;
+begin
+  Data.Free;
+  inherited;
+end;
+
 function IsQuoted(const S:String):Boolean;
 begin
   result:=(Copy(S,1,1)='"') and (Copy(S,Length(S),1)='"');
@@ -1351,7 +1365,8 @@ function TSQLParser.Parse(const ErrorProc:TBIErrorProc=nil): TDataProvider;
 var
   tmpSum : TSummary;
   Expressions, Aliases : TTextArray;
-  tmpFrom : TDataArray;
+  tmpFrom,
+  tmpOwnedFrom : TDataArray;
 
   function ExtractAlias(var Expression:String; out AliasName:String):Boolean;
   var
@@ -1740,6 +1755,10 @@ var
           try
             Nested.OnGetData:=FOnGetData;
             tmp:=Nested.Calculate(FError);
+
+            // The returned data owns the nested provider and must live as long as the outer provider.
+            if tmp<>nil then
+               tmpOwnedFrom.Add(tmp);
           finally
             Nested.Free;
           end;
@@ -1856,6 +1875,7 @@ var
 
     tmpSum:=nil;
     tmpFrom:=nil;
+    tmpOwnedFrom:=nil;
 
     SkipDelimiters;
 
@@ -1912,7 +1932,10 @@ var
       DoError('Missing expression(s)');
   end;
 
-var OldDecimal,
+var DataOwner : TSQLDataItemOwner;
+    tmp : TDataItem;
+    t : Integer;
+    OldDecimal,
     OldThousands : Char;
 begin
   result:=nil;
@@ -1927,7 +1950,22 @@ begin
   FormatSettings.ThousandSeparator:=#0;
   try
     DoParse;
+
+    if result<>nil then
+    begin
+      for t:=Low(tmpOwnedFrom) to High(tmpOwnedFrom) do
+      begin
+        DataOwner:=TSQLDataItemOwner.Create(result);
+        DataOwner.Data:=tmpOwnedFrom[t];
+        tmpOwnedFrom[t]:=nil;
+      end;
+
+      tmpOwnedFrom:=nil;
+    end;
   finally
+    for tmp in tmpOwnedFrom do
+        tmp.Free;
+
     FormatSettings.DecimalSeparator:=OldDecimal;
     FormatSettings.ThousandSeparator:=OldThousands;
   end;
