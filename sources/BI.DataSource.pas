@@ -1349,7 +1349,11 @@ end;
 class function TBITextSource.StringsFrom(const FileName:String):TStrings;
 begin
   result:=TStringList.Create;
+  {$IFDEF FPC}
   result.LoadFromFile(FileName);
+  {$ELSE}
+  result.LoadFromFile(FileName,TEncoding.UTF8);
+  {$ENDIF}
 end;
 
 function TBITextSource.TryDecimal(const AText:String; out AValue:Single):Boolean;

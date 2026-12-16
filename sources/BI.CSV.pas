@@ -231,7 +231,7 @@ begin
     tmpPos:=0;
 
     tmpR:= {$IFDEF BISTREAMREADER}TBIStreamReader{$ELSE}TStreamReader{$ENDIF}.{$IFDEF FPC}CreateFile{$ELSE}Create{$ENDIF}(FileName
-           {$IFDEF FPC}){$ELSE}, TEncoding.Default, True){$ENDIF};
+           {$IFDEF FPC}){$ELSE}, TEncoding.UTF8, True){$ENDIF};
     try
       InitRowByRow;
 
