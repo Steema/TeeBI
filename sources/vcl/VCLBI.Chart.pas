@@ -314,7 +314,7 @@ uses
   {$ENDIF}
 
   System.Math, System.Generics.Collections, System.Generics.Defaults,
-  BI.Chart.Others, BI.Persist, BI.Store.Component, BI.Geographic, BI.Expression;
+  BI.Persist, BI.Store.Component, BI.Geographic, BI.Expression;
 
 function MapCount(const AData:TDataItem):TInteger;
 begin

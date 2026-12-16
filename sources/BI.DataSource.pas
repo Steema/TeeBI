@@ -486,6 +486,13 @@ uses
   System.Diagnostics,
   {$ENDIF}
 
+  {System.}Math,
+
+  {$IFNDEF FPC}
+  System.Generics.Collections,
+  System.Generics.Defaults,
+  {$ENDIF}
+
   BI.Arrays.Strings,
   BI.Languages.English, BI.UI, BI.SQL;
 
