@@ -1,0 +1,377 @@
+﻿unit MapExplorerForm;
+
+interface
+
+uses
+  System.Classes, System.SysUtils, System.Types,
+  Vcl.Controls, Vcl.Forms, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Graphics,
+  VCLTee.Chart, VCLTee.TeeMapSeries, VCLTee.TeeWorldSeries;
+
+type
+  TExplorer = class(TForm)
+    Sidebar, View, Detail: TPanel;
+    Heading, MapLabel, SearchLabel, CountLabel: TLabel;
+    Maps: TComboBox;
+    MapFilter: TEdit;
+    ZoomButton, CopyButton, ExportButton: TButton;
+    Search: TEdit;
+    Entities: TListBox;
+    ClearButton, ResetButton: TButton;
+    procedure MapFilterChange(Sender: TObject);
+    procedure ZoomButtonClick(Sender: TObject);
+    procedure CopyButtonClick(Sender: TObject);
+    procedure ExportButtonClick(Sender: TObject);
+    procedure FormCreate(Sender: TObject);
+    procedure MapsChange(Sender: TObject);
+    procedure SearchChange(Sender: TObject);
+    procedure EntitiesClick(Sender: TObject);
+    procedure ClearButtonClick(Sender: TObject);
+    procedure ResetButtonClick(Sender: TObject);
+  private
+    Titles: array[TWorldMap] of string;
+    Chart: TChart;
+    Series: TWorldSeries;
+    Selected: TTeePolygon;
+    Pressed: TPoint;
+    Updating: Boolean;
+    function Description(P: TTeePolygon): string;
+    procedure Highlight(P: TTeePolygon);
+    procedure PointerDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure PointerUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+  end;
+
+var
+  Explorer: TExplorer;
+
+implementation
+
+uses Winapi.Windows, System.Math, Vcl.Clipbrd, Vcl.Dialogs;
+
+{$R *.dfm}
+
+const
+  Land = $00BB9871;
+  Accent = $003F87FB;
+
+function Matches(const Text, Query: string): Boolean;
+begin
+  Result:=(Query='') or (Winapi.Windows.FindNLSStringEx(nil,
+    FIND_FROMSTART or NORM_IGNORECASE or NORM_IGNORENONSPACE,
+    PChar(Text),Length(Text),PChar(Query),Length(Query),nil,nil,nil,0)>=0);
+end;
+
+procedure TExplorer.FormCreate(Sender: TObject);
+var
+  I: Integer;
+  M: TWorldMap;
+  Title: string;
+begin
+  Chart:=TChart.Create(Self);
+  Chart.Parent:=View;
+  Chart.Align:=alClient;
+  Chart.View3D:=False;
+  Chart.Color:=clWhite;
+  Chart.Gradient.Visible:=False;
+  Chart.BevelOuter:=bvNone;
+  Chart.Legend.Visible:=False;
+  Chart.Title.Font.Name:='Segoe UI Semibold';
+  Chart.Title.Font.Size:=15;
+  Chart.Title.Font.Color:=$00452D20;
+  Chart.AxisVisible:=False;
+  Chart.Walls.Visible:=False;
+  Chart.OnMouseDown:=PointerDown;
+  Chart.OnMouseUp:=PointerUp;
+
+  Series:=TWorldSeries.Create(Chart);
+  Series.ParentChart:=Chart;
+  Series.UsePalette:=False;
+  Series.UseColorRange:=False;
+  Series.Marks.Visible:=False;
+
+  for M:=Low(TWorldMap) to High(TWorldMap) do
+  begin
+    Title:='Mapa '+IntToStr(Ord(M));
+    for I:=0 to TeeSeriesTypes.Count-1 do
+      with TeeSeriesTypes[I] do
+        if (SeriesClass=TWorldSeries) and (SubIndex=Ord(M)) then
+        begin
+          Title:=Description^;
+          Break;
+        end;
+    if M=wmCatalonia then Title:='Catalonia Municipis';
+    Titles[M]:=Title;
+    Maps.Items.AddObject(Title,TObject(NativeInt(Ord(M))));
+  end;
+  Maps.ItemIndex:=Maps.Items.IndexOfObject(TObject(Ord(wmIndiaStates)));
+  MapsChange(nil);
+end;
+
+procedure TExplorer.MapFilterChange(Sender: TObject);
+var
+  M: TWorldMap;
+  Query: string;
+begin
+  Query:=Trim(MapFilter.Text);
+  Maps.Items.BeginUpdate;
+  try
+    Maps.Clear;
+    for M:=Low(TWorldMap) to High(TWorldMap) do
+      if Matches(Titles[M],Query) or
+        ((M in RegionalMapSet) and
+         SameText(RegionalInfo(M).ISO,Query)) then
+        Maps.Items.AddObject(Titles[M],TObject(NativeInt(Ord(M))));
+    Maps.ItemIndex:=Maps.Items.IndexOfObject(TObject(NativeInt(Ord(Series.Map))));
+    if (Maps.ItemIndex<0) and (Maps.Items.Count>0) then Maps.ItemIndex:=0;
+  finally
+    Maps.Items.EndUpdate;
+  end;
+  Maps.Enabled:=Maps.ItemIndex>=0;
+  View.Visible:=Maps.Enabled;
+  Entities.Enabled:=Maps.Enabled;
+  Search.Enabled:=Maps.Enabled;
+  ResetButton.Enabled:=Maps.Enabled;
+  ClearButton.Enabled:=Maps.Enabled;
+  if Maps.Enabled then MapsChange(nil)
+  else
+  begin
+    Entities.Clear;
+    Highlight(nil);
+    CountLabel.Caption:='Cap mapa trobat';
+    ExportButton.Enabled:=False;
+  end;
+end;
+
+function TExplorer.Description(P: TTeePolygon): string;
+var
+  ISO: string;
+begin
+  Result:=P.Text;
+  if Result='' then
+    Result:='Polígon '+IntToStr(P.Index);
+  if P.Code<>'' then
+    Result:=Result+'  ·  '+P.Code;
+  if TWorldSeries.IsWorldMap(Series.Map) then
+  begin
+    ISO:=CountryAlpha3(P.Code);
+    if ISO<>'' then Result:=Result+' / '+ISO+' / '+CountryNumeric(P.Code);
+  end;
+end;
+
+procedure TExplorer.MapsChange(Sender: TObject);
+var
+  I: Integer;
+begin
+  if Maps.ItemIndex<0 then Exit;
+  Updating:=True;
+  Chart.AutoRepaint:=False;
+  try
+    Selected:=nil;
+    Entities.Clear;
+    Search.Clear;
+    Chart.UndoZoom;
+    Series.Map:=TWorldMap(NativeInt(Maps.Items.Objects[Maps.ItemIndex]));
+    Chart.Title.Text.Text:=Maps.Text;
+    for I:=0 to Series.Shapes.Count-1 do
+      Series.ValueColor[I]:=Land;
+  finally
+    Chart.AutoRepaint:=True;
+    Updating:=False;
+    Chart.Invalidate;
+  end;
+  SearchChange(nil);
+end;
+
+procedure TExplorer.Highlight(P: TTeePolygon);
+  procedure PaintParts(Item: TTeePolygon; Color: TColor);
+  var
+    Part: TTeePolygon;
+  begin
+    if Item=nil then Exit;
+    Series.ValueColor[Item.Index]:=Color;
+    for Part in Item.Siblings do
+      Series.ValueColor[Part.Index]:=Color;
+  end;
+begin
+  Chart.AutoRepaint:=False;
+  try
+    PaintParts(Selected,Land);
+    Selected:=P;
+    ZoomButton.Enabled:=P<>nil;
+    CopyButton.Enabled:=P<>nil;
+    PaintParts(P,Accent);
+    if P=nil then
+    begin
+      if Series.Map in [Low(TDetailMap)..High(TDetailMap)] then
+        Detail.Caption:='Amplia el mapa abans de clicar zones petites o fes doble clic a la llista.'
+      else
+        Detail.Caption:='Tria una entitat o fes clic al mapa. Arrossega per ampliar.';
+    end
+    else
+      Detail.Caption:=Description(P)+'   |   Índex '+IntToStr(P.Index)+
+        '   |   Parts '+IntToStr(1+Length(P.Siblings));
+  finally
+    Chart.AutoRepaint:=True;
+    Chart.Invalidate;
+  end;
+end;
+
+procedure TExplorer.SearchChange(Sender: TObject);
+var
+  I, Total, Best: Integer;
+  P: TTeePolygon;
+  Query, S, ISO: string;
+begin
+  if Updating then Exit;
+  Query:=Trim(Search.Text);
+  ISO:='';
+  if TWorldSeries.IsWorldMap(Series.Map) then ISO:=CountryAlpha2(Query);
+  Total:=0;
+  Best:=0;
+  Entities.Items.BeginUpdate;
+  try
+    Entities.Clear;
+    for I:=0 to Series.Shapes.Count-1 do
+    begin
+      P:=Series.Shapes[I];
+      if P.ParentShape<>nil then Continue;
+      Inc(Total);
+      S:=Description(P);
+      if Matches(S,Query) or ((ISO<>'') and SameText(ISO,P.Code)) then
+      begin
+        if SameText(Query,P.Code) or SameText(Query,P.Text) or
+           ((ISO<>'') and SameText(ISO,P.Code)) then
+          Best:=Entities.Items.Count;
+        Entities.Items.AddObject(S,P);
+      end;
+    end;
+  finally
+    Entities.Items.EndUpdate;
+  end;
+  ExportButton.Enabled:=Entities.Count>0;
+  CountLabel.Caption:=Format('%d de %d entitats',[Entities.Count,Total]);
+  if (Query<>'') and (Entities.Count>0) then
+    Entities.ItemIndex:=Best;
+  EntitiesClick(nil);
+end;
+
+procedure TExplorer.EntitiesClick(Sender: TObject);
+begin
+  if Updating then Exit;
+  if Entities.ItemIndex<0 then
+    Highlight(nil)
+  else
+    Highlight(TTeePolygon(Entities.Items.Objects[Entities.ItemIndex]));
+end;
+
+procedure TExplorer.PointerDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  Pressed:=Point(X,Y);
+end;
+
+procedure TExplorer.PointerUp(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+var
+  I: Integer;
+  P: TTeePolygon;
+begin
+  if (Button<>mbLeft) or (Abs(X-Pressed.X)>3) or (Abs(Y-Pressed.Y)>3) then Exit;
+  I:=Series.Clicked(X,Y);
+  if I<0 then Exit;
+  P:=Series.Shapes[I];
+  if P.ParentShape<>nil then P:=P.ParentShape;
+  if Entities.Items.IndexOfObject(P)<0 then Search.Clear;
+  Entities.ItemIndex:=Entities.Items.IndexOfObject(P);
+  Highlight(P);
+end;
+
+procedure TExplorer.ClearButtonClick(Sender: TObject);
+begin
+  Search.Clear;
+  Entities.ItemIndex:=-1;
+  Highlight(nil);
+  Search.SetFocus;
+end;
+
+procedure TExplorer.ZoomButtonClick(Sender: TObject);
+var
+  Part: TTeePolygon;
+  R, Area: TRect;
+  Scale: Double;
+  X, Y, W, H: Integer;
+begin
+  if Selected=nil then Exit;
+  Chart.UndoZoom;
+  Chart.Repaint;
+  Area:=Chart.ChartRect;
+  if (Area.Width<=0) or (Area.Height<=0) then Exit;
+  R:=Selected.Bounds;
+  for Part in Selected.Siblings do R:=TRect.Union(R,Part.Bounds);
+  Scale:=1.15*Max(Max(2,R.Width)/Area.Width,Max(2,R.Height)/Area.Height);
+  if Scale>=1 then Exit;
+  X:=(R.Left+R.Right) div 2;
+  Y:=(R.Top+R.Bottom) div 2;
+  W:=Max(4,Round(Scale*Area.Width/2));
+  H:=Max(4,Round(Scale*Area.Height/2));
+  Chart.ZoomRect(Rect(X-W,Y-H,X+W,Y+H));
+end;
+
+procedure TExplorer.CopyButtonClick(Sender: TObject);
+begin
+  if Selected<>nil then Clipboard.AsText:=Description(Selected);
+end;
+
+procedure TExplorer.ExportButtonClick(Sender: TObject);
+var
+  Dialog: TSaveDialog;
+  Rows: TStringList;
+  I: Integer;
+  P: TTeePolygon;
+  A3, Numeric: string;
+
+  function Field(const Value: string): string;
+  begin
+    Result:='"'+StringReplace(Value,'"','""',[rfReplaceAll])+'"';
+  end;
+
+begin
+  Dialog:=TSaveDialog.Create(Self);
+  try
+    Dialog.DefaultExt:='csv';
+    Dialog.Filter:='CSV (*.csv)|*.csv';
+    Dialog.Options:=Dialog.Options+[ofOverwritePrompt];
+    Dialog.FileName:='MapExplorer.csv';
+    if not Dialog.Execute then Exit;
+    Rows:=TStringList.Create;
+    try
+      Rows.Add('Mapa,Nom,Codi,ISO3,Numeric,Index,Parts');
+      A3:='';
+      Numeric:='';
+      for I:=0 to Entities.Count-1 do
+      begin
+        P:=TTeePolygon(Entities.Items.Objects[I]);
+        if TWorldSeries.IsWorldMap(Series.Map) then
+        begin
+          A3:=CountryAlpha3(P.Code);
+          Numeric:=CountryNumeric(P.Code);
+        end;
+        Rows.Add(Format('%s,%s,%s,%s,%s,%d,%d',[Field(Maps.Text),Field(P.Text),
+          Field(P.Code),Field(A3),Field(Numeric),P.Index,1+Length(P.Siblings)]));
+      end;
+      Rows.SaveToFile(Dialog.FileName,TEncoding.UTF8);
+    finally
+      Rows.Free;
+    end;
+  finally
+    Dialog.Free;
+  end;
+end;
+
+procedure TExplorer.ResetButtonClick(Sender: TObject);
+begin
+  Chart.UndoZoom;
+end;
+
+end.
