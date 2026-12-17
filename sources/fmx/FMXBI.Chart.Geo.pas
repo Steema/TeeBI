@@ -160,7 +160,14 @@ procedure FillPolygons(const ASeries:TWorldSeries; const AData,AEntity:TDataItem
   function FindString(const S:String):TTeePolygon;
   begin
     if ByCode then
-       result:=ASeries.Shapes.ByCode[S]
+    begin
+       result:=ASeries.Shapes.ByCode[S];
+       {$IF DECLARED(TCountryGroupMap)}
+       if (result=nil) and TWorldSeries.IsWorldMap(ASeries.Map) and
+          (CountryAlpha2(S)<>'') then
+          result:=ASeries.Shapes.ByCode[CountryAlpha2(S)];
+       {$IFEND}
+    end
     else
        result:=FindByName(S);
   end;
@@ -539,6 +546,13 @@ begin
 end;
 
 class procedure TEntityMapsHelper.Check;
+{$IF DECLARED(TRegionalMap)}
+var m : TRegionalMap;
+    {$IF DECLARED(TDetailMap)}
+    d : TDetailMap;
+    {$IFEND}
+    RegionalEntity : TEntity;
+{$IFEND}
 begin
   if IEntityMaps=nil then
   begin
@@ -562,13 +576,19 @@ begin
     IEntityMaps.AddMulti(TWorldMap.wmFrance,TGeo.Entities.France.Regions);
     IEntityMaps.Add(TWorldMap.wmFrance,TGeo.Entities.France.Departements);
 
+    {$IF NOT DECLARED(wmIndiaStates)}
     IEntityMaps.AddMulti(TWorldMap.wmGermany,TGeo.Entities.Germany.States);
+    {$IFEND}
     IEntityMaps.Add(TWorldMap.wmGermany,TGeo.Entities.Germany.Districts);
 
+    {$IF NOT DECLARED(wmIndiaStates)}
     IEntityMaps.AddMulti(TWorldMap.wmJapan,TGeo.Entities.Japan.Regions);
+    {$IFEND}
     IEntityMaps.Add(TWorldMap.wmJapan,TGeo.Entities.Japan.Prefectures);
 
+    {$IF NOT DECLARED(wmIndiaStates)}
     IEntityMaps.AddMulti(TWorldMap.wmSpain,TGeo.Entities.Spain.Regions);
+    {$IFEND}
     IEntityMaps.Add(TWorldMap.wmSpain,TGeo.Entities.Spain.Provinces);
 
     IEntityMaps.AddMulti(TWorldMap.wmUK,TGeo.Entities.UK.NUTS);
@@ -576,6 +596,23 @@ begin
 
     IEntityMaps.Add(TWorldMap.wmUSA,TGeo.Entities.USA.States);
     IEntityMaps.Add(TWorldMap.wmUSACounties,TGeo.Entities.USA.Counties);
+
+    {$IF DECLARED(TRegionalMap)}
+    {$IF DECLARED(wmCataloniaComarques)}
+    if TGeo.TryEntity('Catalonia','Municipis',RegionalEntity) then
+       IEntityMaps.Add(TWorldMap.wmCatalonia,RegionalEntity);
+    {$IFEND}
+
+    for m:=Low(TRegionalMap) to High(TRegionalMap) do
+        if TGeo.TryEntity(RegionalMaps[m].Country,RegionalMaps[m].Level,RegionalEntity) then
+           IEntityMaps.Add(m,RegionalEntity);
+
+    {$IF DECLARED(TDetailMap)}
+    for d:=Low(TDetailMap) to High(TDetailMap) do
+        if TGeo.TryEntity(DetailMaps[d].Country,DetailMaps[d].Level,RegionalEntity) then
+           IEntityMaps.Add(d,RegionalEntity);
+    {$IFEND}
+    {$IFEND}
   end;
 end;
 
@@ -583,7 +620,7 @@ function FindMapEntities(const Text:TDataItem; out AContext:TGeoContext):Boolean
 var t : Integer;
 begin
   for t:=0 to High(IEntityMaps) do
-      if TGeo.AllFoundIn(Text,IEntityMaps[t].Entity,IEntityMaps[t].Synonyms) then
+      if TGeo.AllFoundIn(Text,IEntityMaps[t].Entity,IEntityMaps[t].Synonyms,AContext.ByCode) then
       begin
         AContext.Map:=IEntityMaps[t].Map;
 
@@ -627,6 +664,18 @@ class function TGeoChart.AreEntities(const Text:TDataItem; out AContext:TGeoCont
   end;
 
 begin
+  {$IF DECLARED(TCountryGroupMap)}
+  if (Text.Kind=TDataKind.dkText) and (Text.Count>=3) then
+  begin
+    Text.Load;
+    if TryCountryGroup(Text.TextData,AContext.Map) then
+    begin
+      AContext.ByCode:=True;
+      Exit(True);
+    end;
+  end;
+  {$IFEND}
+
   if (Text.Kind=TDataKind.dkText) and (Text.Count>0) and (not IsNumeric(Text)) then
   begin
     AContext.ByCode:=False;
@@ -651,7 +700,22 @@ class function TGeoChart.Guess(const X,Text:TDataItem;
     result:=(tmp<>nil) and IEntityMaps.FindMapIn(tmp,AContext);
 
     if result then
-       AContext.EntityItem:=AData;
+    begin
+      AContext.EntityItem:=AData;
+
+      {$IF DECLARED(TRegionalMap)}
+      // Geo rows have unique IDs even when districts share a name.
+      {$IF DECLARED(TDetailMap)}
+      if (AData=tmp) and (AContext.Map in RegionalMapSet) then
+      {$ELSE}
+      if (AData=tmp) and (AContext.Map in [Low(TRegionalMap)..High(TRegionalMap)]) then
+      {$IFEND}
+      begin
+        AContext.EntityItem:=tmp.Parent['ID'];
+        AContext.ByCode:=True;
+      end;
+      {$IFEND}
+    end;
   end;
 
 begin

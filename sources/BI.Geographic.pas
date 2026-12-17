@@ -156,7 +156,8 @@ type
         Data : TDataItem;
 
         Zones,
-        States : TEntity;
+        States,
+        Districts : TEntity;
       end;
 
       TIndonesia=record
@@ -245,7 +246,8 @@ type
         Data : TDataItem;
 
         Types,
-        Provinces: TEntity;
+        Provinces,
+        Districts: TEntity;
       end;
 
       TSpain=record
@@ -326,7 +328,9 @@ type
       Country : TCountry;
       Entities : TEntities;
 
-    class function AllFoundIn(const AText:TDataItem; const AEntity:TEntity; const UseSynonyms:Boolean):Boolean; static;
+    class function AllFoundIn(const AText:TDataItem; const AEntity:TEntity; const UseSynonyms:Boolean):Boolean; overload; static;
+    class function AllFoundIn(const AText:TDataItem; const AEntity:TEntity; const UseSynonyms:Boolean; out ByCode:Boolean):Boolean; overload; static;
+    class function TryEntity(const Country,Level:String; out Entity:TEntity):Boolean; static;
     class procedure Check; static;
     class function EntityOf(const AData:TDataItem; const ACode:Int64):String; overload; static;
     class function EntityOf(const AData:TDataItem; const ACode:String):String; overload; static;
@@ -570,8 +574,29 @@ begin
   result:=(AData<>nil) and AData.IsChildOf(TGeo._Geo);
 end;
 
-// Try to find all Text strings in AMap
+// Older Geo stores may not include every regional level.
+class function TGeo.TryEntity(const Country,Level:String; out Entity:TEntity):Boolean;
+var Table : TDataItem;
+begin
+  Check;
+  Entity:=Default(TEntity);
+  Table:=_Geo['Entities'].Items.Find(Country);
+  if Table<>nil then
+     Table:=Table.Items.Find(Level);
+
+  result:=(Table<>nil) and Table.Items.Exists('ID') and Table.Items.Exists('Name');
+  if result then
+     Entity.Init(Table);
+end;
+
 class function TGeo.AllFoundIn(const AText:TDataItem; const AEntity:TEntity; const UseSynonyms:Boolean):Boolean;
+var ByCode : Boolean;
+begin
+  result:=AllFoundIn(AText,AEntity,UseSynonyms,ByCode);
+end;
+
+class function TGeo.AllFoundIn(const AText:TDataItem; const AEntity:TEntity;
+                               const UseSynonyms:Boolean; out ByCode:Boolean):Boolean;
 
   function FindInMap(const AMap:TTextMap):Boolean;
   var t : Integer;
@@ -604,11 +629,15 @@ class function TGeo.AllFoundIn(const AText:TDataItem; const AEntity:TEntity; con
   end;
 
 begin
+  ByCode:=False;
   result:=FindInMap(TextMapOf(AEntity.Name));
 
   if not result then
      if AEntity.ID.Kind=TDataKind.dkText then
-        result:=FindInMap(TextMapOf(AEntity.ID));
+     begin
+       result:=FindInMap(TextMapOf(AEntity.ID));
+       ByCode:=result;
+     end;
 end;
 
 type
@@ -930,6 +959,8 @@ begin
   Data:=AData;
   Zones.Init(Data['Zones']);
   States.Init(Data['States']);
+  if Data.Items.Exists('Districts') then
+     Districts.Init(Data['Districts']);
 end;
 
 { TEntities.TMexico }
@@ -947,6 +978,8 @@ begin
   Data:=AData;
   Types.Init(Data['Types']);
   Provinces.Init(Data['Provinces']);
+  if Data.Items.Exists('Districts') then
+     Districts.Init(Data['Districts']);
 end;
 
 { TEntities.TSouthAfrica }
