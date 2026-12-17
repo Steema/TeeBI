@@ -701,6 +701,11 @@ begin
   RunCase('Sales',3,3,nil,20,TBIChartOthers.Yes);
   RunCase('Sales',3,2,TPieSeries,20,TBIChartOthers.Yes);
   RunCase('Sales',3,3,TPieSeries,30,TBIChartOthers.Yes);
+  // Ten leaders of 900. A tied tail of 800 fits the weighted mean, 850 exceeds it.
+  RunCase('Sales',20,11,TBarSeries,80,TBIChartOthers.Yes,False,daAdditive,10);
+  RunCase('Sales',20,20,TBarSeries,85,TBIChartOthers.Yes,False,daAdditive,10);
+  RunCase('Sales',20,20,THorizBarSeries,85,TBIChartOthers.Yes,False,daAdditive,10);
+  RunCase('Sales',20,20,TPieSeries,85,TBIChartOthers.Yes,False,daAdditive,10);
   RunCase('Sales',13,13,TAreaSeries,1);
   RunCase('Sales',13,13,TPointSeries,1);
   RunCase('Sales',13,13,TFastLineSeries,1);

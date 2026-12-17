@@ -3971,7 +3971,7 @@ const
 var Rows : TArray<Integer>;
     Names : TDictionary<String,Boolean>;
     N,I,J,Keep,Positive : Integer;
-    Total,Value,Next,Concentration : Double;
+    Total,Value,Next,Concentration,GroupLimit : Double;
 begin
   result:=False;
 
@@ -4033,19 +4033,17 @@ begin
     if Total<=0 then
        Exit;
 
-    if Auto then
-    begin
-      // Inverse Herfindahl index: require at most half as many effective
-      // categories as positive observations. Zeros cannot create concentration.
+    Concentration:=0;
+    for I in Rows do
+       Concentration:=Concentration+Sqr(Values.NumberAt(I)/Total);
 
-      Concentration:=0;
+    // In automatic mode require at most half as many effective categories.
+    if Auto and (Positive*Concentration<2) then
+       Exit;
 
-      for I in Rows do
-         Concentration:=Concentration+Sqr(Values.NumberAt(I)/Total);
-
-      if Positive*Concentration<2 then
-         Exit;
-    end;
+    // Sum of squared shares times total is the value-weighted mean.
+    // Use shares to avoid squaring large amounts directly.
+    GroupLimit:=Total*Min(MaxTotal,Concentration);
 
     TArray.Sort<Integer>(Rows,TComparer<Integer>.Construct(
       function(const A,B:Integer):Integer
@@ -4077,7 +4075,7 @@ begin
 
       Next:=Small+Value*(Keep-J);
 
-      if Next>Total*MaxTotal then
+      if (Next>GroupLimit) or (Next>=Values.NumberAt(Rows[0])) then
          Break;
 
       Small:=Next;
