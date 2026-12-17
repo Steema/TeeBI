@@ -1,7 +1,9 @@
 # Explorador de mapes TeeChart
 
-Obriu MapExplorer.dproj amb Delphi VCL i la versió de TeeChart Pro que conté wmIndiaStates i wmSouthKoreaDistricts. Si treballeu amb els fonts, regenereu les unitats amb el TeeRecompile actualitzat i afegiu el directori VCL generat als camins de cerca, includes i recursos. Els mapes van incrustats a l’executable. No cal instal·lar TeeBI ni configurar cap magatzem per executar aquest visor.
+Obriu MapExplorer.dproj amb Delphi VCL i la versió de TeeChart Pro que conté wmSpainMunicipalities i wmPolandMunicipalities. Si treballeu amb els fonts, regenereu les unitats amb el TeeRecompile actualitzat i afegiu el directori VCL generat als camins de cerca, includes i recursos. Afegiu també VCL\TeeWorld al camí de recursos (-R). Els mapes van incrustats a l’executable. No cal instal·lar TeeBI ni configurar cap magatzem per executar aquest visor.
 
+* El visor s’obre a World. Els països amb mapa propi es mostren en blau i tenen una fletxa a la llista. Els grisos no disposen de mapa propi. Activeu «Només països amb mapa» per filtrar la llista.
+* Feu doble clic al país o a la fila per obrir el seu mapa principal. El desplegable i la cerca de mapes queden limitats als nivells del país. «Torna al món» recupera World i la galeria completa. «Contorns» controla la visibilitat del llapis de la sèrie i conserva la selecció en canviar de mapa.
 * Trieu el mapa al desplegable. La llista es construeix a partir de TWorldMap i els títols de la galeria.
 * Escriviu un nom o un codi. La coincidència exacta té prioritat. Les fletxes permeten recórrer les coincidències de la llista.
 * Feu clic en un polígon o en una fila. El color taronja identifica totes les parts de l’entitat. La barra inferior mostra el codi, l’índex de la figura principal i el nombre de parts.

@@ -89,7 +89,7 @@ object Explorer: TExplorer
       ItemHeight = 20
       TabOrder = 3
       OnClick = EntitiesClick
-      OnDblClick = ZoomButtonClick
+      OnDblClick = EntitiesDblClick
     end
     object ZoomButton: TButton
       Left = 20
@@ -150,6 +150,46 @@ object Explorer: TExplorer
     Align = alClient
     BevelOuter = bvNone
     TabOrder = 1
+    object Toolbar: TPanel
+      Left = 0
+      Top = 0
+      Width = 852
+      Height = 50
+      Align = alTop
+      BevelOuter = bvNone
+      Color = 16316148
+      ParentBackground = False
+      TabOrder = 1
+      object WorldButton: TButton
+        Left = 14
+        Top = 8
+        Width = 124
+        Height = 34
+        Caption = 'Torna al &m'#243'n'
+        TabOrder = 0
+        OnClick = WorldButtonClick
+      end
+      object Borders: TCheckBox
+        Left = 156
+        Top = 12
+        Width = 108
+        Height = 26
+        Caption = 'C&ontorns'
+        Checked = True
+        State = cbChecked
+        TabOrder = 1
+        OnClick = BordersClick
+      end
+      object AvailableOnly: TCheckBox
+        Left = 272
+        Top = 12
+        Width = 218
+        Height = 26
+        Caption = 'Nom'#233's pa'#239'sos amb mapa'
+        TabOrder = 2
+        OnClick = SearchChange
+      end
+    end
     object Detail: TPanel
       Left = 0
       Top = 682

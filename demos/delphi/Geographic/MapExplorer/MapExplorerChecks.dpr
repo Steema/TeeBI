@@ -41,6 +41,55 @@ begin
   Writeln(Explorer.Detail.Caption);
 end;
 
+procedure CheckNavigation;
+var
+  X, Y, Total: Integer;
+begin
+  with Explorer do
+  begin
+    Check(Series.Map=wmWorld,'Initial map');
+    Check(Series.Pen.Visible,'Initial borders');
+    Total:=Entities.Count;
+    AvailableOnly.Checked:=True;
+    Writeln(Entities.Count,' countries with maps out of ',Total);
+    Check((Entities.Count>60) and (Entities.Count<Total),'Country filter');
+    Search.Text:='Angola';
+    Check(Entities.Count=0,'Unavailable country');
+    AvailableOnly.Checked:=False;
+    Check(Entities.Count=1,'Restore country list');
+    Search.Clear;
+    Borders.Checked:=False;
+    Check(not Series.Pen.Visible,'Hide borders');
+    ClickAt(-3.7,40.42,'ES');
+    Chart.Draw(Bitmap.Canvas,Rect(0,0,Bitmap.Width,Bitmap.Height));
+    X:=Series.CalcXPosValue(-3.7);
+    Y:=Series.CalcYPosValue(40.42);
+    Chart.OnMouseDown(Chart,mbLeft,[ssDouble],X,Y);
+    Chart.OnMouseUp(Chart,mbLeft,[],X,Y);
+    Check(Series.Map=wmSpainRegions,'Spain double click');
+    Check(Maps.Items.Count=3,'Spain has three national levels');
+    Maps.ItemIndex:=Maps.Items.IndexOfObject(TObject(Ord(wmSpain)));
+    MapsChange(nil);
+    Check((Series.Map=wmSpain) and (Maps.Items.Count=3),'Switch to provinces');
+    MapFilter.Text:='Municipalities';
+    Check((Maps.Items.Count=1) and (Series.Map=wmSpainMunicipalities),'Spain only');
+    MapFilter.Clear;
+    Check(Maps.Items.Count=3,'Clear text within Spain');
+    Check(not Series.Pen.Visible,'Keep borders hidden');
+    WorldButton.Click;
+    Check(Series.Map=wmWorld,'Return to World');
+    Search.Text:='IND';
+    EntitiesDblClick(nil);
+    Check(Series.Map=wmIndiaStates,'India list navigation');
+    Check(Maps.Items.Count=3,'India levels');
+    MapFilter.Text:='Portugal';
+    Check((Maps.Items.Count=0) and WorldButton.Enabled,'Return after empty filter');
+    WorldButton.Click;
+    Borders.Checked:=True;
+    Check(Series.Pen.Visible,'Show borders');
+  end;
+end;
+
 procedure CheckMaps;
 var
   I, J: Integer;
@@ -95,6 +144,18 @@ begin
         wmPhilippinesProvinces: ClickAt(119.47,10.537,'PHL.016.004');
         wmBangladeshUpazilas: ClickAt(89.033,24.718,'BD50640085');
         wmEgyptDistricts: ClickAt(31.225,30.049,'EGY.001.018');
+        wmSpainMunicipalities:
+          begin
+            Chart.ZoomRect(Rect(Series.CalcXPosValue(2.2),Series.CalcYPosValue(42.7),
+                                Series.CalcXPosValue(3.4),Series.CalcYPosValue(41.5)));
+            ClickAt(2.824,41.984,'17079');
+            ClickAt(2.977,42.309,'17030');
+            ResetButtonClick(nil);
+          end;
+        wmItalyMunicipalities: ClickAt(12.49,41.89,'058091');
+        wmItalyProvinces: ClickAt(12.49,41.89,'58');
+        wmArgentinaDepartments: ClickAt(-60.68,-32.95,'82084');
+        wmPolandMunicipalities: ClickAt(21.01,52.23,'1465011');
         wmSpainRegions: ClickAt(2.17,41.39,'8');
         wmGermanyStates: ClickAt(11.58,48.14,'BY');
         wmFinlandRegions: ClickAt(24.94,60.22,'FI-18');
@@ -130,6 +191,7 @@ begin
     for I:=0 to Explorer.ComponentCount-1 do
       if Explorer.Components[I] is TChart then Chart:=TChart(Explorer.Components[I]);
     Series:=TWorldSeries(Chart[0]);
+    CheckNavigation;
     CheckMaps;
   finally
     Bitmap.Free;

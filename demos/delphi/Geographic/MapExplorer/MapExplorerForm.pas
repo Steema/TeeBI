@@ -17,6 +17,12 @@ type
     Search: TEdit;
     Entities: TListBox;
     ClearButton, ResetButton: TButton;
+    Toolbar: TPanel;
+    WorldButton: TButton;
+    Borders, AvailableOnly: TCheckBox;
+    procedure WorldButtonClick(Sender: TObject);
+    procedure BordersClick(Sender: TObject);
+    procedure EntitiesDblClick(Sender: TObject);
     procedure MapFilterChange(Sender: TObject);
     procedure ZoomButtonClick(Sender: TObject);
     procedure CopyButtonClick(Sender: TObject);
@@ -28,12 +34,17 @@ type
     procedure ClearButtonClick(Sender: TObject);
     procedure ResetButtonClick(Sender: TObject);
   private
+    CountryFilter: string;
     Titles: array[TWorldMap] of string;
     Chart: TChart;
     Series: TWorldSeries;
     Selected: TTeePolygon;
     Pressed: TPoint;
-    Updating: Boolean;
+    Updating, DoublePressed: Boolean;
+    function Destination(P: TTeePolygon): TWorldMap;
+    function LandColor(P: TTeePolygon): TColor;
+    procedure RebuildMaps(Preferred: TWorldMap);
+    procedure Navigate(M: TWorldMap);
     function Description(P: TTeePolygon): string;
     procedure Highlight(P: TTeePolygon);
     procedure PointerDown(Sender: TObject; Button: TMouseButton;
@@ -53,6 +64,7 @@ uses Winapi.Windows, System.Math, Vcl.Clipbrd, Vcl.Dialogs;
 
 const
   Land = $00BB9871;
+  Unavailable = $00E8E4E0;
   Accent = $003F87FB;
 
 function Matches(const Text, Query: string): Boolean;
@@ -86,6 +98,7 @@ begin
 
   Series:=TWorldSeries.Create(Chart);
   Series.ParentChart:=Chart;
+  Series.Pen.Visible:=Borders.Checked;
   Series.UsePalette:=False;
   Series.UseColorRange:=False;
   Series.Marks.Visible:=False;
@@ -101,34 +114,125 @@ begin
           Break;
         end;
     if M=wmCatalonia then Title:='Catalonia Municipis';
+    if M=wmSpain then Title:='Spain Provinces';
     Titles[M]:=Title;
-    Maps.Items.AddObject(Title,TObject(NativeInt(Ord(M))));
   end;
-  Maps.ItemIndex:=Maps.Items.IndexOfObject(TObject(Ord(wmIndiaStates)));
-  MapsChange(nil);
+  RebuildMaps(wmWorld);
+end;
+
+function TExplorer.Destination(P: TTeePolygon): TWorldMap;
+var
+  Code: string;
+  M: TWorldMap;
+begin
+  Result:=wmWorld;
+  if (Series.Map<>wmWorld) or (P=nil) then Exit;
+  Code:=LowerCase(P.Code);
+  if Code='' then Exit;
+  if Code='_ko' then Code:='xk';
+
+  // Prefer country-wide administrative divisions over local detail.
+  if Code='us' then Exit(wmUSAHawaiiAlaska);
+  if Code='gb' then Exit(wmUK);
+  if Code='fr' then Exit(wmFrance);
+  if Code='jp' then Exit(wmJapan);
+  if Code='cn' then Exit(wmChinaProvinces);
+  if Code='au' then Exit(wmAustraliaStates);
+  if Code='es' then Exit(wmSpainRegions);
+  if Code='de' then Exit(wmGermanyStates);
+
+  for M:=Low(TWorldMap) to High(TWorldMap) do
+    if (M in RegionalMapSet) and (RegionalInfo(M).ISO=Code) then Exit(M);
+end;
+
+function TExplorer.LandColor(P: TTeePolygon): TColor;
+begin
+  if (Series.Map=wmWorld) and (Destination(P)=wmWorld) then
+    Result:=Unavailable
+  else
+    Result:=Land;
+end;
+
+function MapCountry(M: TWorldMap): string;
+begin
+  case M of
+    wmSpain: Result:='es';
+    wmGermany: Result:='de';
+    wmFrance: Result:='fr';
+    wmJapan: Result:='jp';
+    wmUK: Result:='gb';
+    wmUSA, wmUSAHawaiiAlaska, wmUSACounties, wmUSAAlaskaCounties: Result:='us';
+    wmChina, wmChinaProvinces: Result:='cn';
+    wmAustraliaStates, wmAustraliaCounties: Result:='au';
+    wmCatalonia: Result:='cat';
+  else
+    if M in RegionalMapSet then Result:=RegionalInfo(M).ISO
+    else Result:='';
+  end;
+end;
+
+procedure TExplorer.Navigate(M: TWorldMap);
+begin
+  CountryFilter:=MapCountry(M);
+  Updating:=True;
+  try
+    MapFilter.Clear;
+  finally
+    Updating:=False;
+  end;
+  RebuildMaps(M);
+end;
+
+procedure TExplorer.WorldButtonClick(Sender: TObject);
+begin
+  Navigate(wmWorld);
+end;
+
+procedure TExplorer.BordersClick(Sender: TObject);
+begin
+  if Assigned(Series) then Series.Pen.Visible:=Borders.Checked;
+end;
+
+procedure TExplorer.EntitiesDblClick(Sender: TObject);
+var
+  M: TWorldMap;
+begin
+  M:=Destination(Selected);
+  if M<>wmWorld then Navigate(M)
+  else ZoomButtonClick(nil);
 end;
 
 procedure TExplorer.MapFilterChange(Sender: TObject);
+begin
+  if not Updating then RebuildMaps(Series.Map);
+end;
+
+procedure TExplorer.RebuildMaps(Preferred: TWorldMap);
 var
   M: TWorldMap;
-  Query: string;
+  Query, Code: string;
 begin
   Query:=Trim(MapFilter.Text);
   Maps.Items.BeginUpdate;
   try
     Maps.Clear;
     for M:=Low(TWorldMap) to High(TWorldMap) do
-      if Matches(Titles[M],Query) or
-        ((M in RegionalMapSet) and
-         SameText(RegionalInfo(M).ISO,Query)) then
+    begin
+      Code:=MapCountry(M);
+      if (CountryFilter<>'') and (Code<>CountryFilter) then Continue;
+      if Matches(Titles[M],Query) or SameText(Code,Query) then
         Maps.Items.AddObject(Titles[M],TObject(NativeInt(Ord(M))));
-    Maps.ItemIndex:=Maps.Items.IndexOfObject(TObject(NativeInt(Ord(Series.Map))));
+    end;
+    Maps.ItemIndex:=Maps.Items.IndexOfObject(TObject(NativeInt(Ord(Preferred))));
     if (Maps.ItemIndex<0) and (Maps.Items.Count>0) then Maps.ItemIndex:=0;
   finally
     Maps.Items.EndUpdate;
   end;
   Maps.Enabled:=Maps.ItemIndex>=0;
-  View.Visible:=Maps.Enabled;
+  Chart.Visible:=Maps.Enabled;
+  Detail.Visible:=Maps.Enabled;
+  WorldButton.Enabled:=not Maps.Enabled or (Series.Map<>wmWorld);
+  AvailableOnly.Visible:=Maps.Enabled and (Series.Map=wmWorld);
   Entities.Enabled:=Maps.Enabled;
   Search.Enabled:=Maps.Enabled;
   ResetButton.Enabled:=Maps.Enabled;
@@ -173,8 +277,11 @@ begin
     Chart.UndoZoom;
     Series.Map:=TWorldMap(NativeInt(Maps.Items.Objects[Maps.ItemIndex]));
     Chart.Title.Text.Text:=Maps.Text;
+    WorldButton.Enabled:=Series.Map<>wmWorld;
+    AvailableOnly.Visible:=Series.Map=wmWorld;
+    Series.Pen.Visible:=Borders.Checked;
     for I:=0 to Series.Shapes.Count-1 do
-      Series.ValueColor[I]:=Land;
+      Series.ValueColor[I]:=LandColor(Series.Shapes[I]);
   finally
     Chart.AutoRepaint:=True;
     Updating:=False;
@@ -196,17 +303,26 @@ procedure TExplorer.Highlight(P: TTeePolygon);
 begin
   Chart.AutoRepaint:=False;
   try
-    PaintParts(Selected,Land);
+    if Selected<>nil then PaintParts(Selected,LandColor(Selected));
     Selected:=P;
     ZoomButton.Enabled:=P<>nil;
     CopyButton.Enabled:=P<>nil;
     PaintParts(P,Accent);
     if P=nil then
     begin
-      if Series.Map in [Low(TDetailMap)..High(TDetailMap)] then
+      if Series.Map=wmWorld then
+        Detail.Caption:='En blau, països amb mapa. Fes doble clic per obrir-los.'
+      else if Series.Map in [Low(TDetailMap)..High(TDetailMap)] then
         Detail.Caption:='Amplia el mapa abans de clicar zones petites o fes doble clic a la llista.'
       else
         Detail.Caption:='Tria una entitat o fes clic al mapa. Arrossega per ampliar.';
+    end
+    else if Series.Map=wmWorld then
+    begin
+      if Destination(P)=wmWorld then
+        Detail.Caption:=Description(P)+'   |   Sense mapa propi'
+      else
+        Detail.Caption:=Description(P)+'   |   Doble clic per obrir '+Titles[Destination(P)];
     end
     else
       Detail.Caption:=Description(P)+'   |   Índex '+IntToStr(P.Index)+
@@ -219,7 +335,7 @@ end;
 
 procedure TExplorer.SearchChange(Sender: TObject);
 var
-  I, Total, Best: Integer;
+  I, Total, Best, Available: Integer;
   P: TTeePolygon;
   Query, S, ISO: string;
 begin
@@ -228,6 +344,7 @@ begin
   ISO:='';
   if TWorldSeries.IsWorldMap(Series.Map) then ISO:=CountryAlpha2(Query);
   Total:=0;
+  Available:=0;
   Best:=0;
   Entities.Items.BeginUpdate;
   try
@@ -237,12 +354,18 @@ begin
       P:=Series.Shapes[I];
       if P.ParentShape<>nil then Continue;
       Inc(Total);
+      if Series.Map=wmWorld then
+      begin
+        if Destination(P)<>wmWorld then Inc(Available)
+        else if AvailableOnly.Checked then Continue;
+      end;
       S:=Description(P);
       if Matches(S,Query) or ((ISO<>'') and SameText(ISO,P.Code)) then
       begin
         if SameText(Query,P.Code) or SameText(Query,P.Text) or
            ((ISO<>'') and SameText(ISO,P.Code)) then
           Best:=Entities.Items.Count;
+        if Destination(P)<>wmWorld then S:='→  '+S;
         Entities.Items.AddObject(S,P);
       end;
     end;
@@ -250,7 +373,10 @@ begin
     Entities.Items.EndUpdate;
   end;
   ExportButton.Enabled:=Entities.Count>0;
-  CountLabel.Caption:=Format('%d de %d entitats',[Entities.Count,Total]);
+  if Series.Map=wmWorld then
+    CountLabel.Caption:=Format('%d de %d  ·  %d amb mapa',[Entities.Count,Total,Available])
+  else
+    CountLabel.Caption:=Format('%d de %d entitats',[Entities.Count,Total]);
   if (Query<>'') and (Entities.Count>0) then
     Entities.ItemIndex:=Best;
   EntitiesClick(nil);
@@ -269,6 +395,7 @@ procedure TExplorer.PointerDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
   Pressed:=Point(X,Y);
+  DoublePressed:=(Button=mbLeft) and (ssDouble in Shift) and (Series.Map=wmWorld);
 end;
 
 procedure TExplorer.PointerUp(Sender: TObject; Button: TMouseButton;
@@ -278,6 +405,7 @@ var
   P: TTeePolygon;
 begin
   if (Button<>mbLeft) or (Abs(X-Pressed.X)>3) or (Abs(Y-Pressed.Y)>3) then Exit;
+  if DoublePressed then Chart.Update;
   I:=Series.Clicked(X,Y);
   if I<0 then Exit;
   P:=Series.Shapes[I];
@@ -285,6 +413,7 @@ begin
   if Entities.Items.IndexOfObject(P)<0 then Search.Clear;
   Entities.ItemIndex:=Entities.Items.IndexOfObject(P);
   Highlight(P);
+  if DoublePressed and (Destination(P)<>wmWorld) then Navigate(Destination(P));
 end;
 
 procedure TExplorer.ClearButtonClick(Sender: TObject);
