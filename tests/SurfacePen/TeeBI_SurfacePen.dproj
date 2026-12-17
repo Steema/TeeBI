@@ -1,0 +1,25 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <ProjectGuid>{694FBECC-640E-4CBC-AAB6-5BD2B3921B83}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion>
+    <FrameworkType>VCL</FrameworkType>
+    <MainSource>TeeBI_SurfacePen.dpr</MainSource>
+    <AppType>Application</AppType>
+    <Config Condition="'$(Config)'==''">Debug</Config>
+    <Platform Condition="'$(Platform)'==''">Win32</Platform>
+    <TargetedPlatforms>1</TargetedPlatforms>
+    <TeeSources Condition="'$(TeeSources)'==''">C:\Root\TeeChartVCL\sources9</TeeSources>
+    <DCC_UnitSearchPath>$(TeeSources)\VCL;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_ResourcePath>$(TeeSources);$(DCC_ResourcePath)</DCC_ResourcePath>
+    <DCC_Namespace>VCLTee;Winapi;System.Win;Data.Win;Vcl;Vcl.Imaging;Vcl.Samples;Vcl.Shell;System;Xml;Data;Datasnap;Web;Soap;Bde;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_DcuOutput>.\$(Platform)\$(Config)</DCC_DcuOutput>
+    <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
+    <BuildConfiguration Include="Base"><Key>Base</Key></BuildConfiguration>
+    <BuildConfiguration Include="Debug"><Key>Cfg_1</Key><CfgParent>Base</CfgParent></BuildConfiguration>
+    <BuildConfiguration Include="Release"><Key>Cfg_2</Key><CfgParent>Base</CfgParent></BuildConfiguration>
+  </ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>
