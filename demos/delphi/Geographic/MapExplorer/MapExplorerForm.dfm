@@ -180,6 +180,26 @@ object Explorer: TExplorer
         TabOrder = 1
         OnClick = BordersClick
       end
+      object BackButton: TButton
+        Left = 272
+        Top = 8
+        Width = 152
+        Height = 34
+        Caption = 'Nivell &anterior'
+        Visible = False
+        TabOrder = 4
+        OnClick = BackButtonClick
+      end
+      object SpainButton: TButton
+        Left = 272
+        Top = 8
+        Width = 152
+        Height = 34
+        Caption = 'Torna a &Espanya'
+        Visible = False
+        TabOrder = 3
+        OnClick = SpainButtonClick
+      end
       object AvailableOnly: TCheckBox
         Left = 272
         Top = 12

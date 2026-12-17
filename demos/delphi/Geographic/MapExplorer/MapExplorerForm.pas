@@ -8,6 +8,11 @@ uses
   VCLTee.Chart, VCLTee.TeeMapSeries, VCLTee.TeeWorldSeries;
 
 type
+  TLevel = record
+    Map: TWorldMap;
+    Country, Filter, Query, Selection, Keys, ParentKey, Path: string;
+  end;
+
   TExplorer = class(TForm)
     Sidebar, View, Detail: TPanel;
     Heading, MapLabel, SearchLabel, CountLabel: TLabel;
@@ -18,8 +23,10 @@ type
     Entities: TListBox;
     ClearButton, ResetButton: TButton;
     Toolbar: TPanel;
-    WorldButton: TButton;
+    BackButton, WorldButton, SpainButton: TButton;
     Borders, AvailableOnly: TCheckBox;
+    procedure BackButtonClick(Sender: TObject);
+    procedure SpainButtonClick(Sender: TObject);
     procedure WorldButtonClick(Sender: TObject);
     procedure BordersClick(Sender: TObject);
     procedure EntitiesDblClick(Sender: TObject);
@@ -34,13 +41,21 @@ type
     procedure ClearButtonClick(Sender: TObject);
     procedure ResetButtonClick(Sender: TObject);
   private
-    CountryFilter: string;
+    History: TArray<TLevel>;
+    Keys, ParentKey, Path, CountryFilter: string;
+    SpainLevel: TWorldMap;
+    CanaryBounds: TRectF;
     Titles: array[TWorldMap] of string;
     Chart: TChart;
     Series: TWorldSeries;
     Selected: TTeePolygon;
     Pressed: TPoint;
-    Updating, DoublePressed: Boolean;
+    Updating, DoublePressed, Filtered: Boolean;
+    procedure ClearLevels;
+    function DrillDown: Boolean;
+    procedure PositionCanaries;
+    procedure DrawCanaryFrame(Sender: TObject);
+    function IsCatalonia(P: TTeePolygon): Boolean;
     function Destination(P: TTeePolygon): TWorldMap;
     function LandColor(P: TTeePolygon): TColor;
     procedure RebuildMaps(Preferred: TWorldMap);
@@ -93,6 +108,7 @@ begin
   Chart.Title.Font.Color:=$00452D20;
   Chart.AxisVisible:=False;
   Chart.Walls.Visible:=False;
+  Chart.OnAfterDraw:=DrawCanaryFrame;
   Chart.OnMouseDown:=PointerDown;
   Chart.OnMouseUp:=PointerUp;
 
@@ -126,7 +142,7 @@ var
   M: TWorldMap;
 begin
   Result:=wmWorld;
-  if (Series.Map<>wmWorld) or (P=nil) then Exit;
+  if not TWorldSeries.IsWorldMap(Series.Map) or (P=nil) then Exit;
   Code:=LowerCase(P.Code);
   if Code='' then Exit;
   if Code='_ko' then Code:='xk';
@@ -171,8 +187,111 @@ begin
   end;
 end;
 
+function PolygonKey(P: TTeePolygon): string;
+begin
+  if P.ParentShape<>nil then P:=P.ParentShape;
+  Result:=P.Code;
+  if Result='' then Result:='#'+IntToStr(P.Index);
+end;
+
+function Children(M: TWorldMap; const Key: string; out Target: TWorldMap): string;
+begin
+  Result:='';
+  Target:=wmWorld;
+  case M of
+    {$I MapHierarchy.inc}
+  end;
+end;
+
+procedure TExplorer.ClearLevels;
+begin
+  History:=nil;
+  Keys:='';
+  ParentKey:='';
+  Path:='';
+  BackButton.Visible:=False;
+end;
+
+function TExplorer.DrillDown: Boolean;
+var
+  Target: TWorldMap;
+  Key, ChildKeys: string;
+  L: TLevel;
+begin
+  Result:=False;
+  if Selected=nil then Exit;
+  Key:=PolygonKey(Selected);
+  // Anoia spans two vegueries. Use the municipal split when entered from above.
+  if (Series.Map=wmCataloniaComarques) and (Key='06') and (ParentKey<>'') then
+    Key:=Key+'/'+ParentKey;
+  Target:=Destination(Selected);
+  if Target=wmWorld then
+  begin
+    ChildKeys:=Children(Series.Map,Key,Target);
+    if ChildKeys='' then Exit;
+  end
+  else ChildKeys:='';
+
+  L.Map:=Series.Map;
+  L.Country:=CountryFilter;
+  L.Filter:=MapFilter.Text;
+  L.Query:=Search.Text;
+  L.Selection:=PolygonKey(Selected);
+  L.Keys:=Keys;
+  L.ParentKey:=ParentKey;
+  L.Path:=Path;
+  SetLength(History,Length(History)+1);
+  History[High(History)]:=L;
+  ParentKey:=L.Selection;
+  if ChildKeys<>'' then
+  begin
+    Keys:=' '+ChildKeys+' ';
+    if Path<>'' then Path:=Path+' / ';
+    Path:=Path+Selected.Text;
+  end;
+  CountryFilter:=MapCountry(Target);
+  Updating:=True;
+  try
+    MapFilter.Clear;
+  finally
+    Updating:=False;
+  end;
+  RebuildMaps(Target);
+  Result:=True;
+end;
+
+procedure TExplorer.BackButtonClick(Sender: TObject);
+var
+  L: TLevel;
+  I: Integer;
+begin
+  if Length(History)=0 then Exit;
+  L:=History[High(History)];
+  SetLength(History,High(History));
+  CountryFilter:=L.Country;
+  Keys:=L.Keys;
+  ParentKey:=L.ParentKey;
+  Path:=L.Path;
+  Updating:=True;
+  try
+    MapFilter.Text:=L.Filter;
+  finally
+    Updating:=False;
+  end;
+  RebuildMaps(L.Map);
+  Search.Text:=L.Query;
+  for I:=0 to Entities.Count-1 do
+    if PolygonKey(TTeePolygon(Entities.Items.Objects[I]))=L.Selection then
+    begin
+      Entities.ItemIndex:=I;
+      EntitiesClick(nil);
+      Break;
+    end;
+end;
+
 procedure TExplorer.Navigate(M: TWorldMap);
 begin
+  ClearLevels;
   CountryFilter:=MapCountry(M);
   Updating:=True;
   try
@@ -181,6 +300,11 @@ begin
     Updating:=False;
   end;
   RebuildMaps(M);
+end;
+
+procedure TExplorer.SpainButtonClick(Sender: TObject);
+begin
+  Navigate(SpainLevel);
 end;
 
 procedure TExplorer.WorldButtonClick(Sender: TObject);
@@ -194,17 +318,15 @@ begin
 end;
 
 procedure TExplorer.EntitiesDblClick(Sender: TObject);
-var
-  M: TWorldMap;
 begin
-  M:=Destination(Selected);
-  if M<>wmWorld then Navigate(M)
-  else ZoomButtonClick(nil);
+  if not DrillDown then ZoomButtonClick(nil);
 end;
 
 procedure TExplorer.MapFilterChange(Sender: TObject);
 begin
-  if not Updating then RebuildMaps(Series.Map);
+  if Updating then Exit;
+  ClearLevels;
+  RebuildMaps(Series.Map);
 end;
 
 procedure TExplorer.RebuildMaps(Preferred: TWorldMap);
@@ -263,11 +385,101 @@ begin
   end;
 end;
 
+function TExplorer.IsCatalonia(P: TTeePolygon): Boolean;
+var
+  Province: string;
+begin
+  case Series.Map of
+    wmSpainRegions: Result:=P.Code='8';
+    wmSpain, wmSpainMunicipalities:
+      begin
+        Province:=Copy(P.Code,1,2);
+        Result:=(Province='08') or (Province='17') or
+                (Province='25') or (Province='43');
+      end;
+  else
+    Result:=False;
+  end;
+end;
+
+procedure TExplorer.PositionCanaries;
+var
+  I: Integer;
+  P: TTeePolygon;
+  Code: string;
+  DX, DY: Single;
+begin
+  // The legacy province layer uses a different projection and has its own offset.
+  if Series.Map=wmSpain then
+  begin
+    DX:=21;
+    DY:=7.5;
+  end
+  else
+  begin
+    DX:=18.4;
+    DY:=7.9;
+  end;
+  CanaryBounds:=RectF(180,90,-180,-90);
+  for I:=0 to Series.Shapes.Count-1 do
+  begin
+    P:=Series.Shapes[I];
+    if Series.Map=wmSpainRegions then
+    begin
+      if P.Code<>'4' then Continue;
+    end
+    else
+    begin
+      Code:=Copy(P.Code,1,2);
+      if (Code<>'35') and (Code<>'38') then Continue;
+    end;
+    P.Offset.X:=DX;
+    P.Offset.Y:=DY;
+    CanaryBounds.Left:=Min(CanaryBounds.Left,P.Points.MinXValue+DX);
+    CanaryBounds.Right:=Max(CanaryBounds.Right,P.Points.MaxXValue+DX);
+    CanaryBounds.Top:=Min(CanaryBounds.Top,P.Points.MinYValue+DY);
+    CanaryBounds.Bottom:=Max(CanaryBounds.Bottom,P.Points.MaxYValue+DY);
+  end;
+end;
+
+procedure TExplorer.DrawCanaryFrame(Sender: TObject);
+var
+  R: TRect;
+  Pad, H: Integer;
+begin
+  if (Series=nil) or not (Series.Map in [wmSpain,wmSpainRegions,wmSpainMunicipalities])
+    or CanaryBounds.IsEmpty then Exit;
+  R:=Rect(Series.CalcXPosValue(CanaryBounds.Left),Series.CalcYPosValue(CanaryBounds.Bottom),
+          Series.CalcXPosValue(CanaryBounds.Right),Series.CalcYPosValue(CanaryBounds.Top));
+  Pad:=ScaleValue(6);
+  R.Inflate(Pad,Pad);
+  with Chart.Canvas do
+  begin
+    Font.Name:='Segoe UI';
+    Font.Size:=9;
+    Font.Color:=$00634931;
+    H:=TextHeight('Canàries');
+    Dec(R.Top,H+Pad);
+    ClipRectangle(Chart.ChartBounds);
+    try
+      Brush.Style:=bsClear;
+      Pen.Style:=psSolid;
+      Pen.Width:=1;
+      Pen.Color:=$00B8A99A;
+      Rectangle(R);
+      TextOut(R.Left+Pad,R.Top+Pad div 2,'Canàries');
+    finally
+      UnClipRectangle;
+    end;
+  end;
+end;
+
 procedure TExplorer.MapsChange(Sender: TObject);
 var
   I: Integer;
 begin
   if Maps.ItemIndex<0 then Exit;
+  if Sender=Maps then ClearLevels;
   Updating:=True;
   Chart.AutoRepaint:=False;
   try
@@ -275,13 +487,30 @@ begin
     Entities.Clear;
     Search.Clear;
     Chart.UndoZoom;
-    Series.Map:=TWorldMap(NativeInt(Maps.Items.Objects[Maps.ItemIndex]));
-    Chart.Title.Text.Text:=Maps.Text;
+    if Filtered and (Series.Map=TWorldMap(NativeInt(Maps.Items.Objects[Maps.ItemIndex]))) then
+      Series.ReloadMap
+    else
+      Series.Map:=TWorldMap(NativeInt(Maps.Items.Objects[Maps.ItemIndex]));
+    if Series.Map in [wmSpain,wmSpainRegions,wmSpainMunicipalities] then
+    begin
+      SpainLevel:=Series.Map;
+      CanaryBounds:=TRectF.Empty;
+      if Keys='' then PositionCanaries;
+    end;
+    Filtered:=Keys<>'';
+    BackButton.Visible:=Length(History)>0;
+    SpainButton.Visible:=not BackButton.Visible and (CountryFilter='cat') and (SpainLevel<>wmWorld);
+    if Path='' then Chart.Title.Text.Text:=Maps.Text
+    else Chart.Title.Text.Text:=Path+' / '+Maps.Text;
     WorldButton.Enabled:=Series.Map<>wmWorld;
     AvailableOnly.Visible:=Series.Map=wmWorld;
     Series.Pen.Visible:=Borders.Checked;
     for I:=0 to Series.Shapes.Count-1 do
+    begin
+      if Keys<>'' then
+        Series.Shapes[I].Points.Visible:=Pos(' '+PolygonKey(Series.Shapes[I])+' ',Keys)>0;
       Series.ValueColor[I]:=LandColor(Series.Shapes[I]);
+    end;
   finally
     Chart.AutoRepaint:=True;
     Updating:=False;
@@ -338,6 +567,7 @@ var
   I, Total, Best, Available: Integer;
   P: TTeePolygon;
   Query, S, ISO: string;
+  Target: TWorldMap;
 begin
   if Updating then Exit;
   Query:=Trim(Search.Text);
@@ -352,7 +582,7 @@ begin
     for I:=0 to Series.Shapes.Count-1 do
     begin
       P:=Series.Shapes[I];
-      if P.ParentShape<>nil then Continue;
+      if (P.ParentShape<>nil) or not P.Points.Visible then Continue;
       Inc(Total);
       if Series.Map=wmWorld then
       begin
@@ -365,7 +595,7 @@ begin
         if SameText(Query,P.Code) or SameText(Query,P.Text) or
            ((ISO<>'') and SameText(ISO,P.Code)) then
           Best:=Entities.Items.Count;
-        if Destination(P)<>wmWorld then S:='→  '+S;
+        if (Destination(P)<>wmWorld) or (Children(Series.Map,PolygonKey(P),Target)<>'') then S:='→  '+S;
         Entities.Items.AddObject(S,P);
       end;
     end;
@@ -395,7 +625,7 @@ procedure TExplorer.PointerDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
   Pressed:=Point(X,Y);
-  DoublePressed:=(Button=mbLeft) and (ssDouble in Shift) and (Series.Map=wmWorld);
+  DoublePressed:=(Button=mbLeft) and (ssDouble in Shift);
 end;
 
 procedure TExplorer.PointerUp(Sender: TObject; Button: TMouseButton;
@@ -410,10 +640,15 @@ begin
   if I<0 then Exit;
   P:=Series.Shapes[I];
   if P.ParentShape<>nil then P:=P.ParentShape;
+  if (Keys='') and IsCatalonia(P) then
+  begin
+    Navigate(wmCataloniaVegueries);
+    Exit;
+  end;
   if Entities.Items.IndexOfObject(P)<0 then Search.Clear;
   Entities.ItemIndex:=Entities.Items.IndexOfObject(P);
   Highlight(P);
-  if DoublePressed and (Destination(P)<>wmWorld) then Navigate(Destination(P));
+  if DoublePressed then EntitiesDblClick(nil);
 end;
 
 procedure TExplorer.ClearButtonClick(Sender: TObject);

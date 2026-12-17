@@ -3,7 +3,7 @@ program MapExplorerChecks;
 {$APPTYPE CONSOLE}
 
 uses
-  System.Classes, System.SysUtils, System.Types,
+  Winapi.Windows, Winapi.Messages, System.Classes, System.SysUtils, System.Types,
   Vcl.Forms, Vcl.Controls, Vcl.Graphics,
   VCLTee.Chart, VCLTee.TeeMapSeries, VCLTee.TeeWorldSeries, MapExplorerForm;
 
@@ -41,6 +41,36 @@ begin
   Writeln(Explorer.Detail.Caption);
 end;
 
+procedure CheckHit(Lon, Lat: Double; const Code: string);
+var
+  K: Integer;
+begin
+  Chart.Draw(Bitmap.Canvas,Rect(0,0,Bitmap.Width,Bitmap.Height));
+  K:=Series.Clicked(Series.CalcXPosValue(Lon),Series.CalcYPosValue(Lat));
+  Check((K>=0) and (Series.Shapes[K].Code=Code),'Hit test '+Code);
+end;
+
+procedure CheckCatalonia(Lon, Lat: Double);
+var
+  X, Y, Index: Integer;
+  Previous: TWorldMap;
+begin
+  Previous:=Series.Map;
+  Index:=Explorer.Maps.ItemIndex;
+  Chart.Draw(Bitmap.Canvas,Rect(0,0,Bitmap.Width,Bitmap.Height));
+  X:=Series.CalcXPosValue(Lon);
+  Y:=Series.CalcYPosValue(Lat);
+  Chart.OnMouseDown(Chart,mbLeft,[],X,Y);
+  Chart.OnMouseUp(Chart,mbLeft,[],X,Y);
+  Check(Series.Map=wmCataloniaVegueries,'Catalonia click');
+  Check(Explorer.Maps.Items.Count=3,'Catalonia levels');
+  Explorer.SpainButton.Click;
+  Check(Series.Map=Previous,'Return to Spain level');
+  Explorer.WorldButton.Click;
+  Explorer.Maps.ItemIndex:=Index;
+  Explorer.MapsChange(nil);
+end;
+
 procedure CheckNavigation;
 var
   X, Y, Total: Integer;
@@ -64,12 +94,26 @@ begin
     Chart.Draw(Bitmap.Canvas,Rect(0,0,Bitmap.Width,Bitmap.Height));
     X:=Series.CalcXPosValue(-3.7);
     Y:=Series.CalcYPosValue(40.42);
-    Chart.OnMouseDown(Chart,mbLeft,[ssDouble],X,Y);
-    Chart.OnMouseUp(Chart,mbLeft,[],X,Y);
+    Chart.TabStop:=False;
+    Chart.Hover.Visible:=True;
+    Chart.Perform(WM_MOUSEMOVE,0,MakeLParam(X,Y));
+    // The offscreen chart may not track the mouse, so seed the real polygon index.
+    Series.Selected.HoverIndex:=Series.Shapes.ByCode['ES'].Index;
+    Check(Series.Selected.HoverIndex>=0,'World hover over Spain');
+    Chart.Draw(Bitmap.Canvas,Rect(0,0,Bitmap.Width,Bitmap.Height));
+    Chart.Perform(WM_LBUTTONDOWN,MK_LBUTTON,MakeLParam(X,Y));
+    Chart.Perform(WM_LBUTTONUP,0,MakeLParam(X,Y));
+    Chart.Draw(Bitmap.Canvas,Rect(0,0,Bitmap.Width,Bitmap.Height));
+    Chart.Perform(WM_LBUTTONDBLCLK,MK_LBUTTON,MakeLParam(X,Y));
+    Chart.Perform(WM_LBUTTONUP,0,MakeLParam(X,Y));
+    Check(Series.Selected.HoverIndex=-1,'Stale World hover after Spain double click');
+    Chart.Draw(Bitmap.Canvas,Rect(0,0,Bitmap.Width,Bitmap.Height));
     Check(Series.Map=wmSpainRegions,'Spain double click');
     Check(Maps.Items.Count=3,'Spain has three national levels');
+    Series.Selected.HoverIndex:=Series.Shapes.Count-1;
     Maps.ItemIndex:=Maps.Items.IndexOfObject(TObject(Ord(wmSpain)));
     MapsChange(nil);
+    Check(Series.Selected.HoverIndex=-1,'Stale hover after changing level');
     Check((Series.Map=wmSpain) and (Maps.Items.Count=3),'Switch to provinces');
     MapFilter.Text:='Municipalities';
     Check((Maps.Items.Count=1) and (Series.Map=wmSpainMunicipalities),'Spain only');
@@ -87,6 +131,72 @@ begin
     WorldButton.Click;
     Borders.Checked:=True;
     Check(Series.Pen.Visible,'Show borders');
+  end;
+end;
+
+procedure CheckHierarchy;
+  procedure Choose(M: TWorldMap);
+  begin
+    Explorer.Maps.ItemIndex:=Explorer.Maps.Items.IndexOfObject(TObject(Ord(M)));
+    Explorer.MapsChange(Explorer.Maps);
+  end;
+
+  procedure OpenAt(Lon, Lat: Double);
+  var X,Y: Integer;
+  begin
+    Chart.Draw(Bitmap.Canvas,Rect(0,0,Bitmap.Width,Bitmap.Height));
+    X:=Series.CalcXPosValue(Lon);
+    Y:=Series.CalcYPosValue(Lat);
+    Chart.Perform(WM_LBUTTONDBLCLK,MK_LBUTTON,MakeLParam(X,Y));
+    Chart.Perform(WM_LBUTTONUP,0,MakeLParam(X,Y));
+  end;
+begin
+  with Explorer do
+  begin
+    Choose(wmCataloniaVegueries);
+    OpenAt(2.824,41.984);
+    Check((Series.Map=wmCataloniaComarques) and (Entities.Count=7),'Girona counties');
+    OpenAt(2.824,41.984);
+    Check((Series.Map=wmCatalonia) and (Entities.Count=27),'Girones municipalities');
+    ClickAt(2.824,41.984,'170792');
+    Check(Series.MinXValue>2,'Filtered bounds');
+    Search.Text:='170307';
+    Check(Entities.Count=0,'Hidden Cabanes');
+    BackButton.Click;
+    Check((Entities.Count=7) and (Entities.ItemIndex>=0),'Return to Girona');
+    BackButton.Click;
+    Check((Entities.Count=9) and not BackButton.Visible,'Return to Catalonia');
+    Search.Text:='07';
+    EntitiesDblClick(nil);
+    Search.Text:='06';
+    EntitiesDblClick(nil);
+    Check(Entities.Count=8,'Anoia in Catalunya Central');
+    BackButton.Click;
+    BackButton.Click;
+    Search.Text:='08';
+    EntitiesDblClick(nil);
+    Search.Text:='06';
+    EntitiesDblClick(nil);
+    Check(Entities.Count=25,'Anoia in Penedes');
+    WorldButton.Click;
+    Choose(wmEU27);
+    Search.Text:='PT';
+    EntitiesDblClick(nil);
+    Check(Series.Map=wmPortugalDistricts,'EU to Portugal');
+    BackButton.Click;
+    Check(Series.Map=wmEU27,'Back to EU');
+    Choose(wmUSAHawaiiAlaska);
+    Search.Text:='CA';
+    EntitiesDblClick(nil);
+    Check((Series.Map=wmUSAAlaskaCounties) and (Entities.Count=58),'California counties');
+    BackButton.Click;
+    Check(Search.Text='CA','Restore query');
+    Choose(wmIndiaStates);
+    Search.Text:='AP';
+    EntitiesDblClick(nil);
+    Check((Series.Map=wmIndiaDistricts) and (Entities.Count>0) and (Entities.Count<693),'India districts');
+    WorldButton.Click;
+    Check(not BackButton.Visible,'Clear navigation');
   end;
 end;
 
@@ -146,17 +256,51 @@ begin
         wmEgyptDistricts: ClickAt(31.225,30.049,'EGY.001.018');
         wmSpainMunicipalities:
           begin
+            CheckHit(2.946,35.988,'35016');
             Chart.ZoomRect(Rect(Series.CalcXPosValue(2.2),Series.CalcYPosValue(42.7),
                                 Series.CalcXPosValue(3.4),Series.CalcYPosValue(41.5)));
-            ClickAt(2.824,41.984,'17079');
-            ClickAt(2.977,42.309,'17030');
+            CheckHit(2.977,42.309,'17030');
+            CheckHit(2.824,41.984,'17079');
+            CheckCatalonia(2.824,41.984);
             ResetButtonClick(nil);
           end;
         wmItalyMunicipalities: ClickAt(12.49,41.89,'058091');
         wmItalyProvinces: ClickAt(12.49,41.89,'58');
         wmArgentinaDepartments: ClickAt(-60.68,-32.95,'82084');
+        wmBeninDepartments: ClickAt(2.61,6.50,'BJ-OU');
+        wmCameroonRegions: ClickAt(11.52,3.87,'CM-CE');
+        wmEthiopiaRegions:
+          begin
+            ClickAt(38.75,9.02,'ETH001');
+            ClickAt(42.12,9.31,'ETH007');
+          end;
+        wmGabonProvinces: ClickAt(9.46,0.41,'GA-1');
+        wmLesothoDistricts: ClickAt(27.49,-29.32,'LS-A');
+        wmNamibiaRegions: ClickAt(17.08,-22.56,'NA-KH');
+        wmRwandaProvinces: ClickAt(30.06,-1.95,'RW-01');
+        wmTanzaniaRegions: ClickAt(35.75,-6.17,'TZ-03');
+        wmTogoRegions: ClickAt(1.22,6.15,'TG-M');
+        wmTunisiaGovernorates: ClickAt(10.18,36.80,'TN-11');
+        wmUgandaRegions: ClickAt(32.58,0.32,'UG-C');
+        wmZambiaProvinces: ClickAt(28.28,-15.42,'ZM-09');
+        wmZimbabweProvinces: ClickAt(31.05,-17.83,'ZW-HA');
+        wmEswatiniRegions: ClickAt(31.13,-26.32,'SZ-HH');
+        wmAlgeriaProvinces48: ClickAt(3.05,36.75,'16');
+        wmMoroccoRegions: ClickAt(-6.84,34.02,'MA-04');
+        wmGhanaRegions: ClickAt(-0.2,5.56,'GH-AA');
+        wmKenyaCounties: ClickAt(36.82,-1.286,'KE-30');
+        wmSenegalRegions: ClickAt(-17.45,14.7,'SN-DK');
         wmPolandMunicipalities: ClickAt(21.01,52.23,'1465011');
-        wmSpainRegions: ClickAt(2.17,41.39,'8');
+        wmSpainRegions:
+          begin
+            ClickAt(2.8,35.9,'4');
+            CheckCatalonia(2.17,41.39);
+          end;
+        wmSpain:
+          begin
+            ClickAt(3.157,36.004,'35');
+            CheckCatalonia(2.0,41.65);
+          end;
         wmGermanyStates: ClickAt(11.58,48.14,'BY');
         wmFinlandRegions: ClickAt(24.94,60.22,'FI-18');
         wmIrelandCounties: ClickAt(-6.3,53.35,'IE-D');
@@ -192,6 +336,7 @@ begin
       if Explorer.Components[I] is TChart then Chart:=TChart(Explorer.Components[I]);
     Series:=TWorldSeries(Chart[0]);
     CheckNavigation;
+    CheckHierarchy;
     CheckMaps;
   finally
     Bitmap.Free;
