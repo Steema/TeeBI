@@ -62,14 +62,13 @@ type
                            const AFormat:String;
                            const AWidth,AHeight:Integer):TStream; static;
 
-    procedure DoExport(const AExtension,AContent:String);
+    procedure DoExport(AExtension:String);
     function DoExportChart(const AFormat:String):Boolean;
 
     {$IFDEF TEEPRO}
     function GetBIChart:TBIChart;
 
     procedure ExportChartHTML5;
-    procedure ExportChartSVG;
 
     {$IFNDEF FMX}
     procedure ExportChartWebP;
@@ -98,7 +97,7 @@ uses
   FMX.Graphics, FMX.Surfaces, FMXTee.Editor.Export, FMXBI.Chart.Plugin,
 
   {$IFDEF TEEPRO}
-  FMXTee.Functions.Stats,
+  FMXBI.Chart.Geo, FMXTee.Functions.Stats,
   FMXTee.Gauges.Circular, FMXTee.Gauges.Knob, FMXTee.Gauges.Linear,
   FMXTee.Gauges.Numeric,
   FMXTee.Series.ActivityGauge, FMXTee.Series.Arrow, FMXTee.Series.Bar3D,
@@ -138,11 +137,11 @@ uses
   VCLTee.TeeSlopeSeries, VCLTee.TeeSmith, VCLTee.TeeSquarifiedMap,
   VCLTee.TeeSurfa, VCLTee.TeeTagCloud, VCLTee.TeeTernary,
   VCLTee.TeeTornadoSeries, VCLTee.TeeTreeMapSeries, VCLTee.TeeTriSurface,
-  VCLTee.TeeVolumePipe, VCLTee.TeeWorldSeries,
+  VCLBI.Chart.Geo, VCLTee.TeeVolumePipe, VCLTee.TeeWorldSeries,
   {$ENDIF}
   {$ENDIF}
 
-  BI.Arrays, System.JSON, System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
+  BI.Persist, BI.Arrays, System.JSON, System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
 
 type
   TChartAccess=class(TBIChart);
@@ -275,6 +274,52 @@ procedure ApplyChartFormat(const AChart:TChart; const AParams:TStrings);
        Inc(result); // SetSubGallery indexes start at one; zero is the original.
   end;
 
+  {$IFDEF TEEPRO}
+  // Stable wire names in TWorldMap order, including appended regional maps.
+  procedure ApplyMap(const Series:TWorldSeries; const AName:String);
+  const MapNames:array[0..169] of String=(
+    'world','africa','asia','australia','centralamerica',
+    'europe','europe15','europe27','spain','middleeast',
+    'northamerica','southamerica','usa','usahawaiialaska','eurasia',
+    'uk','germany','usacounties','usaalaskacounties','japan',
+    'china','france','chinaprovinces','australiacounties','australiastates',
+    'catalonia','argentinaprovinces','austriastates','bangladeshdivisions','bangladeshdistricts',
+    'belgiumregions','belgiumprovinces','brazilstates','canadaprovinces','chileregions',
+    'colombiadepartments','denmarkregions','denmarkmunicipalities','egyptgovernorates','indonesiaprovinces',
+    'italyregions','mexicostates','netherlandsprovinces','newzealandregions','nigeriastates',
+    'nigerialocalgovernmentareas','norwaycounties','norwaymunicipalities','pakistanprovinces','perudepartments',
+    'peruprovinces','philippinesregions','polandvoivodeships','polandcounties','portugaldistricts',
+    'portugalmunicipalities','southafricaprovinces','swedencounties','swedenmunicipalities','switzerlandcantons',
+    'thailandprovinces','turkeyprovinces','turkeydistricts','venezuelastates','venezuelamunicipalities',
+    'vietnamprovinces','indiastates','indiazones','russiasubjects','russiadistricts',
+    'southkoreaprovinces','andorraparishes','brazilregions','indonesiazones','italymacroregions',
+    'portugalregions','cataloniacomarques','cataloniavegueries','spainregions','germanystates',
+    'japanregions','indiadistricts','southkoreadistricts','saudiarabiaregions','unitedarabemirates',
+    'israeldistricts','irelandcounties','finlandregions','greeceregions','czechrepublicregions',
+    'hungarycounties','romaniacounties','slovakiaregions','croatiacounties','sloveniastatisticalregions',
+    'bulgariaprovinces','serbiadistricts','estoniacounties','latviamunicipalities','lithuaniacounties',
+    'ukraineregions','moldovadistricts','belarusregions','albaniacounties','bosniaandherzegovinaentities',
+    'montenegromunicipalities','northmacedoniastatisticalregions','kosovodistricts','icelandregions','luxembourgcantons',
+    'liechtensteinmunicipalities','maltaregions','cyprusdistricts','georgiaregions','armeniaprovinces',
+    'azerbaijaneconomicregions','jerseyparishes','guernseyareas','isleofmanareas','monacooutline',
+    'sanmarinooutline','vaticancityoutline','gibraltaroutline','faroeislandsoutline','svalbardandjanmayenoutline',
+    'eu27','euroarea','eea','efta','schengen',
+    'benelux','nordic','baltic','visegrad','asean',
+    'gcc','g7','g20countries','austriamunicipalities','portugalparishes',
+    'perudistricts','bangladeshupazilas','egyptdistricts','philippinesprovinces','newzealandterritorialareas',
+    'thailanddistricts','spainmunicipalities','italymunicipalities','italyprovinces','argentinadepartments',
+    'polandmunicipalities','ghanaregions','kenyacounties','senegalregions','benindepartments',
+    'cameroonregions','ethiopiaregions','gabonprovinces','lesothodistricts','namibiaregions',
+    'rwandaprovinces','tanzaniaregions','togoregions','tunisiagovernorates','ugandaregions',
+    'zambiaprovinces','zimbabweprovinces','eswatiniregions','algeriaprovinces48','moroccoregions');
+  var Index : Integer;
+  begin
+    Index:=IndexText(AName,MapNames);
+    if (Index>=0) and (Index<=Ord(High(TWorldMap))) then
+       Series.Map:=TWorldMap(Index);
+  end;
+  {$ENDIF}
+
   procedure ApplySeriesType(const AValue,AVariant:String);
   var t : Integer;
       tmpVariant : Integer;
@@ -311,6 +356,11 @@ procedure ApplyChartFormat(const AChart:TChart; const AParams:TStrings);
 
       if tmpSeries.ClassType<>tmpClass then
          ChangeSeriesType(tmpSeries,tmpClass);
+
+      {$IFDEF TEEPRO}
+      if (AChart.Series[t] is TWorldSeries) and (AVariant<>'') then
+         ApplyMap(TWorldSeries(AChart.Series[t]),AVariant);
+      {$ENDIF}
 
       if tmpVariant<>-1 then
          TChartSeriesAccessClass(tmpClass).SetSubGallery(tmpSeries,tmpVariant);
@@ -388,6 +438,26 @@ var SeriesClass : TChartSeriesClass;
 
   // Only accept columns exposed by the current cursor. Invalid mappings
   // revert to the regular inference path as a single unit.
+  {$IFDEF TEEPRO}
+  function GeographicLabel:TDataItem;
+  var Field : TDataItem;
+      Context : TGeoContext;
+  begin
+    if TStore.DefaultName='' then Exit(nil);
+
+    // Prefer a linked geographic key over matching the contents of text columns.
+    for Field in Fields do
+        if not Field.AsTable and (Field<>Y[0]) and TGeoChart.Guess(Field,nil,Context) then
+           Exit(Field);
+
+    for Field in Fields do
+        if not Field.AsTable and (Field.Kind=TDataKind.dkText) and TGeoChart.Guess(nil,Field,Context) then
+           Exit(Field);
+
+    result:=nil;
+  end;
+  {$ENDIF}
+
   function MapFields:Boolean;
   var Name : String;
   begin
@@ -407,6 +477,15 @@ var SeriesClass : TChartSeriesClass;
        ((Colors=nil) and (Params.Values['chartcolors']<>'')) then Exit;
     if (Z<>nil) and ((X=nil) or not X.Kind.IsNumeric or not Z.Kind.IsNumeric) then Exit;
     if (Colors<>nil) and not Colors.Kind.IsNumeric then Exit;
+    // A single column name can itself contain commas (e.g. a year suffix).
+    Item:=FindField(Params.Values['charty']);
+    if Item<>nil then
+    begin
+      if not Item.Kind.IsNumeric then Exit;
+      Y.Add(Item);
+      Exit(True);
+    end;
+
     for Name in Params.Values['charty'].Split([',']) do
     begin
       Item:=FindField(Trim(Name));
@@ -498,6 +577,12 @@ begin
     begin
       if (Group<>nil) and (result.Options.Mode=TBIChartMode.Automatic) then
          result.Options.Mode:=TBIChartMode.XY;
+      {$IFDEF TEEPRO}
+      if (Length(Y)=1) and (X=nil) and (Labels=nil) and (Group=nil) and (Colors=nil) and
+         (result.Options.Mode in [TBIChartMode.Automatic,TBIChartMode.Geographic]) and
+         ((Params.Values['series']='') or SameText(Params.Values['series'],'world')) then
+         Labels:=GeographicLabel;
+      {$ENDIF}
       Items:=result.Options.Items;
       Items.Clear;
       Items.X:=X;
@@ -733,7 +818,46 @@ begin
   end;
 end;
 
-procedure TBIWebCommonChart.DoExport(const AExtension,AContent:String);
+function AutoChartFormat(const Chart:TChart):String;
+{$IFDEF TEEPRO}
+var I : Integer;
+{$ENDIF}
+begin
+  {$IFDEF TEEPRO}
+  for I:=0 to Chart.SeriesCount-1 do
+      if Chart.Series[I].Active and (Chart.Series[I] is TMapSeries) then
+         Exit('.svg');
+  {$ENDIF}
+  result:='.png';
+end;
+
+{$IFDEF TEEPRO}
+procedure ReturnSVG(const AChart:TChart; const AContext:TWebContext);
+var tmpSVG : TSVGExportFormat;
+    Lines : TStringList;
+begin
+  tmpSVG:=TSVGExportFormat.Create;
+  try
+    tmpSVG.Panel:=AChart;
+
+    tmpSVG.Headless:=True;
+    tmpSVG.Compact:=True;
+
+    Lines:=tmpSVG.SVG;
+    try
+      AContext.ContentText:=Lines.Text;
+    finally
+      Lines.Free;
+    end;
+    AContext.ContentType:='image/svg+xml';
+  finally
+    tmpSVG.Free;
+  end;
+end;
+
+{$ENDIF}
+
+procedure TBIWebCommonChart.DoExport(AExtension:String);
 var w,h : Integer;
     tmp : TStream;
     tmpChart : TBIChart;
@@ -745,6 +869,19 @@ begin
     tmpChart:=ChartFromCursor(Cursor,Params,w,h);
     try
       SetChartStyleHeader(Context,tmpChart.Chart,tmpChart,Params);
+      if SameText(AExtension,'.auto') then
+         AExtension:=AutoChartFormat(tmpChart.Chart);
+
+      {$IFDEF TEEPRO}
+      if SameText(AExtension,'.svg') then
+      begin
+        tmpChart.Chart.Color:=clNone;
+        tmpChart.Chart.View3DOptions.FontZoom:=StrToIntDef(Params.Values['fontzoom'],100);
+        ReturnSVG(tmpChart.Chart,Context);
+        Exit;
+      end;
+      {$ENDIF}
+
       tmp:=ChartToImage(tmpChart.Chart,AExtension);
       tmp.Position:=0;
     finally
@@ -754,7 +891,7 @@ begin
     Critical.Leave;
   end;
 
-  ReturnStream(tmp,Context,AContent);
+  ReturnStream(tmp,Context,IfThen(AExtension='.jpg','image/jpeg','image/png'));
 end;
 
 {$IFDEF TEEPRO}
@@ -843,40 +980,12 @@ begin
   end;
 end;
 
-procedure ReturnSVG(const AChart:TChart; const AContext:TWebContext);
-var tmpSVG : TSVGExportFormat;
-begin
-  tmpSVG:=TSVGExportFormat.Create;
-  try
-    tmpSVG.Panel:=AChart;
-
-    tmpSVG.Headless:=True;
-    tmpSVG.Compact:=True;
-
-    AContext.ContentText:=tmpSVG.SVG.Text;
-    AContext.ContentType:='image/svg+xml';
-  finally
-    tmpSVG.Free;
-  end;
-end;
-
 {$IFNDEF FMX}
 procedure ReturnWebP(const AChart:TChart; const AContext:TWebContext);
 begin
   ReturnAs(AChart,AContext,TWebPExportFormat,'image/webp');
 end;
 {$ENDIF}
-
-procedure TBIWebCommonChart.ExportChartSVG;
-var tmp : TBIChart;
-begin
-  tmp:=GetBIChart;
-  try
-    ReturnSVG(tmp.Chart,Context);
-  finally
-    tmp.Free;
-  end;
-end;
 
 {$IFNDEF FMX}
 procedure TBIWebCommonChart.ExportChartWebP;
@@ -933,18 +1042,21 @@ begin
   end;
   result:=True;
 
+  if SameText(AFormat,'.auto') then
+     DoExport('.auto')
+  else
   if SameText(AFormat,'.PNG') then
-     DoExport('.png','image/png')
+     DoExport('.png')
   else
   if SameText(AFormat,'.JPG') or SameText(AFormat,'.JPEG') then
-     DoExport('.jpg','image/jpeg')
+     DoExport('.jpg')
   else
   {$IFDEF TEEPRO}
   if SameText(AFormat,'.HTML5') then
      ExportChartHTML5
   else
   if SameText(AFormat,'.SVG') then
-     ExportChartSVG
+     DoExport('.svg')
   else
   {$IFNDEF FMX}
   if SameText(AFormat,'.WEBP') then
@@ -975,7 +1087,7 @@ end;
 
 function ReturnChart(const AContext: TWebContext; const AChart:TChart;
                      const AParams: TStrings;
-                     const AFormat: String): Boolean;
+                     AFormat: String): Boolean;
 
   procedure ReturnPNG;
   begin
@@ -989,6 +1101,7 @@ function ReturnChart(const AContext: TWebContext; const AChart:TChart;
 begin
   ApplyChartFormat(AChart,AParams);
   SetChartStyleHeader(AContext,AChart);
+  if SameText(AFormat,'.auto') then AFormat:=AutoChartFormat(AChart);
 
   result:=True;
 
