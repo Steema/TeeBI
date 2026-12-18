@@ -421,6 +421,44 @@ var SeriesClass : TChartSeriesClass;
     I,J : Integer;
     Caption : String;
 
+  procedure SetDataTitles(const BI:TBIChart);
+  var Source,Parent,Root : TDataItem;
+      Columns : TBIChartItems;
+  begin
+    if (Params.Values['title']<>'') or (BI.Chart.SeriesCount=0) or
+       (Trim(BI.Chart.Title.Caption)<>'') then Exit;
+
+    Columns:=BI.Options.Items;
+    Source:=ACursor.Data;
+    // A geographic series uses the first measure, even with multiple candidates.
+    if (Length(Columns.Y)=1) or ((Length(Columns.Y)>0) and
+       (TChartAccess(BI).RealMode=TBIChartMode.Geographic)) then
+       Source:=Columns.Y[0]
+    else
+    if (Length(Columns.Y)=0) and (Columns.Text<>nil) then
+       Source:=Columns.Text;
+
+    if (Source=nil) or (Trim(Source.Name)='') then Exit;
+    BI.Chart.Title.Caption:=Source.Name;
+    Parent:=Source.Parent;
+    if Parent=nil then Exit;
+
+    if (BI.Chart.SubTitle.Caption='') and not SameText(Parent.Name,Source.Name) then
+    begin
+      BI.Chart.SubTitle.Font.Color:=BI.Chart.Title.Font.Color;
+      BI.Chart.SubTitle.Caption:=Parent.Name;
+    end;
+
+    Root:=Parent;
+    while Root.Parent<>nil do Root:=Root.Parent;
+    if (BI.Chart.Foot.Caption='') and not SameText(Root.Name,Parent.Name) and
+       not SameText(Root.Name,Source.Name) then
+    begin
+      BI.Chart.Foot.Font.Color:=BI.Chart.Title.Font.Color;
+      BI.Chart.Foot.Caption:=Root.Name;
+    end;
+  end;
+
   function Choice(const Key:String; const Values:array of String):Integer;
   begin
     result:=IndexText(Params.Values[Key],Values);
@@ -612,6 +650,7 @@ begin
            result.Chart[0].Labels[I]:=Caption;
       end;
     end;
+    SetDataTitles(result);
     ApplyChartFormat(result.Chart,Params);
   except
     result.Free;
