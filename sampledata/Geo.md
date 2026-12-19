@@ -83,6 +83,19 @@ English table names follow the existing schema. Name uses local spelling where a
 | [Egypt](https://data.humdata.org/dataset/cod-ab-egy) | Governorates (27), Districts (402), Subdistricts (5866) | CAPMAS; SALB |
 | [New Zealand](https://data.humdata.org/dataset/cod-ab-nzl) | Regions (17), Territorial Areas (80) | SALB |
 
+### First-level subdivisions without map geometry
+
+[ISO 3166-2 via pycountry 26.2.16](https://github.com/pycountry/pycountry/blob/26.2.16/src/pycountry/databases/iso3166-2.json) supplies the full subdivision code (ID), name or transliteration (Name) and subdivision category (Type). The six tables cover 97 entries. Capital jurisdictions are distinguished by Type.
+
+| Entity | Table | Coverage |
+| --- | --- | --- |
+| Greenland | Municipalities | 5 municipalities. Excludes areas outside municipalities. |
+| Bolivia | Departments | 9 departments |
+| Uruguay | Departments | 19 departments |
+| Paraguay | Departments | 17 departments and Asunción |
+| Ecuador | Provinces | 24 provinces |
+| Mongolia | Provinces | 21 aimags and Ulaanbaatar |
+
 ### Source license notices
 
 The MIT License (MIT)
