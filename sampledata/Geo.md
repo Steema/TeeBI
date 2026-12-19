@@ -96,6 +96,19 @@ English table names follow the existing schema. Name uses local spelling where a
 | Ecuador | Provinces | 24 provinces |
 | Mongolia | Provinces | 21 aimags and Ulaanbaatar |
 
+### Second-level subdivisions
+
+The parent column references the ID of the corresponding department or province in Geo. Codes are source identifiers, not ISO 3166-2 codes. Boundaries are simplified for display.
+
+OCHA Common Operational Datasets via HDX, [CC BY 3.0 IGO](https://creativecommons.org/licenses/by/3.0/igo/), using ADM2 P-codes and ADM1 links. No endorsement implied.
+
+* [Bolivia](https://data.humdata.org/dataset/cod-ab-bol) Ministry of Development Planning, 112 provinces.
+* [Paraguay](https://data.humdata.org/dataset/cod-ab-pry) DGEEC / INE, 263 districts.
+* [Ecuador](https://data.humdata.org/dataset/cod-ab-ecu) INEC, 2019 snapshot, 221 cantons. Excludes three undelimited areas without a province and predates Sevilla Don Bosco.
+* [Mongolia](https://data.humdata.org/dataset/cod-ab-mng) National Statistical Office, 330 soums and nine capital districts.
+
+[Uruguay IDE](https://visualizador.ide.uy/geonetwork/static/api/records/82c71a84-97ac-4cf1-8ac9-c0296b2383ad), municipios_20250507, Corte Electoral, [Licencia de Datos Abiertos de Uruguay](https://www.gub.uy/agencia-gobierno-electronico-sociedad-informacion-conocimiento/sites/agencia-gobierno-electronico-sociedad-informacion-conocimiento/files/documentos/publicaciones/licencia_de_datos_abiertos_0.pdf). 136 municipalities with cod_muni identifiers and normalized capitalization. Non-municipal areas are omitted.
+
 ### Source license notices
 
 The MIT License (MIT)
