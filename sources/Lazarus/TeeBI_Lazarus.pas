@@ -12,6 +12,7 @@ uses
   BI.Compression,
   BI.Convert,
   BI.CSV,
+  BI.Markdown,
   BI.DataItem,
   BI.DataSet,
   BI.DataSource,

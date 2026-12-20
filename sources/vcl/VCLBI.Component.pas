@@ -94,7 +94,7 @@ uses
   BI.Excel,
   {$ENDIF}
 
-  BI.JSON, BI.XMLData, BI.CSV;
+  BI.JSON, BI.XMLData, BI.CSV, BI.Markdown;
 
 class function TControlImporter.DataOf(const AComponent: TComponent): TDataItem;
 begin

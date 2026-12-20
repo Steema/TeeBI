@@ -147,7 +147,7 @@ uses
   BI.Arrays, BI.DataItem, BI.UI, Unit_Constants, BI.Html, VCLBI.DataManager,
   BI.Web.Modules.Default,
 
-  BI.CSV, BI.JSON, BI.XMLData, BI.Excel,
+  BI.CSV, BI.Markdown, BI.JSON, BI.XMLData, BI.Excel,
 
   {$IFNDEF FPC}
   {$IF CompilerVersion>26}

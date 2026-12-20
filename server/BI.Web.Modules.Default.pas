@@ -269,6 +269,9 @@ begin
        if SameText(AFormat,'table') or SameText(AFormat,'.HTM') or SameText(AFormat,'.HTML') or SameText(AFormat,'.HTML5')  then
           AContext.ContentType:='text/html'
        else
+       if SameText(AFormat,'.MD') then
+          AContext.ContentType:='text/markdown; charset=utf-8'
+       else
        if SameText(AFormat,'.CSV') then
           AContext.ContentType:='text/plain'
        else

@@ -1,4 +1,4 @@
-﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
     <PropertyGroup>
         <ProjectGuid>{8A1A003D-7144-4021-A5EE-AB1F58DF11A1}</ProjectGuid>
         <MainSource>TeeBI.dpk</MainSource>
@@ -207,6 +207,7 @@
         <DCCReference Include="..\BI.Convert.pas"/>
         <DCCReference Include="..\BI.DB.pas"/>
         <DCCReference Include="..\BI.CSV.pas"/>
+        <DCCReference Include="..\BI.Markdown.pas"/>
         <DCCReference Include="..\BI.PDF.pas"/>
         <DCCReference Include="..\BI.DB.Dataset.pas"/>
         <DCCReference Include="..\BI.Geographic.pas"/>
@@ -227,6 +228,9 @@
         <DCCReference Include="..\BI.Expressions.pas"/>
         <DCCReference Include="..\BI.MapReduce.pas"/>
         <DCCReference Include="..\BI.Query.pas"/>
+        <DCCReference Include="..\BI.Drill.pas"/>
+        <DCCReference Include="..\BI.Analyzer.pas"/>
+        <DCCReference Include="..\BI.Web.Layout.pas"/>
         <DCCReference Include="..\BI.Web.Indy.pas"/>
         <DCCReference Include="..\BI.Web.Net.pas"/>
         <DCCReference Include="..\BI.Languages.English.pas"/>

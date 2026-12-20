@@ -74,7 +74,7 @@ uses
 
   // Importers:
 
-  BI.DB, BI.CSV, BI.JSON,
+  BI.DB, BI.CSV, BI.Markdown, BI.JSON,
 
   {$IFNDEF NOFIREDAC}
   {$IF CompilerVersion>26}
