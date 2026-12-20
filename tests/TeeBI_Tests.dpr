@@ -43,7 +43,7 @@ uses
   DUnitTestRunner,
   GUITestRunner,
   {$ENDIF }
-  BI.Benchmark in '..\sources\BI.Benchmark.pas',
+  BI.Benchmark in 'BI.Benchmark.pas',
   BI.Tests.Benchmark.DUnitX in 'BI.Tests.Benchmark.DUnitX.pas',
   BI.Tests.Expressions in 'BI.Tests.Expressions.pas',
   BI.Tests.TDataItem in 'BI.Tests.TDataItem.pas',

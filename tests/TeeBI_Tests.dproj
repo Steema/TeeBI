@@ -217,7 +217,7 @@
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
         <DCCReference Include="BI.Tests.Expressions.pas"/>
-        <DCCReference Include="..\sources\BI.Benchmark.pas"/>
+        <DCCReference Include="BI.Benchmark.pas"/>
         <DCCReference Include="BI.Tests.Benchmark.DUnitX.pas"/>
         <DCCReference Include="BI.Tests.TDataItem.pas"/>
         <DCCReference Include="BI.Tests.Exporting.pas"/>
