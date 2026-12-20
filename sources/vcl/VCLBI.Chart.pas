@@ -12,7 +12,7 @@ unit VCLBI.Chart;
 interface
 
 uses
-  System.Classes, System.SysUtils, Data.DB,
+  System.Classes, System.SysUtils, System.Generics.Collections, Data.DB,
 
   {$IFDEF FMX}
   FMX.Controls,
@@ -217,6 +217,10 @@ type
     FVisibleRows : TArray<Integer>;
     IPercentComposition : Boolean;
     IDirtyData : TDataItem;
+    FTrackRows : Boolean;
+    FPointRows : TObjectDictionary<TChartSeries,TList<TInteger>>;
+    procedure SetTrackRows(const Value:Boolean);
+    function StartRows(const Series:TChartSeries):TList<TInteger>;
 
     function TryOthers(const Items:TBIChartItems):Boolean;
     procedure AddItemsCount(const AMain:TDataItem);
@@ -243,6 +247,7 @@ type
     procedure ExchangeYZ;
     procedure ExchangeXZ;
 
+    procedure Notification(AComponent:TComponent; Operation:TOperation); override;
     procedure DirectRefresh;
     procedure Loaded; override;
 
@@ -261,6 +266,10 @@ type
 
     procedure Assign(Source:TPersistent); override;
 
+    // Enable before filling. Refill after manually changing the series order.
+    property TrackRows:Boolean read FTrackRows write SetTrackRows;
+    function PointToRow(const ASeries:TChartSeries; const AValueIndex:Integer;
+                        out ARow:TInteger):Boolean;
     // Original zero-based row indices for a grouped chart, empty otherwise.
     property OtherRows:TArray<Integer> read FOtherRows;
     property VisibleRows:TArray<Integer> read FVisibleRows;
@@ -313,7 +322,7 @@ uses
 
   {$ENDIF}
 
-  System.Math, System.Generics.Collections, System.Generics.Defaults,
+  System.Math, System.Generics.Defaults,
   BI.Persist, BI.Store.Component, BI.Geographic, BI.Expression;
 
 function MapCount(const AData:TDataItem):TInteger;
@@ -737,8 +746,47 @@ begin
   end;
 end;
 
+procedure TBIChart.SetTrackRows(const Value:Boolean);
+begin
+  FTrackRows:=Value;
+  if not Value then
+     FreeAndNil(FPointRows);
+end;
+
+procedure TBIChart.Notification(AComponent:TComponent; Operation:TOperation);
+begin
+  if (Operation=opRemove) and (FPointRows<>nil) and (AComponent is TChartSeries) then
+     FPointRows.Remove(TChartSeries(AComponent));
+  inherited;
+end;
+
+function TBIChart.StartRows(const Series:TChartSeries):TList<TInteger>;
+begin
+  if not FTrackRows then
+     Exit(nil);
+
+  if FPointRows=nil then
+     FPointRows:=TObjectDictionary<TChartSeries,TList<TInteger>>.Create([doOwnsValues]);
+  result:=TList<TInteger>.Create;
+  FPointRows.AddOrSetValue(Series,result);
+  Series.FreeNotification(Self);
+end;
+
+function TBIChart.PointToRow(const ASeries:TChartSeries; const AValueIndex:Integer;
+                             out ARow:TInteger):Boolean;
+var Rows:TList<TInteger>;
+begin
+  ARow:=-1;
+  if (FPointRows<>nil) and (ASeries<>nil) and (AValueIndex>=0) and
+     FPointRows.TryGetValue(ASeries,Rows) and (Rows.Count=ASeries.Count) and
+     (AValueIndex<Rows.Count) then
+     ARow:=Rows[AValueIndex];
+  result:=ARow>=0;
+end;
+
 procedure TBIChart.Clear;
 begin
+  if FPointRows<>nil then FPointRows.Clear;
   FOtherRows:=nil;
   FVisibleRows:=nil;
   IPercentComposition:=False;
@@ -776,6 +824,7 @@ end;
 
 Destructor TBIChart.Destroy;
 begin
+  FreeAndNil(FPointRows);
   IDataInfo.Free;
   FOptions.Free;
   inherited;
@@ -1339,8 +1388,11 @@ procedure TBIChart.FillSeries(const ASeries:TChartSeries; const X,Y,AText:TDataI
 
   procedure FillOneSeries(const ASeries:TChartSeries; const AData:TDataItem);
 
+  var Rows:TList<TInteger>;
+
     procedure AddValue(const APosition:TInteger);
-    var tmpYVal : TChartValue;
+    var Point:Integer;
+        tmpYVal : TChartValue;
         tmpLabel : String;
     begin
       tmpYVal:=TBITChart.GetValue(AData,APosition);
@@ -1349,9 +1401,12 @@ procedure TBIChart.FillSeries(const ASeries:TChartSeries; const X,Y,AText:TDataI
          tmpLabel:=AText.DataToString(APosition);
 
       if X=nil then
-         ASeries.Add(tmpYVal,tmpLabel)
+         Point:=ASeries.Add(tmpYVal,tmpLabel)
       else
-         ASeries.AddXY(TBITChart.GetValue(X,APosition),tmpYVal,tmpLabel);
+         Point:=ASeries.AddXY(TBITChart.GetValue(X,APosition),tmpYVal,tmpLabel);
+
+      if (Rows<>nil) and (Point>=0) then
+         Rows.Insert(Point,APosition);
 
       if (Options.Items.Colors<>nil) and (ASeries.Count>0) and
          not Options.Items.Colors.Missing[APosition] and
@@ -1362,6 +1417,10 @@ procedure TBIChart.FillSeries(const ASeries:TChartSeries; const X,Y,AText:TDataI
 
   var t : TLoopInteger;
   begin
+    Rows:=StartRows(ASeries);
+    if Rows<>nil then
+       if Index=nil then Rows.Capacity:=AData.Count else Rows.Capacity:=Length(Index);
+
     if Index=nil then
        if ASeries.YMandatory then
           for t:=0 to AData.Count-1 do
@@ -1499,10 +1558,13 @@ var Labels,Values : TDataItem;
     Small : Double;
     Caption : String;
     Series : TChartSeries;
+    Points : TList<TInteger>;
+    Point : Integer;
 
   procedure AddOthers;
   begin
-    Series.Add(Small,Caption,{$IFDEF FMX}$FF909090{$ELSE}$00909090{$ENDIF});
+    Point:=Series.Add(Small,Caption,{$IFDEF FMX}$FF909090{$ELSE}$00909090{$ENDIF});
+    if (Points<>nil) and (Point>=0) then Points.Insert(Point,-1);
   end;
 
 begin
@@ -1536,6 +1598,7 @@ begin
   Series.BeginUpdate;
   try
     Series.ColorEachPoint:=True;
+    Points:=StartRows(Series);
     FVisibleRows:=Copy(Rows);
     if not Series.YMandatory then
     begin
@@ -1545,7 +1608,10 @@ begin
          FVisibleRows[I]:=Rows[Keep-1-I];
     end;
     for I in FVisibleRows do
-       Series.Add(Values.NumberAt(I),Labels.DataToString(I));
+    begin
+      Point:=Series.Add(Values.NumberAt(I),Labels.DataToString(I));
+      if (Points<>nil) and (Point>=0) then Points.Insert(Point,I);
+    end;
     if Series.YMandatory then
        AddOthers;
     FOtherRows:=Grouped;
@@ -1765,6 +1831,7 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
       tmpX : TChartValue;
       tmpY : TDataItem;
       Row,Count : Integer;
+      Points:TList<TInteger>;
   begin
     if Index=nil then Count:=AMain.Count else Count:=Length(Index);
     tmpX:=0;
@@ -1776,6 +1843,7 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
     begin
       if Index=nil then t:=Row else t:=Index[Row];
       tmpS:=Chart.NewSeries(AItems.Y.Count);
+      Points:=StartRows(tmpS);
 
       if AItems.Text<>nil then
          tmpS.Title:=AItems.Text.DataToString(t);
@@ -1794,7 +1862,8 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
           if AItems.X=nil then
              tmpS.Add(tmp,tmpY.Name)
           else
-             tmpS.AddXY(tmpX,tmp,tmpY.Name)
+             tmpS.AddXY(tmpX,tmp,tmpY.Name);
+          if Points<>nil then Points.Add(t);
         end;
       finally
         tmpS.EndUpdate;
@@ -1893,6 +1962,7 @@ procedure TBIChart.Fill(const AData:TDataArray);
 var Parent : TDataItem;
 begin
   Options.Items.Clear;
+  if FPointRows<>nil then FPointRows.Clear;
 
   if AData.Count>0 then
   begin
@@ -1948,6 +2018,7 @@ end;
 procedure TBIChart.Fill(const ACursor:TDataCursor; const AItems:TDataArray=nil);
 begin
   Index:=ACursor.Index;
+  if FPointRows<>nil then FPointRows.Clear;
 
   if ACursor.Count>0 then
      if AItems=nil then

@@ -212,7 +212,7 @@ var tmp : Integer;
 begin
   tmp:=LBGroups.ItemIndex;
 
-  if tmp<>-1 then
+  if (tmp<>-1) and (CBGroupBy.ItemIndex>=0) then
   begin
     Viz.Groups[tmp].GroupBy:=TDataItem(CBGroupBy.Items.Objects[CBGroupBy.ItemIndex]);
     Viz.ReCalculate;
@@ -462,9 +462,14 @@ begin
   end
   else
   begin
-    TBIVisualizerUI.AddGroupByItems(CBGroupBy.Items,Viz.Groups[tmp].Data,tmp);
-
-    CBGroupBy.Enabled:=CBGroupBy.Items.Count>1;
+    CBGroupBy.OnChange:=nil;
+    try
+      TBIVisualizerUI.AddGroupByItems(CBGroupBy.Items,Viz.Groups[tmp].Data,tmp);
+      CBGroupBy.ItemIndex:=CBGroupBy.Items.IndexOfObject(Viz.Groups[tmp].GroupBy);
+      CBGroupBy.Enabled:=CBGroupBy.Items.Count>1;
+    finally
+      CBGroupBy.OnChange:=CBGroupByChange;
+    end;
 
     RGClass.ItemIndex:=TGroup.ClassIndexOf(Viz.Groups[tmp].GroupClass);
 

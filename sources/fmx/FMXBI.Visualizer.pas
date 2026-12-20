@@ -18,7 +18,7 @@ interface
 
 uses
   System.Classes, Data.DB,
-  BI.DataItem, BI.Arrays, BI.DataSource,
+  BI.DataItem, BI.Arrays, BI.DataSource, BI.Summary,
 
   {$IFDEF FMX}
   System.Types,
@@ -473,6 +473,7 @@ type
     // Pending: Automatic Guess:
     // procedure BindTo(const ASummary:TSummary);
 
+    function WebLayout(const Folder:string; const Operation:TAggregate; const UserID:string=''):string;
     procedure BestOrder;
     procedure Clear;
     procedure ReCalculate;
@@ -503,6 +504,7 @@ type
 implementation
 
 uses
+  BI.Drill,
   {$IFNDEF FMX}
   {$IFDEF MSWINDOWS}
   WinAPI.Windows,
@@ -528,7 +530,7 @@ uses
   Vcl.Graphics, Vcl.Buttons, VCL.CheckLst, VCLBI.Grid.DBGrid, VCL.DBGrids,
   {$ENDIF}
 
-  BI.Expression, BI.Persist, BI.Summary, BI.Store.Component, BI.Expressions;
+  BI.Expression, BI.Persist, BI.Web.Layout, BI.Store.Component, BI.Expressions;
 
 { TVisualizerItem }
 
@@ -1020,7 +1022,7 @@ function TBIComposer.AddGroup(const APrevious:TGroup; const AIndex:Integer;
                                 const AParent:TComponent;
                                 const ARows:TCursorIndex):TGroup;
 
-  procedure Add(const APos:TInteger; const GroupData:TDataItem);
+  procedure Add(const APos:TInteger; const GroupData:TDataItem; const Mapped:TCursorIndex=nil);
 
     function Matches(const AIndex:TInteger):Boolean; overload;
     begin
@@ -1079,6 +1081,7 @@ function TBIComposer.AddGroup(const APrevious:TGroup; const AIndex:Integer;
     function FilterRows:TCursorIndex;
     var t : TLoopInteger;
     begin
+      if Mapped<>nil then Exit(Mapped);
       if GroupData.Kind=TDataKind.dkUnknown then
          result:=ARows
       else
@@ -1140,7 +1143,7 @@ function TBIComposer.AddGroup(const APrevious:TGroup; const AIndex:Integer;
 
   var tmpNext : Integer;
   begin
-    if IsSelected(APos) then
+    if (Mapped<>nil) or IsSelected(APos) then
     begin
       case GroupData.Kind of
          dkInt32,
@@ -1160,7 +1163,10 @@ function TBIComposer.AddGroup(const APrevious:TGroup; const AIndex:Integer;
 
   procedure AddChildren(const AGroup:TVisualizerItem);
   var
-    Hops : TDataHops;
+    Buckets:TArray<TCursorIndex>;
+    Bin:Integer;
+    KeyBin:TNativeInteger;
+    Row,Count,Used:TLoopInteger;
 
     procedure DoAddChildren(const AData:TDataItem);
 
@@ -1235,20 +1241,26 @@ function TBIComposer.AddGroup(const APrevious:TGroup; const AIndex:Integer;
        DoAddChildren(AGroup.Data)
     else
     begin
-      Hops:=TDataHops.Create;
-      try
-        Hops.Main:=AGroup.Data.Parent;
-        Hops.Add(AGroup.GroupBy.Parent);
-
-        Hops.Init;
-
-        if Hops.Valid then
-        begin
-          AGroup.GroupBy.Load;
-          DoAddChildren(AGroup.GroupBy)
-        end;
-      finally
-        Hops.Free;
+      Buckets:=TBIDrill.MasterGroups(AGroup.Data,AGroup.GroupBy,ARows);
+      for Bin:=0 to High(Buckets) do
+      begin
+          // Selection flags belong to the original key, not the master group.
+          if AGroup.FItems<>nil then
+          begin
+            Used:=0;
+            for Count:=0 to High(Buckets[Bin]) do
+            begin
+              Row:=Buckets[Bin][Count];
+              if AGroup.Data.FindInMap(Row,KeyBin) and AGroup.Selected[KeyBin] then
+              begin
+                Buckets[Bin][Used]:=Row;
+                Inc(Used);
+              end;
+            end;
+            SetLength(Buckets[Bin],Used);
+          end;
+          if Length(Buckets[Bin])>0 then
+             Add(Bin,AGroup.GroupBy,Buckets[Bin]);
       end;
     end;
   end;
@@ -1329,6 +1341,24 @@ begin
   finally
     result.Finished;
   end;
+end;
+
+function TBIComposer.WebLayout(const Folder:string; const Operation:TAggregate;
+                               const UserID:string):string;
+var Fields:TDataArray;
+    I:Integer;
+begin
+  if Values.Enabled.Count<>1 then
+     raise EArgumentException.Create('Select one measure for the BIWeb layout');
+  for I:=0 to Groups.Count-1 do
+      if Groups[I].Enabled then
+      begin
+        if Groups[I].GroupBy<>nil then
+           Fields.Add(Groups[I].GroupBy)
+        else
+           Fields.Add(Groups[I].Data);
+      end;
+  result:=TBIWebLayout.Dashboard(Folder,UserID,Fields,Values[Values.Enabled.First].Data,Operation);
 end;
 
 procedure TBIComposer.Clear;
@@ -3273,33 +3303,15 @@ end;
 
 class procedure TBIVisualizerUI.AddGroupByItems(const AItems:TStrings;
          const AData:TDataItem; const AIndex: Integer);
-var tmp,
-    tmpParent,
-    tmpItem : TDataItem;
+var Field:TDataItem;
 begin
   AItems.BeginUpdate;
   try
     AItems.Clear;
-
     AItems.Add('');
-
     if AIndex<>-1 then
-    begin
-      tmp:=AData;
-
-      if tmp<>nil then
-      begin
-        if TDataAccess(tmp).HasMaster then
-        begin
-          tmpParent:=tmp.Master.Parent;
-
-          if (tmpParent<>nil) and tmpParent.AsTable then
-             for tmpItem in tmpParent.Items.AsArray do
-                 if tmpItem<>tmp.Master then
-                    AItems.AddObject(tmpItem.Name,tmpItem);
-        end;
-      end;
-    end;
+       for Field in TBIDrill.MasterDimensions(AData) do
+           AItems.AddObject(Field.Parent.Name+'.'+Field.Name,Field);
   finally
     AItems.EndUpdate;
   end;

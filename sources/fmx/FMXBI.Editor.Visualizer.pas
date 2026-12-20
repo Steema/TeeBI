@@ -91,6 +91,7 @@ type
 
     IChanging : Boolean;
 
+    procedure CBGroupByChange(Sender:TObject);
     procedure MoveGroup(const ADelta:Integer);
     procedure MoveValue(const ADelta:Integer);
   public
@@ -186,6 +187,15 @@ begin
   TUICommon.AddForm(result,AParent);
 end;
 
+procedure TVisualizerEditor.CBGroupByChange(Sender:TObject);
+var I:Integer;
+begin
+  I:=LBGroups.ItemIndex;
+  if (I<0) or (CBGroupBy.ItemIndex<0) then Exit;
+  Viz.Groups[I].GroupBy:=TDataItem(CBGroupBy.Items.Objects[CBGroupBy.ItemIndex]);
+  Viz.ReCalculate;
+end;
+
 procedure TVisualizerEditor.FormCreate(Sender: TObject);
 begin
   TBIVisualizerUI.AddClasses(CBClass.Items);
@@ -239,7 +249,14 @@ begin
   end
   else
   begin
-    TBIVisualizerUI.AddGroupByItems(CBGroupBy.Items,Viz.Groups[tmp].Data,tmp);
+    CBGroupBy.OnChange:=nil;
+    try
+      TBIVisualizerUI.AddGroupByItems(CBGroupBy.Items,Viz.Groups[tmp].Data,tmp);
+      CBGroupBy.ItemIndex:=CBGroupBy.Items.IndexOfObject(Viz.Groups[tmp].GroupBy);
+      CBGroupBy.Enabled:=CBGroupBy.Items.Count>1;
+    finally
+      CBGroupBy.OnChange:=CBGroupByChange;
+    end;
 
     CBClass.ItemIndex:=TGroup.ClassIndexOf(Viz.Groups[tmp].GroupClass);
 
