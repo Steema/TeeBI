@@ -573,7 +573,9 @@ begin
     IEntityMaps.Add(TWorldMap.wmChinaProvinces,TGeo.Entities.China.Prefectures);
     {$ENDIF}
 
+    {$IF NOT DECLARED(wmFranceRegions)}
     IEntityMaps.AddMulti(TWorldMap.wmFrance,TGeo.Entities.France.Regions);
+    {$IFEND}
     IEntityMaps.Add(TWorldMap.wmFrance,TGeo.Entities.France.Departements);
 
     {$IF NOT DECLARED(wmIndiaStates)}
@@ -591,7 +593,9 @@ begin
     {$IFEND}
     IEntityMaps.Add(TWorldMap.wmSpain,TGeo.Entities.Spain.Provinces);
 
+    {$IF NOT DECLARED(wmUKNUTS)}
     IEntityMaps.AddMulti(TWorldMap.wmUK,TGeo.Entities.UK.NUTS);
+    {$IFEND}
     IEntityMaps.Add(TWorldMap.wmUK,TGeo.Entities.UK.Counties);
 
     IEntityMaps.Add(TWorldMap.wmUSA,TGeo.Entities.USA.States);

@@ -166,6 +166,62 @@ procedure CheckHierarchy;
 begin
   with Explorer do
   begin
+    Search.Text:='PHL';
+    EntitiesDblClick(nil);
+    Check((Series.Map=wmPhilippinesRegions) and (Maps.Items.Count=4),'Philippines entry');
+    Search.Text:='PHL.013';
+    EntitiesDblClick(nil);
+    Check((Series.Map=wmPhilippinesProvinces) and (Entities.Count=4),'Metro Manila districts');
+    Search.Text:='PHL.013.001';
+    EntitiesDblClick(nil);
+    Check((Series.Map=wmPhilippinesMunicipalities) and (Entities.Count=1),'City of Manila');
+    OpenAt(120.98588,14.59934);
+    Check((Series.Map=wmPhilippinesBarangays) and (Entities.Count=899),'Manila barangays');
+    ClickAt(120.97972,14.58250,'PHL.013.001.001.652');
+    Search.Text:='PHL.001.001.001.001';
+    Check(Entities.Count=0,'Filtered barangay outside Manila');
+    BackButton.Click;
+    Check((Series.Map=wmPhilippinesMunicipalities) and (Entities.Count=1),'Back to Manila');
+    BackButton.Click;
+    Check(Series.Map=wmPhilippinesProvinces,'Back to districts');
+    BackButton.Click;
+    Check(Series.Map=wmPhilippinesRegions,'Back to regions');
+    WorldButton.Click;
+    Search.Text:='FRA';
+    EntitiesDblClick(nil);
+    Check(Series.Map=wmFranceRegions,'France entry');
+    OpenAt(2.35,48.86);
+    Check((Series.Map=wmFrance) and (Entities.Count=8),'Ile-de-France departments');
+    Search.Text:='75';
+    EntitiesDblClick(nil);
+    Check((Series.Map=wmFranceMunicipalities) and (Entities.Count=1),'Paris commune');
+    ClickAt(2.35,48.86,'75056');
+    BackButton.Click;
+    BackButton.Click;
+    Search.Text:='Guadeloupe';
+    EntitiesDblClick(nil);
+    Check((Series.Map=wmFranceMunicipalities) and (Entities.Count=32),'Guadeloupe communes');
+    WorldButton.Click;
+    Search.Text:='GBR';
+    EntitiesDblClick(nil);
+    Check(Series.Map=wmUKNUTS,'UK entry');
+    OpenAt(-0.21,51.4);
+    Check((Series.Map=wmUK) and (Entities.Count=32),'London counties');
+    WorldButton.Click;
+    Choose(wmNetherlandsProvinces);
+    Search.Text:='NH';
+    EntitiesDblClick(nil);
+    Check((Series.Map=wmNetherlandsMunicipalities) and (Entities.Count=48),'North Holland');
+    ClickAt(4.90,52.37,'363');
+    WorldButton.Click;
+    Choose(wmChileRegions);
+    Search.Text:='CHL.013';
+    EntitiesDblClick(nil);
+    Check((Series.Map=wmChileProvinces) and (Entities.Count=6),'Santiago provinces');
+    OpenAt(-70.65,-33.45);
+    Check((Series.Map=wmChileCommunes) and (Entities.Count=32),'Santiago communes');
+    ClickAt(-70.65,-33.45,'CHL.013.001.001');
+    WorldButton.Click;
     Choose(wmBelgiumProvinces);
     Search.Text:='BE-BRU';
     EntitiesDblClick(nil);
@@ -342,6 +398,16 @@ begin
             ResetButtonClick(nil);
           end;
         wmPeruDistricts: ClickAt(-71.981,-13.486,'PER.008.001.001');
+        wmPhilippinesMunicipalities:
+          begin
+            Check(Entities.Count=1641,'Philippine municipalities');
+            ClickAt(120.91417,18.44225,'PHL.001.001.001');
+          end;
+        wmPhilippinesBarangays:
+          begin
+            Check(Entities.Count=42047,'Barangay count');
+            ClickAt(120.91417,18.44225,'PHL.001.001.001.001');
+          end;
         wmPhilippinesProvinces: ClickAt(119.47,10.537,'PHL.016.004');
         wmBangladeshUpazilas: ClickAt(89.033,24.718,'BD50640085');
         wmEgyptDistricts: ClickAt(31.225,30.049,'EGY.001.018');
@@ -378,6 +444,22 @@ begin
         wmEswatiniRegions: ClickAt(31.13,-26.32,'SZ-HH');
         wmAlgeriaProvinces48: ClickAt(3.05,36.75,'16');
         wmMoroccoRegions: ClickAt(-6.84,34.02,'MA-04');
+        wmFranceRegions:
+          begin
+            Check(Entities.Count=27,'French regions');
+            ClickAt(2.35,48.86,'11');
+            ClickAt(-4.03,43.93,'3');
+          end;
+        wmFranceMunicipalities:
+          begin
+            Check(Entities.Count=34935,'French municipalities');
+            Check(Series.MinXValue>-7,'Overseas inset');
+            ClickAt(2.35,48.86,'75056');
+          end;
+        wmUKNUTS: ClickAt(-0.21,51.4,'UKI');
+        wmNetherlandsMunicipalities: ClickAt(4.90,52.37,'363');
+        wmChileProvinces: ClickAt(-70.65,-33.45,'CHL.013.001');
+        wmChileCommunes: Check(Entities.Count=345,'Chile communes');
         wmBelgiumMunicipalities: ClickAt(4.352,50.847,'21004');
         wmColombiaMunicipalities:
           begin

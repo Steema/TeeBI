@@ -36,6 +36,17 @@ On the full maps of Spain's autonomous communities, provinces, and municipalitie
 
 The Canary Islands appear in an inset below the Balearic Islands. This changes their display position only. The original coordinates remain intact.
 
+### Philippines
+
+The four levels cover 17 regions, 88 province-level entries, 1,641 municipalities and cities, and 42,047 barangays. Double-click the National Capital Region, Metropolitan Manila First District, and City of Manila to see its 899 barangays. The last two levels use the parent P-code prefix for filtering. Use the full P-code to distinguish repeated names.
+
+### France, UK, Netherlands and Chile
+
+- France opens on the 27 historical regions in Geo. Select a metropolitan region, then a department to see its communes. The five overseas regions open their communes directly because the original department map covers metropolitan France only. The overseas inset changes display positions only. The municipality layer uses 2024 boundaries.
+- The UK opens on 12 NUTS 1 areas grouped from the existing county layer. These reflect the historical county coverage in Geo.
+- The Netherlands links European provinces to the 390 municipalities in the 2016 edition. Caribbean territories are outside this layer.
+- Chile links 16 regions to 56 provinces and 345 communes.
+
 ## Find and inspect entities
 
 - Search by name or code. Exact matches take priority. Search ignores case and accents, so `Girones` finds `Gironès`. Use the arrow keys to move through matches.
@@ -63,7 +74,7 @@ The reverse audit compares Geo rows with the main polygons linked in Map Explore
 
 - [GeoCoverage.csv](GeoCoverage.csv) summarizes 173 geographic tables. China and South Korea type lists, USA population data, continents, and non-country map features are outside this comparison. Australian counties are matched through MapAreas.CountyCode.
 - [GeoPartialLayers.csv](GeoPartialLayers.csv) lists 81 unmatched entries in 13 partially covered tables.
-- [GeoMissingLevels.zip](GeoMissingLevels.zip) contains a UTF-8 CSV with the 98,333 rows in the 15 tables without a dedicated layer. Import codes as text to preserve leading zeroes.
+- [GeoMissingLevels.zip](GeoMissingLevels.zip) contains a UTF-8 CSV with the 18,880 rows in the 7 tables without a dedicated layer. Import codes as text to preserve leading zeroes.
 
 The municipality layers for Belgium and Colombia only include matching source codes. Belgium omits Bastenaken (Bastogne) and Bertogne because the source groups them under one code. Colombia omits Nuevo Belén de Bajirá because the source lacks a separate polygon. See TeeRegionalMaps.md for attribution and other differences.
 

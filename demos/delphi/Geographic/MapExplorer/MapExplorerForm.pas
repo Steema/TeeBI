@@ -59,7 +59,7 @@ type
     History: TArray<TLevel>;
     Keys, ParentKey, Path, CountryFilter: string;
     SpainLevel: TWorldMap;
-    CanaryBounds: TRectF;
+    InsetBounds: TRectF;
     Titles: array[TWorldMap] of string;
     Chart: TChart;
     Series: TWorldSeries;
@@ -79,7 +79,8 @@ type
     procedure ClearLevels;
     function DrillDown: Boolean;
     procedure PositionCanaries;
-    procedure DrawCanaryFrame(Sender: TObject);
+    procedure PositionOverseasFrance;
+    procedure DrawInsetFrame(Sender: TObject);
     function IsCatalonia(P: TTeePolygon): Boolean;
     function Destination(P: TTeePolygon): TWorldMap;
     function LandColor(P: TTeePolygon): TColor;
@@ -557,7 +558,7 @@ begin
   Chart.Title.Font.Color:=$00452D20;
   Chart.AxisVisible:=False;
   Chart.Walls.Visible:=False;
-  Chart.OnAfterDraw:=DrawCanaryFrame;
+  Chart.OnAfterDraw:=DrawInsetFrame;
   Chart.OnMouseDown:=PointerDown;
   Chart.OnMouseUp:=PointerUp;
 
@@ -603,8 +604,8 @@ begin
 
   // Prefer country-wide administrative divisions over local detail.
   if Code='us' then Exit(wmUSAHawaiiAlaska);
-  if Code='gb' then Exit(wmUK);
-  if Code='fr' then Exit(wmFrance);
+  if Code='gb' then Exit(wmUKNUTS);
+  if Code='fr' then Exit(wmFranceRegions);
   if Code='jp' then Exit(wmJapan);
   if Code='cn' then Exit(wmChinaProvinces);
   if Code='au' then Exit(wmAustraliaStates);
@@ -653,6 +654,17 @@ begin
   Result:='';
   Target:=wmWorld;
   case M of
+    // Philippine child P-codes start with the parent code and a dot.
+    wmPhilippinesProvinces:
+      begin
+        Target:=wmPhilippinesMunicipalities;
+        Result:=Key+'.';
+      end;
+    wmPhilippinesMunicipalities:
+      begin
+        Target:=wmPhilippinesBarangays;
+        Result:=Key+'.';
+      end;
     {$I MapHierarchy.inc}
   end;
 end;
@@ -699,7 +711,10 @@ begin
   ParentKey:=L.Selection;
   if ChildKeys<>'' then
   begin
-    Keys:=' '+ChildKeys+' ';
+    if Target in [wmPhilippinesMunicipalities,wmPhilippinesBarangays] then
+      Keys:=ChildKeys
+    else
+      Keys:=' '+ChildKeys+' ';
     if Path<>'' then Path:=Path+' / ';
     Path:=Path+Selected.Text;
   end;
@@ -876,7 +891,7 @@ begin
     DX:=18.4;
     DY:=7.9;
   end;
-  CanaryBounds:=RectF(180,90,-180,-90);
+  InsetBounds:=RectF(180,90,-180,-90);
   for I:=0 to Series.Shapes.Count-1 do
   begin
     P:=Series.Shapes[I];
@@ -891,22 +906,55 @@ begin
     end;
     P.Offset.X:=DX;
     P.Offset.Y:=DY;
-    CanaryBounds.Left:=Min(CanaryBounds.Left,P.Points.MinXValue+DX);
-    CanaryBounds.Right:=Max(CanaryBounds.Right,P.Points.MaxXValue+DX);
-    CanaryBounds.Top:=Min(CanaryBounds.Top,P.Points.MinYValue+DY);
-    CanaryBounds.Bottom:=Max(CanaryBounds.Bottom,P.Points.MaxYValue+DY);
+    InsetBounds.Left:=Min(InsetBounds.Left,P.Points.MinXValue+DX);
+    InsetBounds.Right:=Max(InsetBounds.Right,P.Points.MaxXValue+DX);
+    InsetBounds.Top:=Min(InsetBounds.Top,P.Points.MinYValue+DY);
+    InsetBounds.Bottom:=Max(InsetBounds.Bottom,P.Points.MaxYValue+DY);
   end;
 end;
 
-procedure TExplorer.DrawCanaryFrame(Sender: TObject);
+procedure TExplorer.PositionOverseasFrance;
+var
+  I: Integer;
+  P: TTeePolygon;
+  Code: string;
+begin
+  // The shifts affect only the overview, not the underlying longitude and latitude.
+  InsetBounds:=RectF(-5.8,40.5,-2.4,45.8);
+  for I:=0 to Series.Shapes.Count-1 do
+  begin
+    P:=Series.Shapes[I];
+    Code:=P.Code;
+    if Series.Map=wmFranceMunicipalities then
+    begin
+      if Copy(Code,1,2)<>'97' then Continue;
+      Code:=Copy(Code,3,1);
+    end;
+    if Code='1' then
+    begin P.Offset.X:=56.1; P.Offset.Y:=24.9; end
+    else if Code='2' then
+    begin P.Offset.X:=56.6; P.Offset.Y:=26.4; end
+    else if Code='3' then
+    begin P.Offset.X:=49; P.Offset.Y:=40; end
+    else if Code='4' then
+    begin P.Offset.X:=-59; P.Offset.Y:=62.2; end
+    else if Code='6' then
+    begin P.Offset.X:=-47.9; P.Offset.Y:=53.9; end;
+  end;
+end;
+
+procedure TExplorer.DrawInsetFrame(Sender: TObject);
 var
   R: TRect;
   Pad, H: Integer;
+  CaptionText: string;
 begin
-  if (Series=nil) or not (Series.Map in [wmSpain,wmSpainRegions,wmSpainMunicipalities])
-    or CanaryBounds.IsEmpty then Exit;
-  R:=Rect(Series.CalcXPosValue(CanaryBounds.Left),Series.CalcYPosValue(CanaryBounds.Bottom),
-          Series.CalcXPosValue(CanaryBounds.Right),Series.CalcYPosValue(CanaryBounds.Top));
+  if (Series=nil) or InsetBounds.IsEmpty then Exit;
+  if Series.Map in [wmFranceRegions,wmFranceMunicipalities] then
+    CaptionText:=Local('Overseas','Ultramar')
+  else CaptionText:=Local('Canary Islands','Canàries');
+  R:=Rect(Series.CalcXPosValue(InsetBounds.Left),Series.CalcYPosValue(InsetBounds.Bottom),
+          Series.CalcXPosValue(InsetBounds.Right),Series.CalcYPosValue(InsetBounds.Top));
   Pad:=ScaleValue(6);
   R.Inflate(Pad,Pad);
   with Chart.Canvas do
@@ -914,7 +962,7 @@ begin
     Font.Name:='Segoe UI';
     Font.Size:=9;
     Font.Color:=$00634931;
-    H:=TextHeight(Local('Canary Islands','Canàries'));
+    H:=TextHeight(CaptionText);
     Dec(R.Top,H+Pad);
     ClipRectangle(Chart.ChartBounds);
     try
@@ -923,7 +971,7 @@ begin
       Pen.Width:=1;
       Pen.Color:=$00B8A99A;
       Rectangle(R);
-      TextOut(R.Left+Pad,R.Top+Pad div 2,Local('Canary Islands','Canàries'));
+      TextOut(R.Left+Pad,R.Top+Pad div 2,CaptionText);
     finally
       UnClipRectangle;
     end;
@@ -957,10 +1005,12 @@ begin
       Series.ReloadMap
     else
       Series.Map:=TWorldMap(NativeInt(Maps.Items.Objects[Maps.ItemIndex]));
+    InsetBounds:=TRectF.Empty;
+    if (Keys='') and (Series.Map in [wmFranceRegions,wmFranceMunicipalities]) then
+      PositionOverseasFrance;
     if Series.Map in [wmSpain,wmSpainRegions,wmSpainMunicipalities] then
     begin
       SpainLevel:=Series.Map;
-      CanaryBounds:=TRectF.Empty;
       if Keys='' then PositionCanaries;
     end;
     Filtered:=Keys<>'';
@@ -974,7 +1024,10 @@ begin
     for I:=0 to Series.Shapes.Count-1 do
     begin
       if Keys<>'' then
-        Series.Shapes[I].Points.Visible:=Pos(' '+PolygonKey(Series.Shapes[I])+' ',Keys)>0;
+        if Series.Map in [wmPhilippinesMunicipalities,wmPhilippinesBarangays] then
+          Series.Shapes[I].Points.Visible:=PolygonKey(Series.Shapes[I]).StartsWith(Keys)
+        else
+          Series.Shapes[I].Points.Visible:=Pos(' '+PolygonKey(Series.Shapes[I])+' ',Keys)>0;
       Series.ValueColor[I]:=LandColor(Series.Shapes[I]);
     end;
   finally
