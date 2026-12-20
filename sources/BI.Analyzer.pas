@@ -2,7 +2,7 @@
 
 interface
 
-uses BI.DataItem, BI.Summary, BI.Expression;
+uses BI.Query, BI.DataItem, BI.Summary, BI.Expression;
 
 type
   TBIFieldRole=(frIgnored,frKey,frRelation,frDimension,frTime,frMeasure,frUncertain);
@@ -17,10 +17,19 @@ type
     Reason:string;
   end;
 
+  TBIMeasureChoice=record
+    Fact,Field,UnitPrice,Discount:TDataItem;
+    Aggregate:TAggregate;
+    Formula:string;
+    function Caption:string;
+    procedure Apply(const Query:TBIQuery);
+  end;
+
   // Per-session preferences. Source items are borrowed and must outlive the analyzer.
   TBIAnalyzer=class
   private
     FOverrides:TArray<TBIFieldAnalysis>;
+    function LineFormula(const Table:TDataItem; out Qty,Price,Discount:TDataItem):string;
     procedure SetOverride(const Field:TDataItem; Role:TBIFieldRole; Agg:TAggregate);
   public
     procedure Measure(const Field:TDataItem; Agg:TAggregate);
@@ -28,13 +37,15 @@ type
     procedure Ignore(const Field:TDataItem);
     procedure Reset;
     function Analyze(const Field:TDataItem):TBIFieldAnalysis;
+    function Dimensions(const Table:TDataItem):TDataArray;
+    function Measures(const Table:TDataItem; const DimensionField:TDataItem=nil):TArray<TBIMeasureChoice>;
     function BestMeasure(const Table:TDataItem):TBIFieldAnalysis;
     function SuggestedFormula(const Table:TDataItem):string;
   end;
 
 implementation
 
-uses System.SysUtils, System.StrUtils, BI.Arrays;
+uses BI.Drill, BI.Expressions, System.SysUtils, System.StrUtils, BI.Arrays;
 
 type TFieldAccess=class(TDataItem);
 
@@ -174,6 +185,86 @@ begin
   else SetRole(frUncertain,0,'Unknown aggregation');
 end;
 
+function TBIAnalyzer.Dimensions(const Table:TDataItem):TDataArray;
+var Source,Field:TDataItem;
+begin
+  result:=nil;
+  // Follow resolved masters across containers. Visit each unambiguous table once.
+  for Source in TBIDrill.UniqueTables(Table) do
+    for Field in Source.Items.AsArray do
+      if Analyze(Field).Role in [frDimension,frTime] then result.Add(Field);
+end;
+
+function TBIMeasureChoice.Caption:string;
+var S:string;
+begin
+  S:=Fact.Name;
+  if Formula<>'' then S:=S+'.('+Formula+')'
+  else if Field<>Fact then S:=S+'.'+Field.Name;
+  result:=Aggregate.ToString+'('+S+')';
+end;
+
+procedure TBIMeasureChoice.Apply(const Query:TBIQuery);
+var Expr:TExpression;
+begin
+  if UnitPrice=nil then Query.Measures.Add(Field,Aggregate)
+  else
+  begin
+    // Bind fields directly, including translated names containing spaces.
+    Expr:=TArithmeticExpression.Create(TDataItemExpression.Create(Field),
+      TArithmeticOperand.Multiply,TDataItemExpression.Create(UnitPrice));
+    if Discount<>nil then
+      Expr:=TArithmeticExpression.Create(Expr,TArithmeticOperand.Multiply,
+        TArithmeticExpression.Create(TIntegerExpression.Create(1),
+          TArithmeticOperand.Subtract,TDataItemExpression.Create(Discount)));
+    Query.Measures.Add(Field,Aggregate).Expression:=Expr;
+  end;
+end;
+
+function TBIAnalyzer.Measures(const Table,DimensionField:TDataItem):TArray<TBIMeasureChoice>;
+var Choices:TArray<TBIMeasureChoice>;
+
+  procedure Collect(const Fact:TDataItem);
+  var F,Qty,Price,Discount:TDataItem;
+      Info:TBIFieldAnalysis;
+      Formula:string;
+
+    procedure Add(const Field:TDataItem; Agg:TAggregate; const Expression:string='';
+                  const UnitPrice:TDataItem=nil; const Rate:TDataItem=nil);
+    var N:Integer;
+    begin
+      N:=Length(Choices);
+      SetLength(Choices,N+1);
+      Choices[N].Fact:=Fact;
+      Choices[N].Field:=Field;
+      Choices[N].Aggregate:=Agg;
+      Choices[N].Formula:=Expression;
+      Choices[N].UnitPrice:=UnitPrice;
+      Choices[N].Discount:=Rate;
+    end;
+
+  begin
+    Add(Fact,TAggregate.Count);
+    for F in Fact.Items.AsArray do
+    begin
+      Info:=Analyze(F);
+      if Info.HasAggregate then Add(F,Info.Aggregate);
+    end;
+    Formula:=LineFormula(Fact,Qty,Price,Discount);
+    if Formula<>'' then
+    begin
+      if Discount<>nil then Add(Qty,TAggregate.Sum,Qty.Name+' * '+Price.Name,Price);
+      Add(Qty,TAggregate.Sum,Formula,Price,Discount);
+    end;
+  end;
+
+var Fact:TDataItem;
+begin
+  Choices:=nil;
+  for Fact in TBIDrill.DetailTables(Table,DimensionField) do Collect(Fact);
+  result:=Choices;
+end;
+
 function TBIAnalyzer.BestMeasure(const Table:TDataItem):TBIFieldAnalysis;
 var Field:TDataItem;
     Entry:TBIFieldAnalysis;
@@ -188,7 +279,12 @@ end;
 
 function TBIAnalyzer.SuggestedFormula(const Table:TDataItem):string;
 var Qty,Price,Discount:TDataItem;
-    I:Integer;
+begin
+  result:=LineFormula(Table,Qty,Price,Discount);
+end;
+
+function TBIAnalyzer.LineFormula(const Table:TDataItem; out Qty,Price,Discount:TDataItem):string;
+var I:Integer;
 begin
   result:='';
   Qty:=nil;

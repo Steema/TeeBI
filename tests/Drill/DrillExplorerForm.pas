@@ -9,8 +9,11 @@ type
   protected
     Sources,Tables,Dims,Measures:TComboBox;
     Analyzer:TBIAnalyzer;
-    Root,LocalGeo:TDataItem;
+    Choices:TArray<TBIMeasureChoice>;
+    Root:TDataItem;
+    Containers:TStringList;
     Folder:string;
+    function LoadContainer(const Name:string):TDataItem;
     procedure ClearView;
     procedure LoadSource(Sender:TObject);
     procedure AnalyzeTable(Sender:TObject);
@@ -25,7 +28,7 @@ type
 
 implementation
 
-uses System.SysUtils, System.IOUtils, Vcl.ExtCtrls, BI.Arrays, BI.Persist,
+uses System.SysUtils, System.IOUtils, Winapi.Messages, Vcl.ExtCtrls, BI.Arrays, BI.Persist,
      BI.Query, BI.Expression, BI.Summary, BI.Drill;
 
 type TAccess=class(TDataItem);
@@ -56,11 +59,13 @@ begin
   Caption:='TeeBI | Explorador Drill';
   Example.Hide;
   Kind.Parent.Height:=112;
+  Containers:=TStringList.Create(True);
   Analyzer:=TBIAnalyzer.Create;
   Sources:=Selector('Dades',16,195,LoadSource);
   Tables:=Selector('Taula',230,185,AnalyzeTable);
   Dims:=Selector('Dimensions',430,220,Explore);
   Measures:=Selector('Mesures i agregats',665,230,Explore);
+  Measures.Perform(CB_SETDROPPEDWIDTH,520,0);
   Folder:=ExpandFileName(ExtractFilePath(ParamStr(0))+'..\..\sampledata\');
   for FileName in TDirectory.GetFiles(Folder,'*.bi') do
     if FileExists(ChangeFileExt(FileName,'.databi')) then
@@ -74,8 +79,7 @@ destructor TExplorer.Destroy;
 begin
   Analyzer.Free;
   inherited;
-  Root.Free;
-  LocalGeo.Free;
+  Containers.Free;
 end;
 
 procedure TExplorer.ClearView;
@@ -100,39 +104,52 @@ begin
   Status.Caption:='No hi ha dimensions disponibles.';
 end;
 
+function TExplorer.LoadContainer(const Name:string):TDataItem;
+
+  procedure Resolve(const Node:TDataItem);
+  var F,Target:TDataItem;
+      Parts:TArray<string>;
+      I:Integer;
+  begin
+    for F in Node.Items.AsArray do
+    begin
+      if F.Kind=dkUnknown then Resolve(F);
+      if not TAccess(F).IMaster.Origin.StartsWith('BISamples:|',True) then Continue;
+      Parts:=TAccess(F).IMaster.Origin.Split(['|']);
+      if (Length(Parts)<3) or (Sources.Items.IndexOf(Parts[1])<0) then Continue;
+      Target:=LoadContainer(Parts[1]);
+      for I:=2 to High(Parts) do
+      begin
+        Target:=Target.Items.Find(Parts[I]);
+        if Target=nil then Break;
+      end;
+      if Target<>nil then TAccess(F).IMaster.Data:=Target;
+    end;
+  end;
+
+var Index:Integer;
+    FileName:string;
+begin
+  Index:=Containers.IndexOf(Name);
+  if Index>=0 then Exit(TDataItem(Containers.Objects[Index]));
+  FileName:=Folder+Sources.Items[Sources.Items.IndexOf(Name)];
+  result:=TPersistence.Load(FileName+'.bi');
+  // Register before following links so a return path reuses the same instance.
+  Containers.AddObject(Name,result);
+  TDataPersistence.Load(FileName+'.databi',result,False);
+  Resolve(result);
+end;
+
 procedure TExplorer.LoadSource(Sender:TObject);
-var FileName:string;
-    Table,F,G:TDataItem;
-    Part:string;
+var Table:TDataItem;
 begin
   ClearView;
   Tables.Clear;
   Dims.Clear;
   Measures.Clear;
-  FreeAndNil(Root);
-  FileName:=Folder+Sources.Text;
-  Root:=TPersistence.Load(FileName+'.bi');
-  TDataPersistence.Load(FileName+'.databi',Root,False);
-  for Table in Root.Items.AsArray do
-    if Table.AsTable then for F in Table.Items.AsArray do
-      if TAccess(F).IMaster.Origin.StartsWith('BISamples:|GEO|') then
-      begin
-        // Resolve sample links locally, without configuring a persistent store.
-        if LocalGeo=nil then
-        begin
-          LocalGeo:=TPersistence.Load(Folder+'Geo.bi');
-          TDataPersistence.Load(Folder+'Geo.databi',LocalGeo,False);
-        end;
-        G:=LocalGeo;
-        for Part in TAccess(F).IMaster.Origin.Split(['|']) do
-          if not SameText(Part,'BISamples:') and not SameText(Part,'Geo') then
-          begin
-            G:=G.Items.Find(Part);
-            if G=nil then Break;
-          end;
-        TAccess(F).IMaster.Data:=G;
-        TAccess(F).IMaster.Origin:='';
-      end;
+  Choices:=nil;
+  Containers.Clear;
+  Root:=LoadContainer(Sources.Text);
   if Root.AsTable then Tables.Items.AddObject(Root.Name,Root)
   else for Table in Root.Items.AsArray do
     if Table.AsTable then Tables.Items.AddObject(Table.Name,Table);
@@ -143,8 +160,7 @@ begin
 end;
 
 procedure TExplorer.AnalyzeTable(Sender:TObject);
-var Table,F,D:TDataItem;
-    Info:TBIFieldAnalysis;
+var Table,F:TDataItem;
 
   procedure AddDimension(Field:TDataItem);
   var S:string;
@@ -160,24 +176,11 @@ begin
   Table:=Item(Tables);
   Dims.Clear;
   Measures.Clear;
-  for F in Table.Items.AsArray do
-  begin
-    Info:=Analyzer.Analyze(F);
-    if Info.HasAggregate then
-      Measures.Items.AddObject(Info.Aggregate.ToString+'('+F.Name+')',F);
-    if Info.Role in [frDimension,frTime] then AddDimension(F);
-  end;
-  for F in Table.Items.AsArray do
-    if Analyzer.Analyze(F).Role=frRelation then
-      for D in TBIDrill.MasterDimensions(F) do
-        if Analyzer.Analyze(D).Role in [frDimension,frTime] then AddDimension(D);
+  for F in Analyzer.Dimensions(Table) do AddDimension(F);
   if Dims.Items.Count=0 then
     for F in Table.Items.AsArray do
       if Analyzer.Analyze(F).Role=frRelation then
         Dims.Items.AddObject(F.Name+' (clau)',F);
-  Measures.Items.AddObject('Count(*)',Table);
-  Measures.ItemIndex:=Measures.Items.IndexOfObject(Analyzer.BestMeasure(Table).Field);
-  if Measures.ItemIndex<0 then Measures.ItemIndex:=Measures.Items.Count-1;
   if Dims.Items.Count=0 then Exit;
   Dims.ItemIndex:=Dims.Items.IndexOf('OrderDate');
   if Dims.ItemIndex<0 then Dims.ItemIndex:=0;
@@ -186,18 +189,29 @@ end;
 
 procedure TExplorer.Explore(Sender:TObject);
 var Q:TBIQuery;
-    D,M:TDataItem;
+    D,Table,Best:TDataItem;
+    Capacity,I,Matched:Integer;
+    Choice:TBIMeasureChoice;
 begin
   ClearView;
   if Dims.ItemIndex<0 then Exit;
   D:=Item(Dims);
-  M:=Item(Measures);
+  if Sender<>Measures then
+  begin
+    Table:=Item(Tables);
+    Choices:=Analyzer.Measures(Table,D);
+    Measures.Clear;
+    for Choice in Choices do Measures.Items.AddObject(Choice.Caption,Choice.Field);
+    Best:=Analyzer.BestMeasure(Table).Field;
+    if Best<>nil then Measures.ItemIndex:=Measures.Items.IndexOfObject(Best);
+    if Measures.ItemIndex<0 then Measures.ItemIndex:=Measures.Items.IndexOfObject(Table);
+  end;
+  if Measures.ItemIndex<0 then Exit;
   Q:=TBIQuery.Create(nil);
   try
     Q.Dimensions.Add(D);
     if D.Kind=dkDateTime then Q.Dimensions[0].DatePart:=Analyzer.Analyze(D).DatePart;
-    if M=Item(Tables) then Q.Measures.Add(M,TAggregate.Count)
-    else Q.Measures.Add(M,Analyzer.Analyze(M).Aggregate);
+    Choices[Measures.ItemIndex].Apply(Q);
     Q.RemoveMissing.Rows:=True;
     Drill:=TBIDrill.Create(Q);
   finally
@@ -209,7 +223,10 @@ begin
     Exit;
   end;
   Route:=nil;
-  SetLength(Selected,4*Dims.Items.Count+1);
+  Capacity:=0;
+  for Table in TBIDrill.UniqueTables(Choices[Measures.ItemIndex].Fact) do
+    Inc(Capacity,Table.Items.Count);
+  SetLength(Selected,4*Capacity+1);
   SetLength(Path,Length(Selected));
   SetLength(Route,Length(Selected)+1);
   Route[0]:=D;
@@ -217,6 +234,16 @@ begin
   ChartTitle:=Measures.Text;
   Kind.Enabled:=True;
   Display;
+  Choice:=Choices[Measures.ItemIndex];
+  if (Choice.Field=Choice.Fact) and (D.Parent<>Choice.Fact) then
+  begin
+    Matched:=0;
+    for I:=0 to Drill.Data.Count-1 do
+      Inc(Matched,Round(Drill.Data.Items[1].NumberAt(I)));
+    if Matched<Choice.Fact.Count then
+      Status.Caption:=Format('%d de %d files sense valor per a aquesta dimensió.',
+                             [Choice.Fact.Count-Matched,Choice.Fact.Count]);
+  end;
 end;
 
 procedure TExplorer.UpdateTargets;
@@ -229,7 +256,12 @@ begin
   for F in Drill.Candidates(Route[L],Selected[L]) do
   begin
     I:=Dims.Items.IndexOfObject(F);
-    if I<0 then Continue;
+    if I<0 then
+    begin
+      if Analyzer.Analyze(F).Role in [frDimension,frTime] then
+        Target.Items.AddObject(F.Parent.Name+'.'+F.Name,F);
+      Continue;
+    end;
     if (F=Route[L]) and (F.Kind=dkDateTime) and (L<=High(Periods)) then
       Target.Items.AddObject(Periods[L],F)
     else Target.Items.AddObject(Dims.Items[I],F);

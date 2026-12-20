@@ -427,8 +427,11 @@ function TBIQuery.CreateProvider:TDataProvider;
       begin
         if tmp.Expression=nil then
            tmpMeasure:=ASum.Measures.Add(tmp.RealData,tmp.Aggregate)
+        else if tmp.Expression is TDataItemExpression then
+           tmpMeasure:=ASum.Measures.Add(tmp.Expression,tmp.Aggregate)
         else
-           tmpMeasure:=ASum.Measures.Add(tmp.Expression,tmp.Aggregate);
+           // The summary owns non-field expressions. Keep the query reusable.
+           tmpMeasure:=ASum.Measures.Add(TExpression.Clone(tmp.Expression),tmp.Aggregate);
 
         tmpMeasure.Calculation:=tmp.Measure.Calculation;
         tmpMeasure.Missing:=tmp.Measure.Missing;
@@ -1389,10 +1392,14 @@ end;
 
 procedure TQueryMeasure.Assign(Source: TPersistent);
 begin
-  if Source is TQueryMeasure then
-     FMeasure.Assign(TQueryMeasure(Source).FMeasure);
-
+  if Source=Self then Exit;
+  // SetData initializes a field expression. Copy the actual formula last.
   inherited;
+  if Source is TQueryMeasure then
+  begin
+    FMeasure.Expression:=nil;
+    FMeasure.Assign(TQueryMeasure(Source).FMeasure);
+  end;
 end;
 
 function TQueryMeasure.GetAggregate: TAggregate;

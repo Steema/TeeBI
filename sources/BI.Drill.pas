@@ -34,13 +34,14 @@ type
     function GetQuery:TBIQuery;
     function SingleDimension:TDataItem;
     function DimensionTables(const ADimension:TDataItem):TDataArray;
-    class function UniqueTables(const Fact:TDataItem):TDataArray; static;
     function GetData:TDataItem;
   public
     constructor Create(const AQuery:TBIQuery); overload;
     constructor Create(const AData:TDataItem; const ATables:TDataArray=nil); overload;
     destructor Destroy; override;
 
+    class function UniqueTables(const Fact:TDataItem):TDataArray; static;
+    class function DetailTables(const Table:TDataItem; const DimensionField:TDataItem=nil):TDataArray; static;
     class function MasterDimensions(const AKey:TDataItem):TDataArray; static;
     class function MasterGroups(const AKey,AField:TDataItem;
       const ARows:TCursorIndex):TArray<TCursorIndex>; static;
@@ -197,19 +198,34 @@ begin
       end;
 end;
 
+function CompatibleKeys(const A,B:TDataItem):Boolean;
+begin
+  result:=(A.Kind=B.Kind) or (A.Kind.IsNumeric and B.Kind.IsNumeric);
+end;
+
 class function TBIDrill.UniqueTables(const Fact:TDataItem):TDataArray;
 var Seen,Ambiguous:TDataArray;
 
   // Visit at most twice. A second path also makes all its ancestors ambiguous.
   procedure Visit(const Table:TDataItem);
-  var Field,Key:TDataItem;
+  var Field,Key,Parent:TDataItem;
+      Parents,Keys,Invalid:TDataArray;
   begin
     if (Table=nil) or not Table.AsTable or Ambiguous.Exists(Table) then Exit;
     if Seen.Exists(Table) then Ambiguous.Add(Table) else Seen.Add(Table);
     for Field in Table.Items.AsArray do
     begin
       Key:=Field.Master;
-      if (Key<>nil) and (Key.Kind=Field.Kind) then Visit(Key.Parent);
+      if Key=nil then Continue;
+      Parent:=Key.Parent;
+      if Keys.Exists(Key) or not CompatibleKeys(Field,Key) then Invalid.Add(Parent);
+      Keys.Add(Key);
+      if not Parents.Exists(Parent) then Parents.Add(Parent);
+    end;
+    for Parent in Parents do
+    begin
+      Visit(Parent);
+      if Invalid.Exists(Parent) then Visit(Parent);
     end;
   end;
 
@@ -219,6 +235,37 @@ begin
   Visit(Fact);
   for Table in Seen do
       if not Ambiguous.Exists(Table) then result.Add(Table);
+end;
+
+// Include the selected table first, then its details in breadth-first order.
+// Validate the whole path from each fact, including any external dimension.
+class function TBIDrill.DetailTables(const Table,DimensionField:TDataItem):TDataArray;
+var Queue,Reachable:TDataArray;
+    Fact,Child,Field:TDataItem;
+    I:Integer;
+begin
+  result:=nil;
+  if (Table=nil) or not Table.AsTable then Exit;
+  Queue.Add(Table);
+  I:=0;
+  while I<Length(Queue) do
+  begin
+    Fact:=Queue[I];
+    Inc(I);
+    Reachable:=UniqueTables(Fact);
+    if not Reachable.Exists(Table) or
+       ((DimensionField<>nil) and not Reachable.Exists(DimensionField.Parent)) then Continue;
+    result.Add(Fact);
+    if Table.Parent<>nil then
+      for Child in Table.Parent.Items.AsArray do
+        if Child.AsTable and not Queue.Exists(Child) then
+          for Field in Child.Items.AsArray do
+            if (Field.Master<>nil) and (Field.Master.Parent=Fact) then
+            begin
+              Queue.Add(Child);
+              Break;
+            end;
+  end;
 end;
 
 class function TBIDrill.MasterDimensions(const AKey:TDataItem):TDataArray;
@@ -413,7 +460,7 @@ var Source:TDataItem;
       if Master=nil then
          Continue;
       Parent:=Master.Parent;
-      if Keys.Exists(Master) or (Field.Kind<>Master.Kind) or (Parent=nil) then
+      if Keys.Exists(Master) or not CompatibleKeys(Field,Master) or (Parent=nil) then
       begin
         Routes:=2;
         Break;
@@ -512,7 +559,7 @@ begin
     if (Master=nil) or (Master.Parent<>Source) then
        Continue;
     I:=Masters.IndexOf(Master);
-    if (I<0) or (Details[I]<>nil) or (Field.Kind<>Master.Kind) or
+    if (I<0) or (Details[I]<>nil) or not CompatibleKeys(Field,Master) or
        (Field.Kind=dkUnknown) then
        Exit;
     Details[I]:=Field;

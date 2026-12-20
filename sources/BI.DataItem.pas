@@ -1743,6 +1743,13 @@ begin
   tmpMaster:=Master;
 
   tmpMaster.Load;
+  if Kind.IsNumeric and tmpMaster.Kind.IsNumeric and
+     ((Kind<>tmpMaster.Kind) or not (Kind in [dkInt32,dkInt64])) then
+  begin
+    // Resolve through the master's map, retaining original row positions.
+    IMaster.Index:=CreateIndexMulti([Self]);
+    Exit;
+  end;
   tmpMaster.Stats;
 
   // Note: "tmpMaster.Unique" condition is very important for speed reasons,
@@ -1772,7 +1779,10 @@ begin
   case Kind of
    dkInt32: result:=TInt32Map(AMap).Find(Int32Data[ARow],AIndex);
    dkInt64: result:=TInt64Map(AMap).Find(Int64Data[ARow],AIndex);
-    dkText: result:=TTextMap(AMap).Find(TextData[ARow],AIndex);
+    dkSingle: result:=TSingleMap(AMap).Find(SingleData[ARow],AIndex);
+   dkDouble: result:=TDoubleMap(AMap).Find(DoubleData[ARow],AIndex);
+   dkExtended: result:=TExtendedMap(AMap).Find(ExtendedData[ARow],AIndex);
+   dkText: result:=TTextMap(AMap).Find(TextData[ARow],AIndex);
   else
     result:=False;
   end;
@@ -1898,6 +1908,44 @@ begin
   end;
 end;
 
+function FindKey(const Detail,Master:TDataItem; const Row:TInteger;
+                 out Bin:TNativeInteger):Boolean;
+var V:Extended;
+    S:Single;
+    D:Double;
+begin
+  if Detail.Missing[Row] then Exit(False);
+  if Detail.Kind=Master.Kind then Exit(Detail.FindMapRow(Master.DataMap,Row,Bin));
+  result:=False;
+  if not (Detail.Kind.IsNumeric and Master.Kind.IsNumeric) then Exit;
+
+  // Never truncate an out-of-range key or round it to a neighbouring key.
+  if Detail.Kind=dkInt64 then
+  begin
+    V:=Detail.Int64Data[Row];
+    if (V>=9223372036854775808.0) or (Trunc(V)<>Detail.Int64Data[Row]) then Exit;
+  end
+  else if Detail.Kind=dkExtended then V:=Detail.ExtendedData[Row]
+  else V:=Detail.NumberAt(Row);
+  case Master.Kind of
+    dkInt32: if (V>=Low(Integer)) and (V<=High(Integer)) and (Frac(V)=0) then
+                result:=TInt32Map(Master.DataMap).Find(Trunc(V),Bin);
+    dkInt64: if (V>=Low(Int64)) and (V<9223372036854775808.0) and (Frac(V)=0) then
+                result:=TInt64Map(Master.DataMap).Find(Trunc(V),Bin);
+    dkSingle: if Abs(V)<=3.4028234663852886E38 then
+              begin
+                S:=V;
+                if S=V then result:=TSingleMap(Master.DataMap).Find(S,Bin);
+              end;
+    dkDouble: if Abs(V)<=1.7976931348623157E308 then
+              begin
+                D:=V;
+                if D=V then result:=TDoubleMap(Master.DataMap).Find(D,Bin);
+              end;
+    dkExtended: result:=TExtendedMap(Master.DataMap).Find(V,Bin);
+  end;
+end;
+
 // Returns the position in BitIndex that corresponds to all Items
 function TIndexHelper.SearchIndex(const AIndex: TInteger): TInteger;
 var tmp : TNativeInteger;
@@ -1906,7 +1954,7 @@ begin
   result:=0;
 
   for t:=0 to High(Details) do
-      if Details[t].FindMapRow(Masters[t].DataMap,AIndex,tmp) then
+      if FindKey(Details[t],Masters[t],AIndex,tmp) then
          Inc(result,Multi[t]*tmp)
       else
          Exit(-1);
@@ -1920,7 +1968,7 @@ begin
   result:=0;
 
   for t:=0 to High(Masters) do
-      if not Masters[t].Missing[ARow] then // <-- investigate, is this ok ?
+      if Masters[t].Missing[ARow] then Exit(-1) else
       begin
         if Masters[t].FindMapRow(ARow,tmp) then
            Inc(result,Multi[t]*tmp)
@@ -1992,7 +2040,10 @@ begin
       BitIndex[t]:=-1;
 
   for t:=0 to AMaster-1 do
-      BitIndex[IndexOfRow(t)]:=t;
+  begin
+    tmp:=IndexOfRow(t);
+    if tmp>=0 then BitIndex[tmp]:=t;
+  end;
 
   result.Resize(ADetail);
 
