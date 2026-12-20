@@ -1,0 +1,59 @@
+{
+  "id": "root",
+  "direction": "vertical",
+  "size": 100,
+  "children": [
+    {
+      "id": "filters",
+      "direction": "horizontal",
+      "size": 18,
+      "children": [
+        {
+          "id": "filter0",
+          "direction": "vertical",
+          "size": 100,
+          "children": [
+          ],
+          "contentKind": "data",
+          "controlType": "select",
+          "title": "Continent",
+          "field": {
+            "name": "Continent",
+            "path": [
+              "country",
+              "Continent"
+            ],
+            "kind": "Text",
+            "source": {
+              "folder": "_sample_DBDemos|country",
+              "userId": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "views",
+      "direction": "horizontal",
+      "size": 82,
+      "children": [
+        {
+          "id": "chart",
+          "direction": "vertical",
+          "size": 60,
+          "children": [
+          ],
+          "url": "/bi/?folder=_sample_DBDemos%7Ccountry&rows=%5B%7B%22field%22%3A%22Name%22%2C%22path%22%3A%5B%22country%22%2C%22Name%22%5D%2C%22kind%22%3A%22Text%22%2C%22direccio%22%3A%22vertical%22%7D%5D&measures=%5B%7B%22field%22%3A%22Population%22%2C%22path%22%3A%5B%22country%22%2C%22Population%22%5D%2C%22kind%22%3A%22Double%22%2C%22operation%22%3A%22sum%22%7D%5D&format=.png"
+        },
+        {
+          "id": "table",
+          "direction": "vertical",
+          "size": 40,
+          "children": [
+          ],
+          "url": "/bi/?folder=_sample_DBDemos%7Ccountry&rows=%5B%7B%22field%22%3A%22Name%22%2C%22path%22%3A%5B%22country%22%2C%22Name%22%5D%2C%22kind%22%3A%22Text%22%2C%22direccio%22%3A%22vertical%22%7D%5D&measures=%5B%7B%22field%22%3A%22Population%22%2C%22path%22%3A%5B%22country%22%2C%22Population%22%5D%2C%22kind%22%3A%22Double%22%2C%22operation%22%3A%22sum%22%7D%5D&format=table"
+        }
+      ]
+    }
+  ]
+}

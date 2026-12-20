@@ -1,0 +1,51 @@
+--- a/layout.php
++++ b/layout.php
+@@ -885,7 +885,7 @@
+ }
+ 
+ function saveState() {
+-    if (isPublicDesign) return;
++    if (isPublicDesign || urlLayout) return;
+     try {
+         localStorage.setItem(STORAGE_KEY, JSON.stringify(layoutData));
+     } catch (e) {}
+@@ -923,7 +923,38 @@
+     }, 350);
+ }
+ 
+-let layoutData = databaseLayout || (isPublicDesign ? null : loadState()) || JSON.parse(JSON.stringify(defaultLayout));
++function readUrlLayout() {
++    const params = new URLSearchParams(location.search);
++    if (isPublicDesign || params.has('id') || !params.has('json')) return null;
++    const ids = new Set();
++    function valid(n) {
++        if (!n || typeof n.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(n.id) || ids.has(n.id)) return false;
++        ids.add(n.id);
++        if (!['horizontal','vertical'].includes(n.direction) || !Number.isFinite(n.size) || n.size <= 0 || n.size > 100) return false;
++        if (!Array.isArray(n.children) || !n.children.every(valid)) return false;
++        if (n.url !== undefined) {
++            if (typeof n.url !== 'string' || !n.url.startsWith('/bi/?') || /["'<>\\\s]/.test(n.url)) return false;
++            const u = new URL(n.url, location.origin);
++            if (!['table','.png','.jpg','.jpeg'].includes(u.searchParams.get('format'))) return false;
++            for (const key of u.searchParams.keys()) {
++                if (!['folder','user_id','rows','measures','format'].includes(key)) return false;
++            }
++        }
++        return n.contentKind === undefined || (n.contentKind === 'data' && typeof n.field?.name === 'string' && Array.isArray(n.field.path));
++    }
++    if (location.href.length > 8000) throw new Error('URL too long');
++    const node = JSON.parse(params.get('json'));
++    if (!valid(node)) throw new Error('Invalid layout');
++    return node;
++}
++let urlLayout;
++try {
++    urlLayout = readUrlLayout();
++} catch (error) {
++    document.getElementById('canvas-container').textContent = 'JSON incorrecte o enllaç massa llarg.';
++    throw error;
++}
++let layoutData = urlLayout || databaseLayout || (isPublicDesign ? null : loadState()) || JSON.parse(JSON.stringify(defaultLayout));
+ let isEditing = false;
+ let activeResizeObservers = [];
+ let activeBiResizeTimers = new Set();
