@@ -89,7 +89,7 @@ English table names follow the existing schema. Name uses local spelling where a
 
 | Entity | Table | Coverage |
 | --- | --- | --- |
-| Greenland | Municipalities | 5 municipalities. Excludes areas outside municipalities. |
+| Greenland | Municipalities | 5 municipalities and one aggregate of unincorporated areas. |
 | Bolivia | Departments | 9 departments |
 | Uruguay | Departments | 19 departments |
 | Paraguay | Departments | 17 departments and Asunción |
@@ -154,3 +154,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Map Explorer correspondence
+
+- Countries uses [UN M49 and ISO identifiers](https://unstats.un.org/unsd/methodology/m49/) for TF, HM, PN, GS, SH, TL and WF. MapFeatures stores two labels from the TeeChart World layer, Indian Ocean Territories and Siachen Glacier. Its IDs are internal and imply no country assignment.
+- Australia / MapAreas indexes the 1,395 main shapes in the legacy TeeChart Australia Counties layer. MAP-AU- plus the main shape index is a local key, not an administrative code. CountyCode and State are blank for the 931 shapes without a source code. The original Counties table is unchanged. AU-AS and AU-CR in Lands are legacy map keys, not ISO 3166-2 codes.
+- China / Prefectures uses the legacy map labels. Hubei and Xinjiang distinguish the two Shengzhixia xingzhengdanwei records. Guangxi and Shaanxi distinguish the two Yulin Diqu records. Macau fills the previously empty final record, linked to CN-92. This is a legacy map grouping, not a statement of administrative rank.
+- Greenland / Municipalities includes the map aggregate for unincorporated areas under the internal key MAP-GL-UNINC. Its Type distinguishes it from municipalities.
+- USA / Counties uses [US Census Bureau changes](https://www.census.gov/content/dam/Census/newsroom/press-kits/2016/20161205_acs5yr_webinar_slidesw.pdf) for Oglala Lakota County (46113 to 46102) and Kusilvak Census Area (02270 to 02158). FIPS values are stored as integers.
