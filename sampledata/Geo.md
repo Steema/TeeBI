@@ -109,6 +109,32 @@ OCHA Common Operational Datasets via HDX, [CC BY 3.0 IGO](https://creativecommon
 
 [Uruguay IDE](https://visualizador.ide.uy/geonetwork/static/api/records/82c71a84-97ac-4cf1-8ac9-c0296b2383ad), municipios_20250507, Corte Electoral, [Licencia de Datos Abiertos de Uruguay](https://www.gub.uy/agencia-gobierno-electronico-sociedad-informacion-conocimiento/sites/agencia-gobierno-electronico-sociedad-informacion-conocimiento/files/documentos/publicaciones/licencia_de_datos_abiertos_0.pdf). 136 municipalities with cod_muni identifiers and normalized capitalization. Non-municipal areas are omitted.
 
+### Guyana and Suriname
+
+Guyana (10 regions) and Suriname (10 districts) use ISO 3166-2 identifiers and names from pycountry. Geometry from [World Bank Official Boundaries](https://datacatalog.worldbank.org/search/dataset/0038272/world-bank-official-boundaries), WB_GAD_ADM1, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), simplified with shared borders preserved.
+
+### Papua New Guinea and Central America
+
+Papua New Guinea (22), Belize (6), Costa Rica (7), Guatemala (22), Honduras (18), Nicaragua (17), Panama (13) and El Salvador (14) use ISO 3166-2 identifiers and names from pycountry. Geometry from [World Bank Official Boundaries](https://datacatalog.worldbank.org/search/dataset/0038272/world-bank-official-boundaries), WB_GAD_ADM1, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), simplified with shared borders preserved.
+
+Papua New Guinea includes Bougainville and the National Capital District. Nicaragua includes both autonomous regions. Panama follows the 10 provinces and three indigenous regions of this source. Naso Tjër Di (PA-NT) is not separately delineated.
+
+### Caribbean, Africa and Middle East
+
+The following layers use [World Bank Official Boundaries](https://datacatalog.worldbank.org/search/dataset/0038272/world-bank-official-boundaries), WB_GAD_ADM1, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Shared boundaries are simplified for display.
+
+Antigua and Barbuda (8), Bahamas (32), Cuba (16), Dominican Republic (32), Haiti (10), Jamaica (14), Saint Kitts and Nevis (14), Barbados (11), Grenada (7), Saint Lucia (10), Trinidad and Tobago (15), Saint Vincent and the Grenadines (6), Dominica (10), US Virgin Islands (3), Angola (21), Burundi (5), Botswana (10), Ivory Coast (14), DR Congo (26), Republic of the Congo (12), Djibouti (6), Guinea (8), Gambia (8), Guinea Bissau (9), Liberia (15), Madagascar (24), Mozambique (11), Mauritania (15), Malawi (3), Niger (8), Sudan (18), South Sudan (12), Sierra Leone (5), Somalia (18), Chad (23), Cabo Verde (22), Comoros (3), Afghanistan (34), Iran (31), Iraq (18), Jordan (12), Kuwait (6), Lebanon (8), Oman (11), Syria (14), Yemen (22), Turks and Caicos Islands (6).
+
+These are source snapshots. Iraq has 18 governorates in this edition, without a separate Halabja. South Sudan includes two administrative areas alongside the states. Botswana uses the district layer. Group titles describe the main subdivision type. The Type field distinguishes exceptions.
+
+Additional layers via OCHA HDX, [CC BY 3.0 IGO](https://creativecommons.org/licenses/by/3.0/igo/), simplified and linked to Geo. No endorsement implied.
+
+* [Palestine](https://data.humdata.org/dataset/cod-ab-pse), Palestinian Authority Ministry of Planning, 16 governorates (ADM2). Latrun is not assigned to a governorate.
+* [Qatar](https://data.humdata.org/dataset/cod-ab-qat), Qatar Planning and Statistics Authority, eight municipalities.
+* [Bahrain](https://data.humdata.org/dataset/cod-ab-bhr), Bahrain Ministry of Municipalities Affairs & Urban Planning, four governorates.
+
+Names and codes use ISO 3166-2 via pycountry where matched. Angola, Burundi, Gambia, Madagascar, South Sudan, the US Virgin Islands and the Turks and Caicos Islands use source identifiers prefixed with the country code and -WB- instead of ISO subdivision codes.
+
 ### Source license notices
 
 The MIT License (MIT)
