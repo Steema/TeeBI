@@ -6,13 +6,14 @@ object Explorer: TExplorer
   ClientWidth = 1180
   Color = clWhite
   Constraints.MinHeight = 500
-  Constraints.MinWidth = 850
+  Constraints.MinWidth = 976
   Font.Charset = DEFAULT_CHARSET
   Font.Color = 4336670
   Font.Height = -15
   Font.Name = 'Segoe UI'
   Position = poScreenCenter
   OnCreate = FormCreate
+  OnDestroy = FormDestroy
   object Sidebar: TPanel
     Left = 0
     Top = 0
@@ -160,6 +161,24 @@ object Explorer: TExplorer
       Color = 16316148
       ParentBackground = False
       TabOrder = 1
+      DesignSize = (
+        852
+        50)
+      object Language: TComboBox
+        Left = 720
+        Top = 11
+        Width = 118
+        Height = 28
+        Style = csDropDownList
+        Anchors = [akTop, akRight]
+        ItemIndex = 0
+        TabOrder = 5
+        Text = 'English'
+        OnChange = LanguageChange
+        Items.Strings = (
+          'English'
+          'Catal'#224)
+      end
       object WorldButton: TButton
         Left = 14
         Top = 8
@@ -210,6 +229,80 @@ object Explorer: TExplorer
         OnClick = SearchChange
       end
     end
+    object Pages: TPageControl
+      Left = 0
+      Top = 50
+      Width = 852
+      Height = 632
+      ActivePage = MapTab
+      Align = alClient
+      TabOrder = 2
+      OnChange = PagesChange
+      object MapTab: TTabSheet
+        Caption = 'Mapa'
+      end
+      object GeoTab: TTabSheet
+        Caption = 'Geo'
+        object GeoBar: TPanel
+          Left = 0
+          Top = 0
+          Width = 844
+          Height = 76
+          Align = alTop
+          BevelOuter = bvNone
+          TabOrder = 0
+          DesignSize = (
+            844
+            76)
+          object GeoInfo: TLabel
+            Left = 10
+            Top = 46
+            Width = 820
+            Height = 22
+            Anchors = [akLeft, akTop, akRight]
+            AutoSize = False
+            EllipsisPosition = epEndEllipsis
+          end
+          object GeoTables: TComboBox
+            Left = 10
+            Top = 9
+            Width = 566
+            Height = 28
+            Style = csDropDownList
+            Anchors = [akLeft, akTop, akRight]
+            DropDownCount = 24
+            TabOrder = 0
+            OnChange = GeoTableChange
+          end
+          object GeoSearch: TEdit
+            Left = 586
+            Top = 9
+            Width = 248
+            Height = 28
+            Anchors = [akTop, akRight]
+            TabOrder = 1
+            TextHint = 'Cerca a qualsevol columna'
+            OnChange = GeoTableChange
+          end
+        end
+        object GeoGrid: TDrawGrid
+          Left = 0
+          Top = 76
+          Width = 844
+          Height = 520
+          Align = alClient
+          DefaultColWidth = 160
+          DefaultRowHeight = 28
+          FixedCols = 0
+          Options = [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goColSizing, goRowSelect, goThumbTracking]
+          TabOrder = 1
+          OnClick = GeoClick
+          OnDrawCell = GeoDrawCell
+          OnSelectCell = GeoSelectCell
+        end
+      end
+    end
+
     object Detail: TPanel
       Left = 0
       Top = 682

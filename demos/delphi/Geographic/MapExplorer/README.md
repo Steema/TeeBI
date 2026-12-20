@@ -4,13 +4,23 @@ Map Explorer is a Delphi VCL demo for browsing TeeChart maps, inspecting polygon
 
 ## Build the demo
 
-1. Open `MapExplorer.dproj` in Delphi. Use a TeeChart Pro version that includes `wmSpainMunicipalities`, `wmPolandMunicipalities`, `wmEU27`, and `wmG20Countries`.
+1. Open `MapExplorer.dproj` in Delphi. Use matching TeeChart Pro and TeeBI sources. The project includes the repository’s `sources` directory in its unit search path.
 2. If you build TeeChart from source, regenerate the units with the updated TeeRecompile. Add the generated `VCL` directory to the unit search, include, and resource paths. Also add `VCL\TeeWorld` to the resource path (`-R`).
 3. Keep `MapHierarchy.inc` alongside `MapExplorerForm.pas`. Build and run the project.
 
+## Explore Geo data
+
+The **Map** tab opens in English. Use the language selector in the toolbar to switch to Catalan for the current session. Names from the map gallery and Geo data retain their source spelling. Switch to **Geo** to inspect the records for the current entity list. The first option in the table selector follows the map, including the selected administrative area and sidebar search. Select a row to highlight its polygon on the map. Selecting a sidebar entry moves the grid to the matching row.
+
+The linked grid keeps the list order. It matches records by identifier, or by name for the legacy China prefecture layer. A missing or ambiguous match is marked **No record**. Choose a table directly to browse every record, including administrative levels without a map. The search box above the grid filters across all columns. Select **Map selection** to resume following the map.
+
+Use the latest Geo pair for full coverage. The legacy Australia Counties map uses Australia / MapAreas. Its internal IDs refer to the main shape index and are checked against the shape name. Rebuild this table if the legacy geometry order changes. Australia / Counties remains available separately. The China layer distinguishes repeated names using the parent province and shape location. World includes two non-country records from MapFeatures. Their country-only fields stay blank.
+
+Geo data loads on first use. Keep the matching `Geo.bi` and `Geo.databi` files beside the executable or in the repository’s `sampledata` folder. The map viewer works without these files. The grid is read-only. The sidebar CSV button exports the map list.
+
 ## Browse maps
 
-The viewer opens on **World**. Countries with their own maps appear in blue and have an arrow in the list. Countries without a map appear in grey. Use the checkbox to list only countries with maps.
+The viewer opens on **World**. Hover over a polygon to see its name. The hand cursor marks clickable areas. Countries with their own maps appear in blue and have an arrow in the list. Countries without a map appear in grey. Use the checkbox to list only countries with maps.
 
 Double-click a country on the map or in the list to open its main map. The map selector and map search then show only that country's layers. Use **Back to World** to restore the full gallery. The **Borders** checkbox controls the series pen and retains its setting when you switch maps.
 
@@ -47,8 +57,18 @@ Administrative divisions follow the TeeBI Geo dataset. District coverage in Indi
 
 Include `TeeRegionalMaps.md` with distributions. It contains the sources and notices for the regional layers.
 
+## Geo coverage audit
+
+The reverse audit compares Geo rows with the main polygons linked in Map Explorer. A match means there is a selectable entry for that record at the same level. It does not certify boundary accuracy or imply that a country has its own subdivision layer. Multipart polygons count once. Country groups and alternative views share records.
+
+- [GeoCoverage.csv](GeoCoverage.csv) summarizes 173 geographic tables. China and South Korea type lists, USA population data, continents, and non-country map features are outside this comparison. Australian counties are matched through MapAreas.CountyCode.
+- [GeoPartialLayers.csv](GeoPartialLayers.csv) lists 81 unmatched entries in 13 partially covered tables.
+- [GeoMissingLevels.zip](GeoMissingLevels.zip) contains a UTF-8 CSV with the 98,333 rows in the 15 tables without a dedicated layer. Import codes as text to preserve leading zeroes.
+
+The municipality layers for Belgium and Colombia only include matching source codes. Belgium omits Bastenaken (Bastogne) and Bertogne because the source groups them under one code. Colombia omits Nuevo Belén de Bajirá because the source lacks a separate polygon. See TeeRegionalMaps.md for attribution and other differences.
+
 ## Run the checks
 
-Compile `MapExplorerChecks.dpr` with the same paths as Map Explorer and run the resulting executable. The checks render the gallery, verify country groups, simulate clicks at known coordinates, and test navigation between levels.
+Compile `MapExplorerChecks.dpr` with the same paths as Map Explorer. Make the Geo files available as described above. The checks open each Geo table and compare the linked grid with the map list. The checks render the gallery, verify country groups, simulate clicks at known coordinates, and test navigation between levels.
 
 At Girona, the checks expect municipality code `170792`, county code `20` for Gironès, and vegueria code `02` for Girona. A failed check returns a nonzero exit code.

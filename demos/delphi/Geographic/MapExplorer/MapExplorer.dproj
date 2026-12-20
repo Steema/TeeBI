@@ -10,6 +10,7 @@
     <Platform Condition="'$(Platform)'==''">Win32</Platform>
     <TargetedPlatforms>3</TargetedPlatforms>
     <DCC_Namespace>System;Winapi;System.Win;Vcl;Vcl.Imaging;Data;Xml;VCLTee;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_UnitSearchPath>..\..\..\..\sources;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
     <DCC_DcuOutput>.\$(Platform)\$(Config)</DCC_DcuOutput>
     <DCC_ExeOutput>$(DCC_DcuOutput)</DCC_ExeOutput>
   </PropertyGroup>

@@ -1,4 +1,4 @@
-program MapExplorerChecks;
+﻿program MapExplorerChecks;
 
 {$APPTYPE CONSOLE}
 
@@ -29,6 +29,13 @@ begin
   Chart.Draw(Bitmap.Canvas,Rect(0,0,Bitmap.Width,Bitmap.Height));
   X:=Series.CalcXPosValue(Lon);
   Y:=Series.CalcYPosValue(Lat);
+  if Code='35' then
+  begin
+    Chart.Perform(WM_MOUSEMOVE,0,MakeLParam(X,Y));
+    Check(Chart.Hint=Series.Shapes.ByCode[Code].Text,'Canary Islands tooltip');
+    // Simulate the paint message after hover on the offscreen chart.
+    Chart.Draw(Bitmap.Canvas,Rect(0,0,Bitmap.Width,Bitmap.Height));
+  end;
   Chart.OnMouseDown(Chart,mbLeft,[],X,Y);
   Chart.OnMouseUp(Chart,mbLeft,[],X,Y);
   K:=Explorer.Entities.ItemIndex;
@@ -77,6 +84,7 @@ var
 begin
   with Explorer do
   begin
+    Check((Language.ItemIndex=0) and (MapTab.Caption='Map'),'Default English');
     Check(Series.Map=wmWorld,'Initial map');
     Check(Series.Pen.Visible,'Initial borders');
     Total:=Entities.Count;
@@ -97,6 +105,11 @@ begin
     Chart.TabStop:=False;
     Chart.Hover.Visible:=True;
     Chart.Perform(WM_MOUSEMOVE,0,MakeLParam(X,Y));
+    Check(Chart.Hint=Series.Shapes.ByCode['ES'].Text,'Country tooltip: '+Chart.Hint);
+    Check(Chart.Cursor=crHandPoint,'Hand cursor');
+    Chart.Perform(WM_MOUSEMOVE,0,MakeLParam(1,1));
+    Check(Chart.Cursor<>crHandPoint,'Cursor outside polygon');
+    Check(Chart.Hint='','Stale tooltip outside polygon');
     // The offscreen chart may not track the mouse, so seed the real polygon index.
     Series.Selected.HoverIndex:=Series.Shapes.ByCode['ES'].Index;
     Check(Series.Selected.HoverIndex>=0,'World hover over Spain');
@@ -153,6 +166,16 @@ procedure CheckHierarchy;
 begin
   with Explorer do
   begin
+    Choose(wmBelgiumProvinces);
+    Search.Text:='BE-BRU';
+    EntitiesDblClick(nil);
+    Check((Series.Map=wmBelgiumMunicipalities) and (Entities.Count=19),'Brussels municipalities');
+    BackButton.Click;
+    Choose(wmColombiaDepartments);
+    Search.Text:='05';
+    EntitiesDblClick(nil);
+    Check((Series.Map=wmColombiaMunicipalities) and (Entities.Count=125),'Antioquia municipalities');
+    BackButton.Click;
     Choose(wmCataloniaVegueries);
     OpenAt(2.824,41.984);
     Check((Series.Map=wmCataloniaComarques) and (Entities.Count=7),'Girona counties');
@@ -200,6 +223,62 @@ begin
   end;
 end;
 
+procedure CheckGeo;
+var I: Integer;
+begin
+  with Explorer do
+  begin
+    Pages.ActivePage:=GeoTab;
+    PagesChange(nil);
+    Check(GeoGrid.Visible and (GeoGrid.RowCount>200),GeoInfo.Caption);
+    GeoTables.ItemIndex:=GeoTables.Items.IndexOf('Algeria / Provinces');
+    Check(GeoTables.ItemIndex>0,'Missing Geo-only level');
+    GeoTableChange(GeoTables);
+    Check(GeoGrid.RowCount=70,'Current Algeria provinces');
+    GeoGrid.PaintTo(Bitmap.Canvas.Handle,0,0);
+    GeoSearch.Text:='Adrar';
+    Check(GeoGrid.RowCount=2,'Geo alias filter');
+    Maps.ItemIndex:=Maps.Items.IndexOfObject(TObject(Ord(wmCatalonia)));
+    MapsChange(Maps);
+    Check(GeoGrid.RowCount=948,'Municipalities grid');
+    GeoGrid.Row:=3;
+    Check(Entities.ItemIndex>=0,'Grid to list');
+    I:=Entities.ItemIndex;
+    Entities.ItemIndex:=-1;
+    EntitiesClick(nil);
+    Entities.ItemIndex:=I;
+    EntitiesClick(nil);
+    Check(GeoGrid.Row=3,'List to grid');
+    Check(Entities.ItemIndex=2,'Same list and grid order');
+    Search.Text:='170792';
+    Check(GeoGrid.Visible and (GeoGrid.RowCount=2),'Girona selection');
+    Language.ItemIndex:=1;
+    LanguageChange(Language);
+    Check((MapTab.Caption='Mapa') and (GeoTables.Text='Selecció del mapa'),'Catalan');
+    Language.ItemIndex:=0;
+    LanguageChange(Language);
+    Check((GeoTables.Text='Map selection') and (Search.Text='170792') and
+      (Entities.Count=1) and (Series.Map=wmCatalonia),'Restore English');
+    GeoSearch.Text:='Cabanes';
+    Check(not GeoGrid.Visible,'Empty grid');
+    GeoSearch.Clear;
+    Check(GeoGrid.Visible,'Clear grid filter');
+    GeoSearch.Text:='Girona';
+    Check(GeoGrid.Visible and (GeoGrid.RowCount=2),'Municipality name in Geo');
+    GeoSearch.Clear;
+    for I:=1 to GeoTables.Items.Count-1 do
+    begin
+      GeoTables.ItemIndex:=I;
+      GeoTableChange(GeoTables);
+      Check(GeoGrid.Visible,GeoTables.Text);
+      GeoGrid.PaintTo(Bitmap.Canvas.Handle,0,0);
+    end;
+    Writeln(GeoTables.Items.Count-1,' Geo tables checked');
+    Pages.ActivePage:=MapTab;
+    WorldButton.Click;
+  end;
+end;
+
 procedure CheckMaps;
 var
   I, J: Integer;
@@ -215,6 +294,18 @@ begin
       MapsChange(nil);
       Chart.Draw(Bitmap.Canvas,Rect(0,0,Bitmap.Width,Bitmap.Height));
       Check(Entities.Count>0,'Missing entities');
+      Pages.ActivePage:=GeoTab;
+      PagesChange(nil);
+      Check(GeoGrid.Visible and (GeoGrid.RowCount=Entities.Count+1),GeoInfo.Caption);
+      Check(Pos('without a Geo match',GeoInfo.Caption)=0,GeoInfo.Caption);
+      if Series.Map=wmWorld then
+      begin
+        GeoSearch.Text:='MAP-SIACHEN';
+        Check(GeoGrid.Visible and (GeoGrid.RowCount=2),'World map feature');
+        GeoSearch.Clear;
+      end;
+      GeoGrid.PaintTo(Bitmap.Canvas.Handle,0,0);
+      Pages.ActivePage:=MapTab;
       if Series.Map in [Low(TCountryGroupMap)..High(TCountryGroupMap)] then
       begin
         Check(Entities.Count=MemberCounts[Series.Map],'Membership count');
@@ -287,6 +378,12 @@ begin
         wmEswatiniRegions: ClickAt(31.13,-26.32,'SZ-HH');
         wmAlgeriaProvinces48: ClickAt(3.05,36.75,'16');
         wmMoroccoRegions: ClickAt(-6.84,34.02,'MA-04');
+        wmBelgiumMunicipalities: ClickAt(4.352,50.847,'21004');
+        wmColombiaMunicipalities:
+          begin
+            ClickAt(-75.57,6.25,'05001');
+            ClickAt(-74.08,4.61,'11001');
+          end;
         wmGhanaRegions: ClickAt(-0.2,5.56,'GH-AA');
         wmKenyaCounties: ClickAt(36.82,-1.286,'KE-30');
         wmSenegalRegions: ClickAt(-17.45,14.7,'SN-DK');
@@ -337,6 +434,7 @@ begin
     Series:=TWorldSeries(Chart[0]);
     CheckNavigation;
     CheckHierarchy;
+    CheckGeo;
     CheckMaps;
   finally
     Bitmap.Free;
