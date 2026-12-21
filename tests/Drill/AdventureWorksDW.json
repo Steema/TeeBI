@@ -1,0 +1,62 @@
+{
+  "id": "root",
+  "direction": "vertical",
+  "size": 100,
+  "children": [
+    {
+      "id": "filters",
+      "direction": "horizontal",
+      "size": 18,
+      "children": [
+        {
+          "id": "filter0",
+          "direction": "vertical",
+          "size": 100,
+          "children": [
+          ],
+          "contentKind": "data",
+          "controlType": "select",
+          "title": "SalesTerritoryKey",
+          "field": {
+            "name": "SalesTerritoryKey",
+            "path": [
+              "FactInternetSales",
+              "SalesTerritoryKey"
+            ],
+            "kind": "Integer",
+            "source": {
+              "folder": "_sample_AdventureWorksDW|FactInternetSales",
+              "userId": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "views",
+      "direction": "horizontal",
+      "size": 82,
+      "children": [
+        {
+          "id": "chart",
+          "direction": "vertical",
+          "size": 60,
+          "children": [
+          ],
+          "url": "/bi/?folder=_sample_AdventureWorksDW%7CFactInternetSales&rows=%5B%7B%22field%22%3A%22OrderDate%22%2C%22path%22%3A%5B%22FactInternetSales%22%2C%22OrderDate%22%5D%2C%22kind%22%3A%22Date+Time%22%2C%22direccio%22%3A%22vertical%22%2C%22dateFormat%22%3A%22Year%22%7D%2C%7B%22field%22%3A%22EnglishProductCategoryName%22%2C%22path%22%3A%5B%22FactInternetSales%22%2C%22DimProductCategory%22%2C%22EnglishProductCategoryName%22%5D%2C%22kind%22%3A%22Text%22%2C%22direccio%22%3A%22horizontal%22%7D%5D&measures=%5B%7B%22field%22%3A%22SalesAmount%22%2C%22path%22%3A%5B%22FactInternetSales%22%2C%22SalesAmount%22%5D%2C%22kind%22%3A%22Double%22%2C%22operation%22%3A%22sum%22%7D%5D&series=bar&direction=rows&marks=false&stacked=side&format=.png"
+        },
+        {
+          "id": "table",
+          "direction": "vertical",
+          "size": 40,
+          "children": [
+          ],
+          "url": "/bi/?folder=_sample_AdventureWorksDW%7CFactInternetSales&rows=%5B%7B%22field%22%3A%22OrderDate%22%2C%22path%22%3A%5B%22FactInternetSales%22%2C%22OrderDate%22%5D%2C%22kind%22%3A%22Date+Time%22%2C%22direccio%22%3A%22vertical%22%2C%22dateFormat%22%3A%22Year%22%7D%5D&measures=%5B%7B%22field%22%3A%22SalesAmount%22%2C%22path%22%3A%5B%22FactInternetSales%22%2C%22SalesAmount%22%5D%2C%22kind%22%3A%22Double%22%2C%22operation%22%3A%22sum%22%7D%5D&format=table"
+        }
+      ],
+      "drill": {
+        "grain": "Day"
+      }
+    }
+  ]
+}

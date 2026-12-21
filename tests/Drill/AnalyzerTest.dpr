@@ -56,6 +56,36 @@ begin
   end;
 end;
 
+procedure TestCategories(A:TBIAnalyzer);
+var T,Name,City,Region,Country:TDataItem;
+    I:Integer;
+begin
+  T:=TDataItem.Create(True);
+  try
+    Name:=T.Items.Add('Name',dkText);
+    Country:=T.Items.Add('Country',dkText);
+    City:=T.Items.Add('City',dkText);
+    Region:=T.Items.Add('Region',dkText);
+    T.Resize(120);
+    for I:=0 to 119 do
+    begin
+      Name.TextData[I]:='Customer '+IntToStr(I);
+      Country.TextData[I]:='ES';
+      City.TextData[I]:=IntToStr(I mod 40);
+      Region.TextData[I]:=IntToStr(I mod 6);
+    end;
+    Check(A.Recommend(T,False).Axis=Region,'Group by repeated category');
+    A.Dimension(Name);
+    Check(A.BestDimension(T).Field=Name,'Manual dimension wins');
+    A.Reset;
+    A.Ignore(Region);
+    Check(A.BestDimension(T).Field=City,'Ignore category');
+  finally
+    A.Reset;
+    T.Free;
+  end;
+end;
+
 procedure Run;
 var DB,Lines,Products,Qty,Price,Extra,Code:TDataItem;
     A:TBIAnalyzer;
@@ -119,6 +149,7 @@ begin
     Extra.Resize(1);
     Extra.Items[2].DoubleData[0]:=15;
     Check(A.SuggestedFormula(Extra)='','discount outside fractional range');
+    TestCategories(A);
     TestLanguage(A,'CA','Quantitat','Preu_Unitari','Descompte','Any');
     TestLanguage(A,'ES','Cantidad','PrecioUnitario','Descuento','AÑO');
     TestLanguage(A,'FR','QUANTITÉ','PrixUnitaire','Remise','Année');
