@@ -266,6 +266,10 @@ type
 
     procedure Assign(Source:TPersistent); override;
 
+    {$IFDEF TEEPRO}
+    procedure FillGridXYZ(const X,Y,Z:TDataItem; const SeriesClass:TChartSeriesClass);
+    {$ENDIF}
+    procedure FillBySeries(const Axis,Split,Measure:TDataItem);
     // Enable before filling. Refill after manually changing the series order.
     property TrackRows:Boolean read FTrackRows write SetTrackRows;
     function PointToRow(const ASeries:TChartSeries; const AValueIndex:Integer;
@@ -783,6 +787,8 @@ begin
      ARow:=Rows[AValueIndex];
   result:=ARow>=0;
 end;
+
+{$I ..\BI.Chart.Series.inc}
 
 procedure TBIChart.Clear;
 begin
@@ -2479,6 +2485,10 @@ const
       if tmp is TCustomBarSeries then
       begin
         TCustomBarSeries(tmp).MultiBar:=CustomBarStack;
+
+        if ((tmp.ClassType=TBarSeries) or (tmp.ClassType=THorizBarSeries)) and
+           (IChart.Chart.SeriesCount=1) and (FItems.Colors=nil) and (FItems.Group=nil) then
+           tmp.ColorEachPoint:=True;
 
         if (FMarks=TBIChartMarks.Automatic) and
            (tmp.Count>MaxAutomaticBarMarks) then
