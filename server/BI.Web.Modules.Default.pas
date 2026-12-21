@@ -116,7 +116,7 @@ uses
   {$ENDIF}
 
   BI.Languages.English, BI.Info, BI.UI, BI.Query,
-  BI.Persist, BI.Expressions, BI.SQL, BI.Html, BI.Web.Html;
+  BI.Persist, BI.Expressions, BI.SQL, BI.Html, BI.Web.Html, BI.Web.Drill;
 
 { TDefaultModule }
 
@@ -803,6 +803,8 @@ var Summary,
     Tree : String;
 begin
   T1:=TStopwatch.StartNew;
+
+  if TWebDrill.Respond(AData,Params,AContext) then Exit;
 
   Summary:=Params.Values['summary'];
 

@@ -141,17 +141,23 @@ uses
   {$ENDIF}
   {$ENDIF}
 
-  BI.Persist, BI.Arrays, System.JSON, System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
+  BI.Persist, BI.Arrays, BI.Web.Drill, System.JSON, System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
 
 type
   TChartAccess=class(TBIChart)
   private
     FCountedSource : TDataItem;
     FNodeURL : String;
+    FCountBars : TChartSeries;
+    FDrill : TWebDrill;
+    function RowOf(const Series:TChartSeries; const Point:Integer; out Row:TInteger):Boolean;
+    procedure PrepareCounts(const Cursor:TDataCursor; const Params:TStrings);
     procedure PrepareLinks(const Source:TDataItem; const Params:TStrings);
     function PointLink(Series:TChartSeries; Index:Integer):String;
   protected
     procedure AddItemsCount(const AMain:TDataItem); override;
+  public
+    destructor Destroy; override;
   end;
   TStackAccess=class(TCustomStackSeries);
   TChartSeriesAccess=class(TChartSeries);
@@ -163,10 +169,68 @@ begin
   FCountedSource:=AMain;
 end;
 
+destructor TChartAccess.Destroy;
+begin
+  FDrill.Free;
+  inherited;
+end;
+
+procedure TChartAccess.PrepareCounts(const Cursor:TDataCursor; const Params:TStrings);
+var Detail,Labels:TDataItem;
+    Values:TNativeIntArray;
+    I:TInteger;
+begin
+  if (FDrill=nil) or (Options.Items.Y<>nil) or (RealMode<>TBIChartMode.XY) or
+     (Params.Values['series']<>'') or (Params.Values['charty']<>'') or
+     (Params.Values['items']<>'') or (Params.Values['filter']<>'') or
+     (Params.Values['search']<>'') or (Params.Values['sort']<>'') or
+     (Cursor.Index<>nil) or not FDrill.Counts(Detail,Labels,Values) then Exit;
+
+  Clear;
+  FCountBars:=Chart.NewSeries(TBarSeries);
+  FCountBars.Title:=Detail.Name;
+  FCountBars.ColorEachPoint:=True;
+  Chart.Legend.Hide;
+  Chart.Title.Caption:=Detail.Name+' / '+Cursor.Data.Name;
+  for I:=0 to High(Values) do
+    FCountBars.Add(Values[I],Labels.DataToString(I));
+end;
+
+function TChartAccess.RowOf(const Series:TChartSeries; const Point:Integer; out Row:TInteger):Boolean;
+begin
+  if Series=FCountBars then
+  begin
+    Row:=Point;
+    Exit(True);
+  end;
+  result:=(Series is TCustomBarSeries) and PointToRow(Series,Point,Row);
+end;
+
 procedure TChartAccess.PrepareLinks(const Source:TDataItem; const Params:TStrings);
 var Folder,UserID,Node : String;
-    I : Integer;
+    I,J : Integer;
+    Row : TInteger;
+    Field : TDataItem;
 begin
+  if FDrill<>nil then
+  begin
+    if FCountBars=nil then
+    begin
+      // Histograms and other calculated series do not identify source rows.
+      if (RealMode<>TBIChartMode.XY) or (Options.Items.Y=nil) then Exit;
+      for Field in Options.Items.Y do
+        if Field.Parent<>Source then Exit;
+    end;
+    for I:=0 to Chart.SeriesCount-1 do
+      for J:=0 to Chart[I].Count-1 do
+        if RowOf(Chart[I],J,Row) and (Length(FDrill.Candidates(Row))>0) then
+        begin
+          FNodeURL:=TWebDrill.RowURL(Params);
+          Exit;
+        end;
+    Exit;
+  end;
+
   // Only a count series built directly from this node has child indices.
   if (Source=nil) or (Source<>FCountedSource) or (Chart.SeriesCount<>1) or
      (Chart[0].Count<>Source.Items.Count) then Exit;
@@ -189,7 +253,14 @@ begin
 end;
 
 function TChartAccess.PointLink(Series:TChartSeries; Index:Integer):String;
+var Row:TInteger;
 begin
+  if FDrill<>nil then
+  begin
+    if RowOf(Series,Index,Row) and (Length(FDrill.Candidates(Row))>0) then
+       Exit(FNodeURL+IntToStr(Row));
+    Exit('');
+  end;
   if (Series=Chart[0]) and (Index>=0) and (Index<FCountedSource.Items.Count) then
      result:=FNodeURL+IntToStr(Index)
   else
@@ -661,6 +732,11 @@ begin
          result.Options.Others:=TBIChartOthers.No;
     end;
 
+    {$IFDEF TEEPRO}
+    TChartAccess(result).FDrill:=TWebDrill.Open(ACursor.Data,Params);
+    result.TrackRows:=TChartAccess(result).FDrill<>nil;
+    {$ENDIF}
+
     if MapFields then
     begin
       if (Group<>nil) and (result.Options.Mode=TBIChartMode.Automatic) then
@@ -684,7 +760,10 @@ begin
 
     end
     else
-       result.Fill(ACursor,nil);
+    begin
+      result.Fill(ACursor,nil);
+      TChartAccess(result).PrepareCounts(ACursor,Params);
+    end;
 
     if Length(result.OtherRows)>0 then
     begin
