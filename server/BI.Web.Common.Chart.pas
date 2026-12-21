@@ -144,10 +144,57 @@ uses
   BI.Persist, BI.Arrays, System.JSON, System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
 
 type
-  TChartAccess=class(TBIChart);
+  TChartAccess=class(TBIChart)
+  private
+    FCountedSource : TDataItem;
+    FNodeURL : String;
+    procedure PrepareLinks(const Source:TDataItem; const Params:TStrings);
+    function PointLink(Series:TChartSeries; Index:Integer):String;
+  protected
+    procedure AddItemsCount(const AMain:TDataItem); override;
+  end;
   TStackAccess=class(TCustomStackSeries);
   TChartSeriesAccess=class(TChartSeries);
   TChartSeriesAccessClass=class of TChartSeriesAccess;
+
+procedure TChartAccess.AddItemsCount(const AMain:TDataItem);
+begin
+  inherited;
+  FCountedSource:=AMain;
+end;
+
+procedure TChartAccess.PrepareLinks(const Source:TDataItem; const Params:TStrings);
+var Folder,UserID,Node : String;
+    I : Integer;
+begin
+  // Only a count series built directly from this node has child indices.
+  if (Source=nil) or (Source<>FCountedSource) or (Chart.SeriesCount<>1) or
+     (Chart[0].Count<>Source.Items.Count) then Exit;
+
+  Folder:=Params.Values['folder'];
+  if Folder='' then Exit;
+
+  for I:=0 to Source.Items.Count-1 do
+      if Chart[0].Labels[I]<>Source.Items[I].Name then Exit;
+
+  FNodeURL:='?folder='+TNetEncoding.URL.Encode(Folder);
+  UserID:=Params.Values['user_id'];
+  if UserID<>'' then
+     FNodeURL:=FNodeURL+'&user_id='+TNetEncoding.URL.Encode(UserID);
+
+  FNodeURL:=FNodeURL+'&node=';
+  Node:=Params.Values['node'];
+  if Node<>'' then
+     FNodeURL:=FNodeURL+TNetEncoding.URL.Encode(Node)+'.';
+end;
+
+function TChartAccess.PointLink(Series:TChartSeries; Index:Integer):String;
+begin
+  if (Series=Chart[0]) and (Index>=0) and (Index<FCountedSource.Items.Count) then
+     result:=FNodeURL+IntToStr(Index)
+  else
+     result:='';
+end;
 
 {$IFDEF TEEPRO}
 function FindThemeClass(const S:String):TChartThemeClass;
@@ -534,7 +581,7 @@ var SeriesClass : TChartSeriesClass;
   end;
 
 begin
-  result:=TBIChart.Create(nil);
+  result:=TChartAccess.Create(nil);
   try
 
     result.Chart.BufferedDisplay:=True;
@@ -668,6 +715,9 @@ begin
     {$ENDIF}
     SetDataTitles(result);
     ApplyChartFormat(result.Chart,Params);
+    {$IFDEF TEEPRO}
+    TChartAccess(result).PrepareLinks(ACursor.Data,Params);
+    {$ENDIF}
   except
     result.Free;
     raise;
@@ -887,13 +937,15 @@ begin
 end;
 
 {$IFDEF TEEPRO}
-procedure ReturnSVG(const AChart:TChart; const AContext:TWebContext);
+procedure ReturnSVG(const AChart:TChart; const AContext:TWebContext; const DataChart:TChartAccess=nil);
 var tmpSVG : TSVGExportFormat;
     Lines : TStringList;
 begin
   tmpSVG:=TSVGExportFormat.Create;
   try
     tmpSVG.Panel:=AChart;
+    if (DataChart<>nil) and (DataChart.FNodeURL<>'') then
+       tmpSVG.OnGetPointLink:=DataChart.PointLink;
 
     tmpSVG.Headless:=True;
     tmpSVG.Compact:=True;
@@ -925,14 +977,17 @@ begin
     try
       SetChartStyleHeader(Context,tmpChart.Chart,tmpChart,Params);
       if SameText(AExtension,'.auto') then
-         AExtension:=AutoChartFormat(tmpChart.Chart);
+         if TChartAccess(tmpChart).FNodeURL<>'' then
+            AExtension:='.svg'
+         else
+            AExtension:=AutoChartFormat(tmpChart.Chart);
 
       {$IFDEF TEEPRO}
       if SameText(AExtension,'.svg') then
       begin
         tmpChart.Chart.Color:=clNone;
         tmpChart.Chart.View3DOptions.FontZoom:=StrToIntDef(Params.Values['fontzoom'],100);
-        ReturnSVG(tmpChart.Chart,Context);
+        ReturnSVG(tmpChart.Chart,Context,TChartAccess(tmpChart));
         Exit;
       end;
       {$ENDIF}

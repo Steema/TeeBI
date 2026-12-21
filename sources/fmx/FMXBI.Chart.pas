@@ -223,7 +223,6 @@ type
     function StartRows(const Series:TChartSeries):TList<TInteger>;
 
     function TryOthers(const Items:TBIChartItems):Boolean;
-    procedure AddItemsCount(const AMain:TDataItem);
     procedure AddXY(const AItems:TBIChartItems);
 
     procedure ApplyData(const AData:TDataItem);
@@ -248,6 +247,7 @@ type
     procedure ExchangeXZ;
 
     procedure Notification(AComponent:TComponent; Operation:TOperation); override;
+    procedure AddItemsCount(const AMain:TDataItem); virtual;
     procedure DirectRefresh;
     procedure Loaded; override;
 
