@@ -633,6 +633,10 @@ var SeriesClass : TChartSeriesClass;
        ((Params.Values['series']='') or (SeriesClass=TBarSeries) or (SeriesClass=THorizBarSeries)) and
        (Params.Values['items']='') and ACursor.Data.Items[1].Kind.IsNumeric then
     begin
+      X:=nil;
+      Z:=nil;
+      Group:=nil;
+      Colors:=nil;
       Labels:=ACursor.Data.Items[0];
       Y.Add(ACursor.Data.Items[1]);
       Exit(True);
