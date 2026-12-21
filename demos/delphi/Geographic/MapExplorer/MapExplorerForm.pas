@@ -79,6 +79,7 @@ type
     procedure ClearLevels;
     function DrillDown: Boolean;
     procedure PositionCanaries;
+    procedure PositionPortugueseIslands;
     procedure PositionOverseasFrance;
     procedure DrawInsetFrame(Sender: TObject);
     function IsCatalonia(P: TTeePolygon): Boolean;
@@ -873,6 +874,35 @@ begin
   end;
 end;
 
+procedure TExplorer.PositionPortugueseIslands;
+var
+  I: Integer;
+  P: TTeePolygon;
+  X: Double;
+begin
+  // Use each ring's location because the regions layer combines both archipelagos.
+  InsetBounds:=RectF(-13.25,37.05,-10,41.75);
+  for I:=0 to Series.Shapes.Count-1 do
+  begin
+    P:=Series.Shapes[I];
+    X:=P.Points.MinXValue;
+    if X>=-14 then Continue;
+    if X < -22 then
+    begin
+      P.Offset.Y:=2;
+      if X < -30 then P.Offset.X:=18.2
+      else if X < -26 then P.Offset.X:=16.4
+      else P.Offset.X:=14.6;
+    end
+    else
+    begin
+      P.Offset.X:=4.6;
+      if P.Points.MinYValue<31 then P.Offset.Y:=7.1
+      else P.Offset.Y:=4.9;
+    end;
+  end;
+end;
+
 procedure TExplorer.PositionCanaries;
 var
   I: Integer;
@@ -952,6 +982,8 @@ begin
   if (Series=nil) or InsetBounds.IsEmpty then Exit;
   if Series.Map in [wmFranceRegions,wmFranceMunicipalities] then
     CaptionText:=Local('Overseas','Ultramar')
+  else if Series.Map in [wmPortugalDistricts,wmPortugalMunicipalities,wmPortugalRegions,wmPortugalParishes] then
+    CaptionText:=Local('Azores / Madeira','Açores / Madeira')
   else CaptionText:=Local('Canary Islands','Canàries');
   R:=Rect(Series.CalcXPosValue(InsetBounds.Left),Series.CalcYPosValue(InsetBounds.Bottom),
           Series.CalcXPosValue(InsetBounds.Right),Series.CalcYPosValue(InsetBounds.Top));
@@ -1008,6 +1040,8 @@ begin
     InsetBounds:=TRectF.Empty;
     if (Keys='') and (Series.Map in [wmFranceRegions,wmFranceMunicipalities]) then
       PositionOverseasFrance;
+    if (Keys='') and (Series.Map in [wmPortugalDistricts,wmPortugalMunicipalities,wmPortugalRegions,wmPortugalParishes]) then
+      PositionPortugueseIslands;
     if Series.Map in [wmSpain,wmSpainRegions,wmSpainMunicipalities] then
     begin
       SpainLevel:=Series.Map;

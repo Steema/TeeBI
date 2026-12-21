@@ -389,6 +389,16 @@ begin
         wmThailandDistricts: ClickAt(98.951,18.786,'THA.039.001');
         wmAustriaMunicipalities: ClickAt(16.37,48.21,'90001');
         wmNewZealandTerritorialAreas: ClickAt(172.63,-43.53,'NZL.011.004');
+        wmPortugalDistricts:
+          begin
+            ClickAt(-12.4,37.65,'30');
+            ClickAt(-10.9,39.79,'20');
+          end;
+        wmPortugalRegions:
+          begin
+            ClickAt(-12.4,37.65,'I');
+            ClickAt(-10.9,39.79,'I');
+          end;
         wmPortugalParishes:
           begin
             // At national scale some Lisbon parishes are less than one pixel wide.
