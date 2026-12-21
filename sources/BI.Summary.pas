@@ -3329,6 +3329,20 @@ procedure TGroupBy.FillGroupBy(const AData:TDataItem; const Repeated,MaxSteps:TI
         end;
   end;
 
+  procedure FillFloat;
+  var Pos,Bin:TLoopInteger;
+  begin
+    for Pos:=0 to AData.Count-1 do
+    begin
+      Bin:=(Pos div Repeated) mod FData.DataMap.Count;
+      case FDestData.Kind of
+        dkSingle: AData.SingleData[Pos]:=TSingleMap(FData.DataMap)[Bin];
+        dkDouble: AData.DoubleData[Pos]:=TDoubleMap(FData.DataMap)[Bin];
+      dkExtended: AData.ExtendedData[Pos]:=TExtendedMap(FData.DataMap)[Bin];
+      end;
+    end;
+  end;
+
   procedure FillBoolean;
   var Pos,
       t : TLoopInteger;
@@ -3381,6 +3395,7 @@ begin
        case FDestData.Kind of
             dkInt32: Fill(TInt32Map(FData.DataMap).Items);
             dkInt64: Fill(TInt64Map(FData.DataMap).Items);
+            dkSingle,dkDouble,dkExtended: FillFloat;
              dkText: Fill(TTextMap(FData.DataMap).Items);
          dkDateTime: Fill(TDateTimeMap(FData.DataMap).Items);
           dkBoolean: FillBoolean;
