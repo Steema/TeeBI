@@ -10,51 +10,68 @@ uses System.Classes, System.SysUtils, Winapi.Windows, Winapi.Messages,
 
 type
   TDrillForm=class(TForm)
+    Bar: TPanel;
+    Home: TButton;
+    Back: TButton;
+    Kind: TComboBox;
+    DetailLabel: TLabel;
+    Target: TComboBox;
+    Example: TComboBox;
+    Status: TLabel;
+    LeftPanel: TPanel;
+    MainPages: TPageControl;
+    MainPlotTab: TTabSheet;
+    Chart: TBIChart;
+    MainGridTab: TTabSheet;
+    MainGrid: TBIGrid;
+    RightPanel: TPanel;
+    DetailPages: TPageControl;
+    DetailPlotTab: TTabSheet;
+    Detail: TBIChart;
+    DetailGridTab: TTabSheet;
+    DetailGrid: TBIGrid;
+    procedure FormCreate(Sender:TObject);
+    procedure SwitchData(Sender:TObject);
+    procedure GridChanged(Sender:TObject);
+    procedure GridDown(Sender:TObject);
+    procedure FitPanels(Sender:TObject);
+    procedure DetailPressed(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
+    procedure Change(Sender:TObject);
+    procedure MousePressed(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
+    procedure KeyPressed(Sender:TObject; var Key:Word; Shift:TShiftState);
   protected
-    Chart,Detail:TBIChart;
-    MainGrid,DetailGrid:TBIGrid;
-    MainPages,DetailPages:TPageControl;
-    Target:TComboBox;
-    Example:TComboBox;
+    FUpdatingGrid:Boolean;
     Dates:TDataItem;
     GeoData,Counties,Towns:TDataItem;
     Route:array of TDataItem;
-    LeftPanel:TPanel;
     PreviewData:TDataItem;
     Selected:array of Integer;
     Month:TDataItem;
-    Kind:TComboBox;
-    Back,Home:TButton;
-    Status:TLabel;
     Sales:TDataItem;
     Fields:array[0..2] of TDataItem;
     Path:array of string;
     Drill:TBIDrill;
     Pending:Integer;
     ChartTitle,Units:string;
-    procedure SwitchData(Sender:TObject);
     function DimensionName(Field:TDataItem):string;
     procedure Start; virtual;
     procedure BuildData;
 
     procedure Display;
     procedure UpdateTargets; virtual;
-    procedure GridChanged(Sender:TObject);
-    procedure GridDown(Sender:TObject);
     procedure ShowDetail(Row:Integer);
-    procedure FitPanels(Sender:TObject);
-    procedure DetailPressed(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
-    procedure Change(Sender:TObject);
-    procedure MousePressed(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
     procedure Navigate(var Msg:TMessage); message WM_APP+42;
-    procedure KeyPressed(Sender:TObject; var Key:Word; Shift:TShiftState);
   public
-    constructor Create(AOwner:TComponent); override;
     destructor Destroy; override;
     procedure Verify;
   end;
 
+var
+  DrillForm: TDrillForm;
+
 implementation
+
+{$R *.dfm}
 
 uses DrillGeo, BI.Expression;
 
@@ -76,116 +93,9 @@ begin
          end;
 end;
 
-constructor TDrillForm.Create(AOwner:TComponent);
-var Bar:TPanel;
-
-  function NewButton(const Text:string; X:Integer):TButton;
-  begin
-    result:=TButton.Create(Self);
-    result.Parent:=Bar;
-    result.SetBounds(X,14,92,32);
-    result.Caption:=Text;
-    result.OnClick:=Change;
-  end;
-
-  function NewPanel(Alignment:TAlign):TPanel;
-  begin
-    result:=TPanel.Create(Self);
-    result.Parent:=Self;
-    result.Align:=Alignment;
-    result.BevelOuter:=bvNone;
-    result.Padding.SetBounds(6,0,6,0);
-  end;
-
-  procedure NewViews(Panel:TPanel; out Pages:TPageControl; out Plot:TBIChart; out Grid:TBIGrid);
-
-    function Tab(const Text:string):TTabSheet;
-    begin
-      result:=TTabSheet.Create(Pages);
-      result.PageControl:=Pages;
-      result.Caption:=Text;
-    end;
-
-  begin
-    Pages:=TPageControl.Create(Panel);
-    Pages.Parent:=Panel;
-    Pages.Align:=alClient;
-    Plot:=TBIChart.Create(Panel);
-    Plot.Parent:=Tab('Gràfic');
-    Plot.Align:=alClient;
-    Plot.TrackRows:=True;
-    Plot.Options.Others:=TBIChartOthers.No;
-    Plot.Options.Direction:=TBIChartDirection.Rows;
-    Grid:=TBIGrid.Create(Panel);
-    Grid.Parent:=Tab('Taula');
-    Grid.Align:=alClient;
-    Grid.ReadOnly:=True;
-    Pages.ActivePageIndex:=0;
-  end;
-
+procedure TDrillForm.FormCreate(Sender:TObject);
 begin
-  inherited CreateNew(AOwner);
-  Caption:='TeeBI  |  Drill interactiu';
-  Position:=poScreenCenter;
-  ClientWidth:=1160;
-  ClientHeight:=580;
-  Constraints.MinWidth:=920;
-  Constraints.MinHeight:=400;
-  Font.Name:='Segoe UI';
-  Font.Size:=10;
-  KeyPreview:=True;
-  OnKeyDown:=KeyPressed;
-  Bar:=TPanel.Create(Self);
-  Bar.Parent:=Self;
-  Bar.Align:=alTop;
-  Bar.Height:=60;
-  Bar.BevelOuter:=bvNone;
-  Home:=NewButton('Inici',16);
-  Back:=NewButton('Enrere',116);
-  Kind:=TComboBox.Create(Self);
-  Kind.Parent:=Bar;
-  Kind.Style:=csDropDownList;
-  Kind.SetBounds(230,16,210,30);
-  Kind.Items.Add('Barres verticals');
-  Kind.Items.Add('Barres horitzontals');
-  Kind.Items.Add('Sectors');
-  Kind.ItemIndex:=0;
-  Kind.OnChange:=Change;
-  Target:=TComboBox.Create(Self);
-  Target.Parent:=Bar;
-  Target.Style:=csDropDownList;
-  Target.SetBounds(536,16,190,30);
-  Target.OnChange:=Change;
-  Example:=TComboBox.Create(Self);
-  Example.Parent:=Bar;
-  Example.Style:=csDropDownList;
-  Example.SetBounds(744,16,150,30);
-  Example.Items.Add('Territoris');
-  Example.Items.Add('Geo · Catalunya');
-  Example.Items.Add('Calendari');
-  Example.ItemIndex:=0;
-  Example.OnChange:=SwitchData;
-  with TLabel.Create(Self) do
-  begin
-    Parent:=Bar;
-    SetBounds(470,20,60,24);
-    Caption:='Detall';
-  end;
-  Status:=TLabel.Create(Self);
-  Status.Parent:=Self;
-  Status.AutoSize:=False;
-  Status.Height:=48;
-  Status.Align:=alBottom;
-  Status.Layout:=tlCenter;
-  Status.Alignment:=taCenter;
-  LeftPanel:=NewPanel(alLeft);
-  NewViews(LeftPanel,MainPages,Chart,MainGrid);
-  NewViews(NewPanel(alClient),DetailPages,Detail,DetailGrid);
-  MainGrid.OnDblClick:=GridDown;
-  OnResize:=FitPanels;
   FitPanels(nil);
-  Chart.Chart.OnMouseDown:=MousePressed;
-  Detail.Chart.OnMouseDown:=DetailPressed;
   Start;
 end;
 
@@ -199,23 +109,19 @@ end;
 
 destructor TDrillForm.Destroy;
 begin
-  OnResize:=nil;
-  if MainGrid<>nil then MainGrid.OnDataChange:=nil;
-  MainGrid.Free;
-  DetailGrid.Free;
-  Detail.Free;
+  FUpdatingGrid:=True;
+  inherited;
   PreviewData.Free;
-  Chart.Free;
   Drill.Free;
   GeoData.Free;
   Dates.Free;
   Sales.Free;
-  inherited;
 end;
 
 procedure TDrillForm.FitPanels(Sender:TObject);
 begin
-  LeftPanel.Width:=ClientWidth div 2;
+  if Assigned(LeftPanel) and not (csDestroying in ComponentState) then
+    LeftPanel.Width:=ClientWidth div 2;
 end;
 
 procedure TDrillForm.BuildData;
@@ -300,7 +206,7 @@ begin
   finally
     Q.Free;
   end;
-  MainGrid.OnDataChange:=nil;
+  FUpdatingGrid:=True;
   MainGrid.Data:=nil;
   Chart.Options.Items.Clear;
   Drill.Free;
@@ -341,9 +247,9 @@ var I:Integer;
 begin
   Pending:=-1;
   UpdateTargets;
-  MainGrid.OnDataChange:=nil;
+  FUpdatingGrid:=True;
   MainGrid.Data:=Drill.Data;
-  MainGrid.OnDataChange:=GridChanged;
+  FUpdatingGrid:=False;
   Back.Enabled:=Drill.CanUp;
   Home.Enabled:=Drill.CanUp;
   case Kind.ItemIndex of
@@ -394,11 +300,11 @@ begin
   PreviewData.Free;
   PreviewData:=View;
   Selected[L]:=Row;
-  MainGrid.OnDataChange:=nil;
+  FUpdatingGrid:=True;
   try
     SelectRow(MainGrid,Row);
   finally
-    MainGrid.OnDataChange:=GridChanged;
+    FUpdatingGrid:=False;
   end;
   DetailGrid.Data:=View;
   Detail.Fill(View.Items.AsArray);
@@ -417,6 +323,7 @@ end;
 procedure TDrillForm.GridChanged(Sender:TObject);
 var Row:Integer;
 begin
+  if FUpdatingGrid or (Drill=nil) then Exit;
   Row:=MainGrid.CurrentRow;
   if (Row<0) or not MainGrid.DataSource.DataSet.Active then Exit;
   Row:=TBIDataset(MainGrid.DataSource.DataSet).Cursor.Position(Row);
@@ -463,7 +370,7 @@ begin
   if (Sender=Back) or (Sender=Home) then
   begin
     Chart.Options.Items.Clear;
-    MainGrid.OnDataChange:=nil;
+    FUpdatingGrid:=True;
     MainGrid.Data:=nil;
     if Sender=Back then Drill.Up else Drill.Reset;
   end;

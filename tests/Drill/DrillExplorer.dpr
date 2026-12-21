@@ -1,8 +1,10 @@
 ﻿program DrillExplorer;
 
-uses Vcl.Forms, DrillExplorerForm;
+uses
+  Vcl.Forms,
+  DrillChartForm in 'DrillChartForm.pas' {DrillForm},
+  DrillExplorerForm in 'DrillExplorerForm.pas' {Explorer};
 
-var Explorer:TExplorer;
 begin
   Application.Initialize;
   Application.CreateForm(TExplorer,Explorer);

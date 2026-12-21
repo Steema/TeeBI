@@ -2,23 +2,27 @@
 
 interface
 
-uses System.Classes, Vcl.StdCtrls, DrillChartForm, BI.DataItem, BI.Analyzer;
+uses System.Classes, Vcl.StdCtrls, DrillChartForm, BI.DataItem, BI.Analyzer, DrillSamples;
 
 type
   TExplorer=class(TDrillForm)
-  protected
-    Sources,Tables,Dims,Measures:TComboBox;
-    Analyzer:TBIAnalyzer;
-    Choices:TArray<TBIMeasureChoice>;
-    Root:TDataItem;
-    Containers:TStringList;
-    Folder:string;
-    function LoadContainer(const Name:string):TDataItem;
-    procedure ClearView;
+    SourcesLabel: TLabel;
+    Sources: TComboBox;
+    TablesLabel: TLabel;
+    Tables: TComboBox;
+    DimsLabel: TLabel;
+    Dims: TComboBox;
+    MeasuresLabel: TLabel;
+    Measures: TComboBox;
     procedure LoadSource(Sender:TObject);
     procedure AnalyzeTable(Sender:TObject);
     procedure Explore(Sender:TObject);
   protected
+    Analyzer:TBIAnalyzer;
+    Choices:TArray<TBIMeasureChoice>;
+    Root:TDataItem;
+    Samples:TDrillSamples;
+    procedure ClearView;
     procedure Start; override;
     procedure UpdateTargets; override;
   public
@@ -26,50 +30,27 @@ type
 
   end;
 
+var
+  Explorer: TExplorer;
+
 implementation
 
-uses System.SysUtils, System.IOUtils, Winapi.Messages, Vcl.ExtCtrls, BI.Arrays, BI.Persist,
-     BI.Query, BI.Expression, BI.Summary, BI.Drill;
+{$R *.dfm}
 
-type TAccess=class(TDataItem);
+uses System.SysUtils, Winapi.Messages, Vcl.ExtCtrls, BI.Arrays,
+     BI.Drill;
+
 function Item(Box:TComboBox):TDataItem;
 begin
   Result:=TDataItem(Box.Items.Objects[Box.ItemIndex]);
 end;
 
 procedure TExplorer.Start;
-var FileName:string;
-
-  function Selector(const Title:string; X,W:Integer; Handler:TNotifyEvent):TComboBox;
-  begin
-    with TLabel.Create(Self) do
-    begin
-      Parent:=Kind.Parent;
-      SetBounds(X,50,W,22);
-      Caption:=Title;
-    end;
-    Result:=TComboBox.Create(Self);
-    Result.Parent:=Kind.Parent;
-    Result.Style:=csDropDownList;
-    Result.SetBounds(X,73,W,26);
-    Result.OnChange:=Handler;
-  end;
-
 begin
-  Caption:='TeeBI | Explorador Drill';
-  Example.Hide;
-  Kind.Parent.Height:=112;
-  Containers:=TStringList.Create(True);
+  Samples:=TDrillSamples.Create;
   Analyzer:=TBIAnalyzer.Create;
-  Sources:=Selector('Dades',16,195,LoadSource);
-  Tables:=Selector('Taula',230,185,AnalyzeTable);
-  Dims:=Selector('Dimensions',430,220,Explore);
-  Measures:=Selector('Mesures i agregats',665,230,Explore);
   Measures.Perform(CB_SETDROPPEDWIDTH,520,0);
-  Folder:=ExpandFileName(ExtractFilePath(ParamStr(0))+'..\..\sampledata\');
-  for FileName in TDirectory.GetFiles(Folder,'*.bi') do
-    if FileExists(ChangeFileExt(FileName,'.databi')) then
-      Sources.Items.Add(ChangeFileExt(ExtractFileName(FileName),''));
+  Sources.Items.Assign(Samples.Names);
   Sources.ItemIndex:=Sources.Items.IndexOf('SQLite_Demo');
   if Sources.ItemIndex<0 then Sources.ItemIndex:=0;
   LoadSource(nil);
@@ -79,13 +60,13 @@ destructor TExplorer.Destroy;
 begin
   Analyzer.Free;
   inherited;
-  Containers.Free;
+  Samples.Free;
 end;
 
 procedure TExplorer.ClearView;
 begin
   Pending:=-1;
-  MainGrid.OnDataChange:=nil;
+  FUpdatingGrid:=True;
   MainGrid.Data:=nil;
   DetailGrid.Data:=nil;
   Chart.Options.Items.Clear;
@@ -104,58 +85,19 @@ begin
   Status.Caption:='No hi ha dimensions disponibles.';
 end;
 
-function TExplorer.LoadContainer(const Name:string):TDataItem;
-
-  procedure Resolve(const Node:TDataItem);
-  var F,Target:TDataItem;
-      Parts:TArray<string>;
-      I:Integer;
-  begin
-    for F in Node.Items.AsArray do
-    begin
-      if F.Kind=dkUnknown then Resolve(F);
-      if not TAccess(F).IMaster.Origin.StartsWith('BISamples:|',True) then Continue;
-      Parts:=TAccess(F).IMaster.Origin.Split(['|']);
-      if (Length(Parts)<3) or (Sources.Items.IndexOf(Parts[1])<0) then Continue;
-      Target:=LoadContainer(Parts[1]);
-      for I:=2 to High(Parts) do
-      begin
-        Target:=Target.Items.Find(Parts[I]);
-        if Target=nil then Break;
-      end;
-      if Target<>nil then TAccess(F).IMaster.Data:=Target;
-    end;
-  end;
-
-var Index:Integer;
-    FileName:string;
-begin
-  Index:=Containers.IndexOf(Name);
-  if Index>=0 then Exit(TDataItem(Containers.Objects[Index]));
-  FileName:=Folder+Sources.Items[Sources.Items.IndexOf(Name)];
-  result:=TPersistence.Load(FileName+'.bi');
-  // Register before following links so a return path reuses the same instance.
-  Containers.AddObject(Name,result);
-  TDataPersistence.Load(FileName+'.databi',result,False);
-  Resolve(result);
-end;
-
 procedure TExplorer.LoadSource(Sender:TObject);
-var Table:TDataItem;
+var Table,Preferred:TDataItem;
 begin
   ClearView;
   Tables.Clear;
   Dims.Clear;
   Measures.Clear;
   Choices:=nil;
-  Containers.Clear;
-  Root:=LoadContainer(Sources.Text);
-  if Root.AsTable then Tables.Items.AddObject(Root.Name,Root)
-  else for Table in Root.Items.AsArray do
-    if Table.AsTable then Tables.Items.AddObject(Table.Name,Table);
+  Root:=Samples.Load(Sources.Text);
+  for Table in Analyzer.Tables(Root,Preferred) do
+    Tables.Items.AddObject(Table.Name,Table);
   if Tables.Items.Count=0 then Exit;
-  Tables.ItemIndex:=Tables.Items.IndexOf('Orders');
-  if Tables.ItemIndex<0 then Tables.ItemIndex:=0;
+  Tables.ItemIndex:=Tables.Items.IndexOfObject(Preferred);
   AnalyzeTable(nil);
 end;
 
@@ -188,8 +130,7 @@ begin
 end;
 
 procedure TExplorer.Explore(Sender:TObject);
-var Q:TBIQuery;
-    D,Table,Best:TDataItem;
+var D,Table,Best:TDataItem;
     Capacity,I,Matched:Integer;
     Choice:TBIMeasureChoice;
 begin
@@ -207,16 +148,7 @@ begin
     if Measures.ItemIndex<0 then Measures.ItemIndex:=Measures.Items.IndexOfObject(Table);
   end;
   if Measures.ItemIndex<0 then Exit;
-  Q:=TBIQuery.Create(nil);
-  try
-    Q.Dimensions.Add(D);
-    if D.Kind=dkDateTime then Q.Dimensions[0].DatePart:=Analyzer.Analyze(D).DatePart;
-    Choices[Measures.ItemIndex].Apply(Q);
-    Q.RemoveMissing.Rows:=True;
-    Drill:=TBIDrill.Create(Q);
-  finally
-    Q.Free;
-  end;
+  Drill:=Analyzer.CreateDrill(D,Choices[Measures.ItemIndex]);
   if Drill.Data.Count=0 then
   begin
     Status.Caption:='Sense resultats.';

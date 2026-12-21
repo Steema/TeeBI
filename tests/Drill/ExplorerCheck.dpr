@@ -1,8 +1,8 @@
 program ExplorerCheck;
 {$APPTYPE CONSOLE}
-uses System.SysUtils, Vcl.Forms, BI.DataItem, BI.Arrays, BI.Analyzer, BI.Drill, BI.Summary, DrillExplorerForm;
+uses System.SysUtils, Vcl.Forms, VCLBI.Visualizer, BI.DataItem, BI.Arrays, BI.Analyzer, BI.Drill, BI.Summary, DrillHost in 'DrillHost.pas' {ComposerHost}, DrillChartForm in 'DrillChartForm.pas' {DrillForm}, DrillExplorerForm in 'DrillExplorerForm.pas' {Explorer};
 
-type TCheck=class(TExplorer)
+type TCheck=class helper for TExplorer
   procedure Run;
 end;
 
@@ -79,6 +79,7 @@ end;
 
 procedure TCheck.Run;
 var I:Integer;
+    Host:TComposerHost;
   procedure Test; forward;
 
   procedure VerifyContinents;
@@ -109,13 +110,25 @@ var I:Integer;
     if (Total<>71) or (Data.Count<>3) then raise Exception.Create('External groups');
   end;
 
-  procedure VerifyShippers;
+  procedure VerifyShippers(const Composer:TBIComposer);
   var Shippers,Orders,Lines:TDataItem;
       S,O,L,R,J,N,LineCount,OrderCount:Integer;
       Freight,Qty,Price,Gross,Net,Expected,Actual:Double;
       C:TBIMeasureChoice;
   begin
     Shippers:=Root['Shippers'];
+    if not Composer.Explore(Root) then raise Exception.Create('SQLite_Demo');
+    if Composer.TableBox=nil then raise Exception.Create('No table selector');
+    WriteLn('Preferred: ',Composer.TableBox.Text,' / ',Composer.TableBox.Items.CommaText);
+    if Composer.TableBox.Text<>'Orders' then
+      raise Exception.Create('Expected local measure and dimension');
+    if Composer.TableBox.Items.IndexOf('Employees')<0 then raise Exception.Create('Self relation');
+    if not Composer.DrillDown then raise Exception.Create('Initial down');
+    Composer.TableBox.ItemIndex:=Composer.TableBox.Items.IndexOfObject(Shippers);
+    Composer.TableBox.OnChange(Composer.TableBox);
+    if Composer.DrillLevel<>0 then raise Exception.Create('Table history');
+    Composer.DimensionBox.ItemIndex:=Composer.DimensionBox.Items.IndexOf('CompanyName');
+    Composer.DimensionBox.OnChange(Composer.DimensionBox);
     Orders:=Root['Orders'];
     Lines:=Root['"Order Details"'];
     for S:=0 to Shippers.Count-1 do
@@ -157,6 +170,11 @@ var I:Integer;
         else if C.Field=Lines['UnitPrice'] then Expected:=Price/LineCount
         else Continue;
         Inc(N);
+        Composer.MeasureBox.ItemIndex:=J;
+        Composer.MeasureBox.OnChange(Composer.MeasureBox);
+        R:=Composer.Data.Items[0].TextData.IndexOf(Shippers['CompanyName'].TextData[S]);
+        if (R<0) or (Abs(Composer.Data.Items[1].NumberAt(R)-Expected)>0.00001) then
+          raise Exception.Create('Composer '+C.Caption);
         Measures.ItemIndex:=J;
         Explore(Measures);
         if (S=0) and (C.Formula<>'') then
@@ -205,7 +223,12 @@ begin
   AnalyzeTable(nil);
   Dims.ItemIndex:=Dims.Items.IndexOf('CompanyName');
   Explore(nil);
-  VerifyShippers;
+  Host:=TComposerHost.Create(nil);
+  try
+    VerifyShippers(Host.Composer);
+  finally
+    Host.Free;
+  end;
   Tables.ItemIndex:=Tables.Items.IndexOf('Customers');
   AnalyzeTable(nil);
   if Dims.Items.IndexOf('Countries.Capital')<0 then raise Exception.Create('External capital');
@@ -228,7 +251,7 @@ end;
 begin
   Application.Initialize;
   try
-    with TCheck.Create(nil) do
+    with TExplorer.Create(nil) do
     try Run; finally Free; end;
   except on E:Exception do
     begin WriteLn(E.Message); ExitCode:=1; end;

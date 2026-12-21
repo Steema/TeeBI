@@ -1,0 +1,30 @@
+{
+  "id": "root",
+  "direction": "vertical",
+  "size": 100,
+  "children": [
+    {
+      "id": "views",
+      "direction": "horizontal",
+      "size": 100,
+      "children": [
+        {
+          "id": "chart",
+          "direction": "vertical",
+          "size": 60,
+          "children": [
+          ],
+          "url": "/bi/?folder=_sample_GEBCO&rows=%5B%7B%22field%22%3A%22Longitude%22%2C%22path%22%3A%5B%22Tenerife%22%2C%22Longitude%22%5D%2C%22kind%22%3A%22Double%22%2C%22direccio%22%3A%22vertical%22%7D%2C%7B%22field%22%3A%22Latitude%22%2C%22path%22%3A%5B%22Tenerife%22%2C%22Latitude%22%5D%2C%22kind%22%3A%22Double%22%2C%22direccio%22%3A%22vertical%22%7D%5D&measures=%5B%7B%22field%22%3A%22Elevation%22%2C%22path%22%3A%5B%22Tenerife%22%2C%22Elevation%22%5D%2C%22kind%22%3A%22Integer%22%2C%22operation%22%3A%22average%22%7D%5D&mode=3d&xyzmode=xyz&series=surface&view3d=true&legend=false&max=1517&chartx=Longitude&charty=Average+of+Elevation&chartz=Latitude&format=.png"
+        },
+        {
+          "id": "table",
+          "direction": "vertical",
+          "size": 40,
+          "children": [
+          ],
+          "url": "/bi/?folder=_sample_GEBCO&rows=%5B%7B%22field%22%3A%22Longitude%22%2C%22path%22%3A%5B%22Tenerife%22%2C%22Longitude%22%5D%2C%22kind%22%3A%22Double%22%2C%22direccio%22%3A%22vertical%22%7D%5D&measures=%5B%7B%22field%22%3A%22Elevation%22%2C%22path%22%3A%5B%22Tenerife%22%2C%22Elevation%22%5D%2C%22kind%22%3A%22Integer%22%2C%22operation%22%3A%22average%22%7D%5D&format=table"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "id": "root",
+  "direction": "vertical",
+  "size": 100,
+  "children": [
+    {
+      "id": "filters",
+      "direction": "horizontal",
+      "size": 18,
+      "children": [
+        {
+          "id": "filter0",
+          "direction": "vertical",
+          "size": 100,
+          "children": [
+          ],
+          "contentKind": "data",
+          "controlType": "select",
+          "title": "CountryCode",
+          "field": {
+            "name": "CountryCode",
+            "path": [
+              "Tourism",
+              "CountryCode"
+            ],
+            "kind": "Text",
+            "source": {
+              "folder": "_sample_Eurostat|Tourism",
+              "userId": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "views",
+      "direction": "horizontal",
+      "size": 82,
+      "children": [
+        {
+          "id": "chart",
+          "direction": "vertical",
+          "size": 60,
+          "children": [
+          ],
+          "url": "/bi/?folder=_sample_Eurostat%7CTourism&rows=%5B%7B%22field%22%3A%22Period%22%2C%22path%22%3A%5B%22Tourism%22%2C%22Period%22%5D%2C%22kind%22%3A%22Date+Time%22%2C%22direccio%22%3A%22vertical%22%2C%22dateFormat%22%3A%22Year%22%7D%2C%7B%22field%22%3A%22Country%22%2C%22path%22%3A%5B%22Tourism%22%2C%22Countries%22%2C%22Country%22%5D%2C%22kind%22%3A%22Text%22%2C%22direccio%22%3A%22horizontal%22%7D%5D&measures=%5B%7B%22field%22%3A%22Nights%22%2C%22path%22%3A%5B%22Tourism%22%2C%22Nights%22%5D%2C%22kind%22%3A%22Integer+64bit%22%2C%22operation%22%3A%22sum%22%7D%5D&series=line&direction=rows&marks=false&format=.png"
+        },
+        {
+          "id": "table",
+          "direction": "vertical",
+          "size": 40,
+          "children": [
+          ],
+          "url": "/bi/?folder=_sample_Eurostat%7CTourism&rows=%5B%7B%22field%22%3A%22Period%22%2C%22path%22%3A%5B%22Tourism%22%2C%22Period%22%5D%2C%22kind%22%3A%22Date+Time%22%2C%22direccio%22%3A%22vertical%22%2C%22dateFormat%22%3A%22Year%22%7D%5D&measures=%5B%7B%22field%22%3A%22Nights%22%2C%22path%22%3A%5B%22Tourism%22%2C%22Nights%22%5D%2C%22kind%22%3A%22Integer+64bit%22%2C%22operation%22%3A%22sum%22%7D%5D&format=table"
+        }
+      ],
+      "drill": {
+        "grain": "Month"
+      }
+    }
+  ]
+}
