@@ -141,7 +141,7 @@ uses
   {$ENDIF}
   {$ENDIF}
 
-  BI.Persist, BI.Arrays, BI.Web.Drill, System.JSON, System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
+  BI.Persist, BI.Arrays, BI.Web.Drill, BI.Web.Dimensions, System.JSON, System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
 
 type
   TChartAccess=class(TBIChart)
@@ -150,6 +150,7 @@ type
     FNodeURL : String;
     FCountBars : TChartSeries;
     FDrill : TWebDrill;
+    FDimensions : TDimensionCursor;
     function RowOf(const Series:TChartSeries; const Point:Integer; out Row:TInteger):Boolean;
     procedure PrepareCounts(const Cursor:TDataCursor; const Params:TStrings);
     procedure PrepareLinks(const Source:TDataItem; const Params:TStrings);
@@ -212,7 +213,7 @@ var Folder,UserID,Node : String;
     Row : TInteger;
     Field : TDataItem;
 begin
-  if FDrill<>nil then
+  if (FDrill<>nil) or (FDimensions<>nil) then
   begin
     if FCountBars=nil then
     begin
@@ -223,10 +224,13 @@ begin
     end;
     for I:=0 to Chart.SeriesCount-1 do
       for J:=0 to Chart[I].Count-1 do
-        if RowOf(Chart[I],J,Row) and (Length(FDrill.Candidates(Row))>0) then
+        if RowOf(Chart[I],J,Row) then
         begin
-          FNodeURL:=TWebDrill.RowURL(Params);
-          Exit;
+          if FDimensions<>nil then
+             FNodeURL:=FDimensions.Link(Row)
+          else if Length(FDrill.Candidates(Row))>0 then
+             FNodeURL:=TWebDrill.RowURL(Params);
+          if FNodeURL<>'' then Exit;
         end;
     Exit;
   end;
@@ -255,6 +259,11 @@ end;
 function TChartAccess.PointLink(Series:TChartSeries; Index:Integer):String;
 var Row:TInteger;
 begin
+  if FDimensions<>nil then
+  begin
+    if RowOf(Series,Index,Row) then Exit(FDimensions.Link(Row));
+    Exit('');
+  end;
   if FDrill<>nil then
   begin
     if RowOf(Series,Index,Row) and (Length(FDrill.Candidates(Row))>0) then
@@ -618,7 +627,17 @@ var SeriesClass : TChartSeriesClass;
   var Name : String;
   begin
     result:=False;
-    if (Params.Values['charty']='') or (ACursor.Count=0) then Exit;
+    if ACursor.Count=0 then Exit;
+    if (ACursor is TDimensionCursor) and (Params.Values['charty']='') and
+       (ACursor.Data.Items.Count=2) and (Params.Values['mode']='') and
+       ((Params.Values['series']='') or (SeriesClass=TBarSeries) or (SeriesClass=THorizBarSeries)) and
+       (Params.Values['items']='') and ACursor.Data.Items[1].Kind.IsNumeric then
+    begin
+      Labels:=ACursor.Data.Items[0];
+      Y.Add(ACursor.Data.Items[1]);
+      Exit(True);
+    end;
+    if Params.Values['charty']='' then Exit;
     Fields:=ACursor.DataItems;
     if Fields=nil then Fields:=ACursor.Data.Items.AsArray;
     X:=FindField(Params.Values['chartx']);
@@ -734,7 +753,9 @@ begin
 
     {$IFDEF TEEPRO}
     TChartAccess(result).FDrill:=TWebDrill.Open(ACursor.Data,Params);
-    result.TrackRows:=TChartAccess(result).FDrill<>nil;
+    if ACursor is TDimensionCursor then
+      TChartAccess(result).FDimensions:=TDimensionCursor(ACursor);
+    result.TrackRows:=(TChartAccess(result).FDrill<>nil) or (ACursor is TDimensionCursor);
     {$ENDIF}
 
     if MapFields then
@@ -793,6 +814,8 @@ begin
     end;
     {$ENDIF}
     SetDataTitles(result);
+    if (ACursor is TDimensionCursor) and (TDimensionCursor(ACursor).Trail<>'') then
+       result.Chart.SubTitle.Caption:=TDimensionCursor(ACursor).Trail;
     ApplyChartFormat(result.Chart,Params);
     {$IFDEF TEEPRO}
     TChartAccess(result).PrepareLinks(ACursor.Data,Params);
