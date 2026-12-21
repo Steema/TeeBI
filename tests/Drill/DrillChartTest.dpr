@@ -1,6 +1,6 @@
 program DrillChartTest;
 {$IFDEF TESTFMX}{$APPTYPE CONSOLE}{$ELSE}{$APPTYPE GUI}{$ENDIF}
-uses System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary,
+uses System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
 {$IFDEF TESTFMX}
   DrillHostFMX in 'DrillHostFMX.pas' {ComposerHost}, FMX.ListBox, FMXBI.Visualizer, FMXBI.Visualizer.Chart, FMX.Forms, FMXTee.Engine, FMXTee.Series, FMXBI.Chart.Plugin, FMXBI.Chart;
 {$ELSE}
@@ -8,6 +8,7 @@ uses System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.
 {$ENDIF}
 
 type TTestChart=class(TBIChart);
+     TTestField=class(TDataItem);
 
 procedure Log(const Text:string);
 {$IFDEF TESTFMX}
@@ -473,7 +474,7 @@ begin
 end;
 
 procedure Test;
-var D,L,V,G:TDataItem;
+var D,L,V,G,Dates,Years,Colors:TDataItem;
     C:TTestChart;
     Cursor:TDataCursor;
     I,J:Integer;
@@ -486,12 +487,19 @@ begin
     L:=D.Items.Add('Product',dkText);
     V:=D.Items.Add('Sales',dkDouble);
     G:=D.Items.Add('Group',dkText);
+    Dates:=D.Items.Add('Date',dkDateTime);
+    Years:=D.Items.Add('Period',dkInt32);
+    TTestField(Years).SetInternalDate(TDateTimePart.Year);
+    Colors:=D.Items.Add('Colors',dkInt32);
     D.Resize(13);
     for I:=0 to 12 do
     begin
       L.TextData[I]:='P'+IntToStr(I);
       V.DoubleData[I]:=100+I;
       G.TextData[I]:=IntToStr(I mod 2);
+      Dates.DateTimeData[I]:=EncodeDate(2025,1,I+1);
+      Years.Int32Data[I]:=2000+I;
+      Colors.Int32Data[I]:=$225500+I;
     end;
     C.Options.Series2D:=THorizBarSeries;
     C.Options.Others:=TBIChartOthers.No;
@@ -499,6 +507,7 @@ begin
     Cursor.Data:=D;
     Cursor.Index:=[2,9,5,0];
     C.Fill(Cursor,[L,V]);
+    Check(C.Chart[0].ColorEachPoint,'Single bar palette');
     Check(not C.PointToRow(C.Chart[0],0,R),'disabled');
     C.TrackRows:=True;
     C.Fill(Cursor,[L,V]);
@@ -508,6 +517,7 @@ begin
     C.Options.Items.Group:=G;
     C.DirectRefresh;
     Check(C.Chart.SeriesCount=2,'groups');
+    Check(not (C.Chart[0].ColorEachPoint or C.Chart[1].ColorEachPoint),'Group palette');
     for I:=0 to 1 do
       for J:=0 to 1 do
       begin
@@ -532,6 +542,37 @@ begin
     Check(not C.PointToRow(C.Chart[0],0,R),'others is not a single row');
     Check(C.PointToRow(C.Chart[0],1,R) and (R=12),'visible row');
     Log('OK  Altres i fila visible');
+    Check(C.Chart[0].ColorEachPoint,'Others palette');
+    C.Options.Items.Colors:=Colors;
+    C.DirectRefresh;
+    Check(C.Chart[0].ValueColor[0]={$IFDEF TESTFMX}$FF909090{$ELSE}$00909090{$ENDIF},'Others gray');
+    Check(C.Chart[0].ValueColor[1]={$IFDEF TESTFMX}$FF22550C{$ELSE}$0022550C{$ENDIF},'Retained color');
+    C.Options.Items.Colors:=nil;
+    C.Options.Others:=TBIChartOthers.No;
+    C.Options.Series2D:=TBarSeries;
+    C.Fill(Cursor,[Dates,V]);
+    Check(not C.Chart[0].ColorEachPoint,'Temporal bar color');
+    C.Fill(Cursor,[L,V]);
+    Check(C.Chart[0].ColorEachPoint,'Category bar colors');
+    C.Options.Items.Colors:=Colors;
+    C.DirectRefresh;
+    Check(not C.Chart[0].ColorEachPoint,'No automatic palette with explicit colors');
+    Check(C.Chart[0].ValueColor[0]={$IFDEF TESTFMX}$FF225500{$ELSE}$00225500{$ENDIF},'Explicit color');
+    C.Options.Items.Colors:=nil;
+    C.Fill(Cursor,[Years,V]);
+    Check(not C.Chart[0].ColorEachPoint,'Calendar part');
+    C.Options.Series2D:=TPointSeries;
+    C.Fill(Cursor,[L,V]);
+    Check(C.Chart[0].ColorEachPoint,'Category point colors');
+    C.Fill(Cursor,[Dates,V]);
+    Check(not C.Chart[0].ColorEachPoint,'Temporal point color');
+    C.Options.Series2D:=TAreaSeries;
+    C.Fill(Cursor,[L,V]);
+    Check(not C.Chart[0].ColorEachPoint,'Area color');
+    C.Options.Series2D:=TPieSeries;
+    C.Fill(Cursor,[L,V]);
+    Check(C.Chart[0].ColorEachPoint,'Native pie colors');
+    Log('OK  Automatic colors');
     C.TrackRows:=False;
     Check(not C.PointToRow(C.Chart[0],0,R),'disable');
   finally

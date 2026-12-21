@@ -55,7 +55,8 @@
         }
       ],
       "drill": {
-        "grain": "Month"
+        "grain": "Month",
+        "renderer": "teechart"
       }
     }
   ]

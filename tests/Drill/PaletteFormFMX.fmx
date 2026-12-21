@@ -1,0 +1,128 @@
+﻿object PaletteForm: TPaletteForm
+  Caption = 'TeeBI  |  Colors i Altres  |  FMX'
+  ClientWidth = 960
+  ClientHeight = 600
+  OnCreate = FormCreate
+  object KindLabel: TLabel
+    Position.X = 18
+    Position.Y = 12
+    Size.Width = 168
+    Size.Height = 21
+    Size.PlatformDefault = False
+    Text = 'Gr'#224'fic'
+  end
+  object Kind: TComboBox
+    Position.X = 18
+    Position.Y = 36
+    Size.Width = 170
+    Size.Height = 30
+    Size.PlatformDefault = False
+    Items.Strings = (
+      'Barres'
+      'Horitzontals'
+      'Sectors'
+      'Punts'
+      ''#192'rea')
+    ItemIndex = 0
+    OnChange = Changed
+  end
+  object AxisChoiceLabel: TLabel
+    Position.X = 205
+    Position.Y = 12
+    Size.Width = 168
+    Size.Height = 21
+    Size.PlatformDefault = False
+    Text = 'Dimensi'#243''
+  end
+  object AxisChoice: TComboBox
+    Position.X = 205
+    Position.Y = 36
+    Size.Width = 170
+    Size.Height = 30
+    Size.PlatformDefault = False
+    Items.Strings = (
+      'Producte'
+      'Data')
+    ItemIndex = 0
+    OnChange = Changed
+  end
+  object ModeLabel: TLabel
+    Position.X = 392
+    Position.Y = 12
+    Size.Width = 168
+    Size.Height = 21
+    Size.PlatformDefault = False
+    Text = 'Colors'
+  end
+  object Mode: TComboBox
+    Position.X = 392
+    Position.Y = 36
+    Size.Width = 170
+    Size.Height = 30
+    Size.PlatformDefault = False
+    Items.Strings = (
+      'Autom'#224'tics'
+      'Uniformes'
+      'Expl'#237'cits')
+    ItemIndex = 0
+    OnChange = Changed
+  end
+  object MeasuresLabel: TLabel
+    Position.X = 579
+    Position.Y = 12
+    Size.Width = 168
+    Size.Height = 21
+    Size.PlatformDefault = False
+    Text = 'S'#232'ries'
+  end
+  object Measures: TComboBox
+    Position.X = 579
+    Position.Y = 36
+    Size.Width = 170
+    Size.Height = 30
+    Size.PlatformDefault = False
+    Items.Strings = (
+      'Vendes'
+      'Vendes i costos')
+    ItemIndex = 0
+    OnChange = Changed
+  end
+  object GroupingLabel: TLabel
+    Position.X = 766
+    Position.Y = 12
+    Size.Width = 168
+    Size.Height = 21
+    Size.PlatformDefault = False
+    Text = 'Altres'
+  end
+  object Grouping: TComboBox
+    Position.X = 766
+    Position.Y = 36
+    Size.Width = 170
+    Size.Height = 30
+    Size.PlatformDefault = False
+    Items.Strings = (
+      'Agrupa'
+      'Desagrupa')
+    ItemIndex = 0
+    OnChange = Changed
+  end
+  object Info: TLabel
+    Position.X = 18
+    Position.Y = 78
+    Size.Width = 930
+    Size.Height = 26
+    Size.PlatformDefault = False
+    Text = 'Vendes'
+  end
+  object Plot: TBIChart
+    Position.X = 14
+    Position.Y = 112
+    Size.Width = 932
+    Size.Height = 470
+    Size.PlatformDefault = False
+    Anchors = [akLeft, akTop, akRight, akBottom]
+    Options.Direction = Rows
+    Options.Others = Yes
+  end
+end
