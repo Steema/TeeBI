@@ -75,3 +75,4 @@ tests/benchmarks/
 .maps
 geo_work/
 .BIChartIDE
+tests/Drill/dcu/*.png
