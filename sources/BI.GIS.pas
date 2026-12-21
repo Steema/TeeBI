@@ -16,6 +16,7 @@ type
     class function Supports(const Extension:String):Boolean; override;
     class function ImportObject(const Root:TJSONObject):TDataItem; static;
     class function ImportText(const Text:String):TDataItem; static;
+    class procedure RemoveEmptyMetadata(const Data:TDataItem); static;
     function Import(const Strings:TStrings):TDataArray; overload; override;
   end;
 
@@ -164,6 +165,33 @@ begin
   else raise EGeoJSON.CreateFmt('Unknown geometry: %s',[K]);
 end;
 
+// Also used when opening GIS.bidata files saved by older importers.
+// Only the generated fields are optional. Keep the source schema intact.
+class procedure TBIGeoJSON.RemoveEmptyMetadata(const Data:TDataItem);
+var I:Integer;
+    Field:TDataItem;
+begin
+  if Data.Kind<>dkUnknown then Exit;
+  if Data.Count=0 then
+  begin
+    for I:=0 to Data.Items.Count-1 do
+        RemoveEmptyMetadata(Data.Items[I]);
+    Exit;
+  end;
+  if (Data.Items.Find('Geometry')=nil) or (Data.Items.Find('GeometryType')=nil) then Exit;
+  for I:=Data.Items.Count-1 downto 0 do
+  begin
+    Field:=Data.Items[I];
+    if ((Field.Name='Longitude') or (Field.Name='Latitude') or
+        (Field.Name='FeatureID') or (Field.Name='CRS')) and
+       (Field.Missing.MissingCount=Data.Count) then
+    begin
+      Data.Items.Delete(Field);
+      Field.Free;
+    end;
+  end;
+end;
+
 class function TBIGeoJSON.ImportObject(const Root:TJSONObject):TDataItem;
 var Features : TJSONArray;
     Fields : TObjectList<TField>;
@@ -278,6 +306,7 @@ begin
       for F in Fields do
           for I:=0 to Count-1 do F.Column.Missing[I]:=True;
       for I:=0 to Count-1 do ReadRow(I,True);
+      RemoveEmptyMetadata(result);
     except
       result.Free;
       raise;

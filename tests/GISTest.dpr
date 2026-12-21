@@ -62,6 +62,13 @@ begin
   try Check(D.Count=1,'collection'); finally D.Free end;
   D:=TBIGeoJSON.ImportText('{"type":"Feature","properties":{"a":false},"geometry":{"type":"LineString","coordinates":[[1,2],[3,4]]}}');
   try Check(not D['a'].BooleanData[0],'single feature'); finally D.Free end;
+  D:=TBIGeoJSON.ImportText('{"type":"Feature","properties":{"source":null},"geometry":'+
+    '{"type":"MultiPolygon","coordinates":[[[[0,0],[1,0],[1,1],[0,0]]]]}}');
+  try
+    Check((D.Items.Find('Longitude')=nil) and (D.Items.Find('Latitude')=nil),'polygon coordinates');
+    Check((D.Items.Find('FeatureID')=nil) and (D.Items.Find('CRS')=nil),'empty metadata');
+    Check(D['source'].Missing[0] and (D['GeometryType'].TextData[0]='MultiPolygon'),'source schema');
+  finally D.Free end;
   Reject('null');
   Reject('{"type":"Point","coordinates":[1]}');
   Reject('{"type":"FeatureCollection","features":[null]}');
