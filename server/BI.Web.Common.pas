@@ -91,7 +91,7 @@ uses
   {System.}SysUtils, {System.}IOUtils, {System.}Types,
 
   BI.Web,
-  BI.UI, BI.Web.Modules.Default;
+  BI.UI, BI.Web.Modules.Default, BI.Web.Modules.GIS;
 
 { TBIWebConfig }
 
@@ -363,4 +363,5 @@ initialization
   TBIWebConfig.Key:='BIWeb';
 
   TBIWebConfig.CheckCommandLine;
+  TBIWebCommon.AddModule(TGISModule);
 end.
