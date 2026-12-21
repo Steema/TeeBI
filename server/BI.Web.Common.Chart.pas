@@ -1058,6 +1058,8 @@ begin
 
     Lines:=tmpSVG.SVG;
     try
+      if (DataChart<>nil) and (DataChart.FDimensions<>nil) then
+         DataChart.FDimensions.AddUpButton(Lines);
       AContext.ContentText:=Lines.Text;
     finally
       Lines.Free;
@@ -1083,7 +1085,8 @@ begin
     try
       SetChartStyleHeader(Context,tmpChart.Chart,tmpChart,Params);
       if SameText(AExtension,'.auto') then
-         if TChartAccess(tmpChart).FNodeURL<>'' then
+         if (TChartAccess(tmpChart).FNodeURL<>'') or
+            ((Cursor is TDimensionCursor) and (TDimensionCursor(Cursor).UpURL<>'')) then
             AExtension:='.svg'
          else
             AExtension:=AutoChartFormat(tmpChart.Chart);

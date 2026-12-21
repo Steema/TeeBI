@@ -16,7 +16,7 @@ var Q:TBIQuery;
     Context:TWebContext;
     Cursor:TDimensionCursor;
     Value:Double;
-    Step,Choice:String;
+    Step,Choice,Previous:String;
     Level:Integer;
 
   function Render(const Pick:string):Boolean;
@@ -44,12 +44,11 @@ var Q:TBIQuery;
         result:=result+Cursor.Data.Items[1].NumberAt(I);
   end;
 
-  function PickField(const Name:String):String;
+  function FirstPath:String;
   var M:TMatch;
   begin
-    Check(not Render('0'),'Expected dimension menu');
-    M:=TRegEx.Match(Context.ContentText,'dimpath=([0-9.,]+)">[^<]* / '+Name+'</a>');
-    Check(M.Success,'No target '+Name);
+    M:=TRegEx.Match(Context.ContentText,'dimpath=([0-9.,]+)" style="cursor:pointer"');
+    Check(M.Success,'No automatic child');
     result:=M.Groups[1].Value;
   end;
 
@@ -76,10 +75,17 @@ begin
     begin
       Check(Render(''),'Replay failed');
       Writeln(Cursor.Data.Items[0].Name,' ',Cursor.Data.Count,' ',Total:0:4,' ',Context.ContentType);
+      Check(Context.ContentText.Contains('id="drill-up"')=(Level>0),'Wrong Up button state');
+      if Level>0 then
+      begin
+        Check(Cursor.UpURL.EndsWith(Previous),'Wrong parent');
+        if not Calendar then Check(Cursor.Data.Items[0].Name=Choice,'Wrong hierarchy');
+      end;
+      Previous:=Step;
       if Level>0 then Check(Abs(Total-Value)<0.001,'Child sum does not match parent');
       if Calendar and (Level=3) then
       begin
-        Check(not Context.ContentText.Contains('dimpath='),'Day should end drill');
+        Check(not Context.ContentText.Contains('dimpath='+Step+','),'Day should end drill');
         Break;
       end;
       if not Calendar and (Level=2) then Break;
@@ -94,9 +100,9 @@ begin
       else
       begin
         if SQL.Contains('where') then Check(Context.ContentText.Contains('&amp;filters='),'Lost filter');
-        Check(Context.ContentText.Contains('dimpick=0"'),'No category link');
+        Check(not Context.ContentText.Contains('dimpick='),'Unexpected menu');
         if Level=0 then Choice:='EnglishProductSubcategoryName' else Choice:='EnglishProductName';
-        Step:=PickField(Choice);
+        Step:=FirstPath;
       end;
     end;
     Step:='0.99999.0';
