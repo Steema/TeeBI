@@ -944,7 +944,7 @@ begin
      else
         TAreaSeries(ASeries).MultiArea:=TMultiArea.maStacked
   else
-  if ASeries is TCustomSeries then
+  if ASeries is TCustomStackSeries then
   begin
     {$IFDEF TEEPRO}
     if AStack=TAutoStackSeries.Yes100 then
@@ -967,7 +967,7 @@ begin
   if ASeries is TAreaSeries then
      TAreaSeries(ASeries).MultiArea:=TMultiArea.maNone
   else
-  if ASeries is TCustomSeries then
+  if ASeries is TCustomStackSeries then
   begin
     {$IFDEF TEEPRO}
     TCustomStackSeriesAccess(ASeries).Stacked:=TCustomSeriesStack.cssNone;

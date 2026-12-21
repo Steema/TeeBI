@@ -2469,7 +2469,8 @@ const
       if tmp is TCustomSeries then
       begin
         {$IFDEF TEEPRO}
-        TCustomStackSeriesAccess(tmp).Stacked:=CustomSeriesStack;
+        if tmp is TCustomStackSeries then
+           TCustomStackSeriesAccess(tmp).Stacked:=CustomSeriesStack;
 
         if (tmp is TAreaSeries) and
            (TCustomStackSeriesAccess(tmp).Stacked<>cssStack) and
