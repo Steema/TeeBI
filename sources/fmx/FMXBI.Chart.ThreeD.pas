@@ -290,42 +290,6 @@ end;
 class procedure TThreeDChart.CreateXYZ(const AChart:TBITChart; const X,Y,Z:TDataItem;
                                       const Index:TNativeIntArray; const CartesianXYZ:Boolean);
 
-  function IsXYGrid:Boolean;
-  var Row,XBin,YBin,Cell : TNativeInteger;
-      Width,Height : TInteger;
-      Seen : array of Boolean;
-  begin
-    result:=False;
-    if (X.Count<>Y.Count) or (X.Count<>Z.Count) or
-       ((Index<>nil) and (Length(Index)<>X.Count)) then
-       Exit;
-
-    X.Stats;
-    Y.Stats;
-    if (X.DataMap=nil) or (Y.DataMap=nil) then
-       Exit;
-
-    Width:=X.DataMap.Count;
-    Height:=Y.DataMap.Count;
-    if (Width<2) or (Height<2) or (X.Count mod Width<>0) or (X.Count div Width<>Height) then
-       Exit;
-
-    SetLength(Seen,X.Count);
-    for Row:=0 to X.Count-1 do
-    begin
-      if X.Missing[Row] or Y.Missing[Row] or
-         not X.FindInMap(Row,XBin) or not Y.FindInMap(Row,YBin) then
-         Exit;
-
-      Cell:=YBin*Width+XBin;
-      if Seen[Cell] then
-         Exit;
-
-      Seen[Cell]:=True;
-    end;
-    result:=True;
-  end;
-
 var SeriesClass : TChartSeriesClass;
     Series : TCustom3DSeries;
     ValueAxis,DepthAxis : TDataItem;
@@ -340,7 +304,7 @@ begin
   if (AChart.Series3D<>nil) and AChart.Series3D.InheritsFrom(TCustom3DSeries) then
      SeriesClass:=AChart.Series3D
   else
-  if CartesianXYZ and IsXYGrid then
+  if CartesianXYZ and (X.Count=Z.Count) and ((Index=nil) or (Length(Index)=X.Count)) and X.FormsGridWith(Y) then
      SeriesClass:=TSurfaceSeries
   else
      SeriesClass:=TPoint3DSeries;
@@ -349,12 +313,19 @@ begin
   DepthAxis:=Z;
 
   Series:=AChart.NewSeries(SeriesClass) as TCustom3DSeries;
-  if CartesianXYZ and (Series is TCustom3DGridSeries) then
+  if Series is TCustom3DGridSeries then
   begin
-    // TeeChart uses Y for height and Z for depth.
-    ValueAxis:=Z;
-    DepthAxis:=Y;
-    TCustom3DGridSeries(Series).IrregularGrid:=True;
+    if CartesianXYZ then
+    begin
+      // TeeChart uses Y for height and Z for depth.
+      ValueAxis:=Z;
+      DepthAxis:=Y;
+    end;
+    // Explicit XYZ mappings already put the height on Y. Their X/Z
+    // coordinates can also be fractional or negative, not grid indices.
+    if CartesianXYZ or (((Index=nil) or (Length(Index)=X.Count)) and
+       X.Kind.IsNumeric and Z.Kind.IsNumeric and X.FormsGridWith(Z)) then
+      TCustom3DGridSeries(Series).IrregularGrid:=True;
   end;
 
   Series.BeginUpdate;

@@ -1526,6 +1526,7 @@ var tmpS : TChartSeries;
     tmp : TDataItem;
 begin
   tmpS:=Chart.NewSeries(THorizBarSeries);
+  tmpS.ColorEachPoint:=True;
   tmpS.Title:=AMain.FullName;
   tmpS.Marks.Style:=smsValue;
 
