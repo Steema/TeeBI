@@ -594,6 +594,9 @@ begin
       {$IFDEF TEEPRO}
       if SeriesClass.InheritsFrom(TCustom3DSeries) then
       begin
+        // Suppress the auxiliary palette legend before Options.Finish creates it.
+        if not StrToBoolDef(Params.Values['legend'],True) then
+           result.Options.Legend:=TBIChartLegend.Hide;
         result.Options.Series3D:=SeriesClass;
         result.Options.Others:=TBIChartOthers.No;
       end
@@ -650,6 +653,19 @@ begin
            result.Chart[0].Labels[I]:=Caption;
       end;
     end;
+    {$IFDEF TEEPRO}
+    if (result.Chart.SeriesCount=1) and (result.Chart[0] is TSurfaceSeries) and
+       TSurfaceSeries(result.Chart[0]).IrregularGrid then
+    begin
+      result.Chart.View3DOptions.Zoom:=54;
+      with TSurfaceSeries(result.Chart[0]) do
+      begin
+        UseColorRange:=False;
+        UsePalette:=True;
+        PaletteStyle:=TTeePaletteStyle.psStrong;
+      end;
+    end;
+    {$ENDIF}
     SetDataTitles(result);
     ApplyChartFormat(result.Chart,Params);
   except
