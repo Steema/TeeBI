@@ -1,0 +1,1 @@
+Source: Eurostat, tour_occ_nim, updated 2026-11-30. Monthly nights at tourist accommodation establishments, 2015-2024, DE ES FR IT PT. Status e means estimated. Converted to TeeBI. https://doi.org/10.2908/tour_occ_nim

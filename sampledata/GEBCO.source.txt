@@ -1,0 +1,1 @@
+Derived from GEBCO Compilation Group (2020), GEBCO 2020 Grid. Tenerife subset, every fifth grid cell in each direction, elevations in metres. Not for navigation. https://coastwatch.pfeg.noaa.gov/erddap/griddap/GEBCO_2020.html
