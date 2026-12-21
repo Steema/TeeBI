@@ -55,7 +55,8 @@
         }
       ],
       "drill": {
-        "grain": "Day"
+        "grain": "Day",
+        "renderer": "teechart"
       }
     }
   ]
