@@ -102,9 +102,6 @@ uses
   System.Generics.Collections,
   System.IOUtils,
   BI.JSON.Standard,
-  {$IF CompilerVersion>=30}
-  BI.GIS,
-  {$ENDIF}
   {$ENDIF}
   BI.Expression, BI.Languages.English;
 

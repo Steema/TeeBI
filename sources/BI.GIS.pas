@@ -165,7 +165,6 @@ begin
   else raise EGeoJSON.CreateFmt('Unknown geometry: %s',[K]);
 end;
 
-// Also used when opening GIS.bidata files saved by older importers.
 // Only the generated fields are optional. Keep the source schema intact.
 class procedure TBIGeoJSON.RemoveEmptyMetadata(const Data:TDataItem);
 var I:Integer;
