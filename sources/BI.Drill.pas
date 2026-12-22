@@ -2,7 +2,7 @@ unit BI.Drill;
 
 interface
 
-uses BI.Arrays, BI.DataItem, BI.Query, BI.DataSource, BI.Expression;
+uses BI.Arrays, BI.DataItem, BI.Query, BI.DataSource;
 
 type
   // Source tables must remain alive and unchanged throughout the session.
@@ -20,7 +20,6 @@ type
     var
       FLevels:array of TLevel;
       FTables:TDataArray;
-      FSeriesField:TDataItem;
 
     procedure PushRows(const ADetail:TDataItem; const Rows:TCursorIndex);
     function KeysFor(const ADetail:TDataItem):TDataArray;
@@ -37,7 +36,7 @@ type
     function DimensionTables(const ADimension:TDataItem):TDataArray;
     function GetData:TDataItem;
   public
-    constructor Create(const AQuery:TBIQuery; const ASeriesField:TDataItem=nil); overload;
+    constructor Create(const AQuery:TBIQuery); overload;
     constructor Create(const AData:TDataItem; const ATables:TDataArray=nil); overload;
     destructor Destroy; override;
 
@@ -63,8 +62,6 @@ type
     // Query only. Caller owns the result. Leaves the history untouched.
     function Preview(const ADimension:TDataItem; const ARow:TInteger;
                      const ANext:TDataItem):TDataItem;
-    property SeriesField:TDataItem read FSeriesField;
-    function NextDatePart:TDateTimePart;
     function Level:Integer;
     function CanUp:Boolean;
     function Up:Boolean;
@@ -76,7 +73,7 @@ type
 
 implementation
 
-uses Classes, SysUtils, BI.Expressions, BI.Expression.Filter, BI.Summary;
+uses Classes, SysUtils, BI.Expression, BI.Expressions, BI.Expression.Filter, BI.Summary;
 
 type
   TFilterAccess=class(TBIFilter);
@@ -97,14 +94,10 @@ begin
   FLevels[0].Data:=AData;
 end;
 
-constructor TBIDrill.Create(const AQuery:TBIQuery; const ASeriesField:TDataItem);
+constructor TBIDrill.Create(const AQuery:TBIQuery);
 var Q:TBIQuery;
 begin
   inherited Create;
-  if (ASeriesField<>nil) and ((AQuery.Dimensions.Count<>2) or
-     (AQuery.Dimensions[1].Data<>ASeriesField) or (AQuery.Dimensions[0].Data=ASeriesField)) then
-    raise EArgumentException.Create('Expected an axis followed by the series field');
-  FSeriesField:=ASeriesField;
   Q:=TBIQuery.Create(nil);
   try
     Q.Assign(AQuery);
@@ -196,7 +189,6 @@ end;
 function TBIDrill.SingleDimension:TDataItem;
 var I:Integer;
 begin
-  if (Level=0) and (FSeriesField<>nil) then Exit(Query.Dimensions[0].Data);
   result:=nil;
   for I:=0 to Query.Dimensions.Count-1 do
       if Query.Dimensions[I].Enabled then
@@ -226,8 +218,6 @@ var Seen,Ambiguous:TDataArray;
       Key:=Field.Master;
       if Key=nil then Continue;
       Parent:=Key.Parent;
-      // A self-reference adds no new dimension table. Do not lose local fields.
-      if Parent=Table then Continue;
       if Keys.Exists(Key) or not CompatibleKeys(Field,Key) then Invalid.Add(Parent);
       Keys.Add(Key);
       if not Parents.Exists(Parent) then Parents.Add(Parent);
@@ -367,12 +357,6 @@ begin
   else
     result:=TDateTimePart.None;
   end;
-end;
-
-function TBIDrill.NextDatePart:TDateTimePart;
-begin
-  if (Query=nil) or (SingleDimension=nil) then Exit(TDateTimePart.None);
-  result:=FinerPart(Query.Dimensions[0].DatePart);
 end;
 
 function TBIDrill.Candidates(const ADimension:TDataItem; const ARow:TInteger):TDataArray;
@@ -636,7 +620,7 @@ begin
   if (Query=nil) or (ADimension=nil) or (ARow<0) or (ARow>=Data.Count) then
      Exit;
 
-  if (Query.Dimensions.Count=1) or ((Level=0) and (FSeriesField<>nil)) then
+  if Query.Dimensions.Count=1 then
   begin
     D:=Query.Dimensions[0];
     if D.DatePart<>TDateTimePart.None then
@@ -778,9 +762,6 @@ begin
             Inc(Col);
           end;
 
-      // Both coordinates are now predicates. Do not group the detail by
-      // the selected series again. Ordinary multi-axis queries retain their axes.
-      if (Level=0) and (FSeriesField<>nil) then Q.Dimensions[1].Free;
       Q.Filter.Clear;
       Q.Filter.Enabled:=True;
       TFilterAccess(Q.Filter).ICustom:=Selected;

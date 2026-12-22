@@ -76,11 +76,3 @@ tests/benchmarks/
 geo_work/
 .BIChartIDE
 tests/Drill/dcu/*.png
-tests/Drill/dcu/*.svg
-tests/Drill/ColorGallery/images/*.png
-tests/Drill/ColorGallery/images/*.json
-tests/Drill/dcu/Color/*.png
-tests/Drill/dcu/Color/previous-equalizer/*.png
-tests/Drill/dcu/Color/previous-gdi/*.png
-tests/Drill/dcu/Color/tiles/OSM/*.png
-tests/Drill/dcu

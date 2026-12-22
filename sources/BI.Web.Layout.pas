@@ -2,27 +2,21 @@ unit BI.Web.Layout;
 
 interface
 
-uses BI.DataItem, BI.Summary, BI.Analyzer;
+uses BI.DataItem, BI.Summary;
 
 type
   TBIWebLayout=record
     // Empty result means the caller should use the JSON import instead.
     class function PreviewURL(const Layout:string;
       const Page:string='https://berneda.com/layout.php'):string; static;
-    // Folder is the root BIWeb source. Filter is an optional local field.
-    class function Explore(const Source:TDataItem; const Folder:string;
-      const Filter:string=''; const UserID:string=''):string; static;
-    class function FromVisual(const Folder,UserID:string; const Plan:TBIVisual;
-      const Filter:TDataItem=nil):string; static;
     // Folder identifies the BIWeb table, including any |subtable suffix.
     class function Dashboard(const Folder,UserID:string; const Groups:TDataArray;
-      const Measure:TDataItem; const Operation:TAggregate; const ByYear:Boolean=False; const Bins:Integer=0;
-      const SeriesField:TDataItem=nil; const Style:TBIVisualStyle=TBIVisualStyle.Automatic):string; static;
+      const Measure:TDataItem; const Operation:TAggregate):string; static;
   end;
 
 implementation
 
-uses System.SysUtils, System.JSON, System.NetEncoding, BI.Arrays, BI.Drill;
+uses System.SysUtils, System.JSON, System.NetEncoding;
 
 class function TBIWebLayout.PreviewURL(const Layout,Page:string):string;
 var Root:TJSONValue;
@@ -38,51 +32,8 @@ begin
   end;
 end;
 
-class function TBIWebLayout.Explore(const Source:TDataItem; const Folder,Filter,UserID:string):string;
-var Analyzer:TBIAnalyzer;
-    Table,Control:TDataItem;
-    Path:string;
-begin
-  Analyzer:=TBIAnalyzer.Create;
-  try
-    Analyzer.Tables(Source,Table);
-    if Table=nil then raise EArgumentException.Create('No table to explore');
-    Path:=Folder;
-    if Table<>Source then Path:=Path+'|'+Table.Name;
-    Control:=nil;
-    if Filter<>'' then Control:=Table[Filter];
-    result:=FromVisual(Path,UserID,Analyzer.Recommend(Table),Control);
-  finally
-    Analyzer.Free;
-  end;
-end;
-
-class function TBIWebLayout.FromVisual(const Folder,UserID:string; const Plan:TBIVisual;
-  const Filter:TDataItem):string;
-var Groups:TDataArray;
-    Value,Field:TDataItem;
-begin
-  Value:=Plan.Measure;
-  // BIWeb requires a column for Count. Use only a complete column for row counts.
-  if (Value<>nil) and Value.AsTable and (Plan.Aggregate=TAggregate.Count) then
-    for Field in Value.Items.AsArray do
-      if not Field.AsTable then
-      begin
-        Field.Load;
-        if Field.Missing.Count=0 then
-        begin
-          Value:=Field;
-          Break;
-        end;
-      end;
-  if Filter<>nil then Groups.Add(Filter);
-  Groups.Add(Plan.Axis);
-  result:=Dashboard(Folder,UserID,Groups,Value,Plan.Aggregate,Plan.ByYear,0,Plan.Series,Plan.Style);
-end;
-
 class function TBIWebLayout.Dashboard(const Folder,UserID:string;
-  const Groups:TDataArray; const Measure:TDataItem; const Operation:TAggregate; const ByYear:Boolean; const Bins:Integer;
-  const SeriesField:TDataItem; const Style:TBIVisualStyle):string;
+  const Groups:TDataArray; const Measure:TDataItem; const Operation:TAggregate):string;
 
   function Zone(const ID,Direction:string; Size:Integer; Parent:TJSONObject):TJSONObject;
   begin
@@ -99,126 +50,39 @@ class function TBIWebLayout.Dashboard(const Folder,UserID:string;
     result:=TJSONObject.Create;
     if ForQuery then result.AddPair('field',Field.Name)
     else result.AddPair('name',Field.Name);
-    if Field.Parent=Measure.Parent then
-      result.AddPair('path',TJSONArray.Create.Add(Field.Parent.Name).Add(Field.Name))
-    else
-      result.AddPair('path',TJSONArray.Create.Add(Measure.Parent.Name).Add(Field.Parent.Name).Add(Field.Name));
+    result.AddPair('path',TJSONArray.Create.Add(Field.Parent.Name).Add(Field.Name));
     result.AddPair('kind',Field.Kind.ToString);
   end;
 
-  function Parameter(const Field:TDataItem; IsMeasure:Boolean; Split:TDataItem=nil; Grid:Boolean=False):string;
+  function Parameter(const Field:TDataItem; IsMeasure:Boolean):string;
   var Item:TJSONObject;
   begin
     Item:=FieldInfo(Field,True);
     try
       if IsMeasure then Item.AddPair('operation',LowerCase(Operation.ToString))
-      else
-      begin
-        Item.AddPair('direccio','vertical');
-        if Bins>0 then Item.AddPair('bins',TJSONNumber.Create(Bins));
-        if ByYear and (Field.Kind=dkDateTime) then Item.AddPair('dateFormat','Year');
-      end;
-      result:='['+Item.ToJSON;
-      if Split<>nil then
-      begin
-        FreeAndNil(Item);
-        Item:=FieldInfo(Split,True);
-        if Grid then Item.AddPair('direccio','vertical')
-        else Item.AddPair('direccio','horizontal');
-        result:=result+','+Item.ToJSON;
-      end;
-      result:=TNetEncoding.URL.Encode(result+']');
+      else Item.AddPair('direccio','vertical');
+      result:=TNetEncoding.URL.Encode('['+Item.ToJSON+']');
     finally
       Item.Free;
     end;
   end;
 
-  // The viewer sums disjoint calendar buckets. Averages and ratios must
-  // stay on the original server query. Bound the largest dense calendar.
-  function DetailGrain(const Axis:TDataItem):string;
-  var Year,Month,Day,First,Last:Word;
-      R:Integer;
-      Daily:Boolean;
-  begin
-    result:='';
-    if not ByYear or (Axis.Kind<>dkDateTime) or (SeriesField=nil) or
-       (Operation<>TAggregate.Sum) or (Measure.Additivity=daNonAdditive) then Exit;
-    First:=High(Word);
-    Last:=0;
-    Daily:=False;
-    Axis.Load;
-    for R:=0 to Axis.Count-1 do
-      if not Axis.Missing[R] then
-      begin
-        DecodeDate(Axis.DateTimeData[R],Year,Month,Day);
-        if Year<First then First:=Year;
-        if Year>Last then Last:=Year;
-        if Day<>1 then Daily:=True;
-      end;
-    if (Last=0) or (Last-First>=100) then Exit;
-    if Daily and (Last-First<25) then result:='Day' else result:='Month';
-  end;
-
 var Root,Controls,Views,Node,Info:TJSONObject;
     I,N:Integer;
-    URL,ChartURL,Measures,Grain:string;
-    Grid:Boolean;
-    Plan:TBIVisual;
+    URL:string;
     Field:TDataItem;
 begin
   if (Trim(Folder)='') or (Length(Groups)=0) or (Measure=nil) or
      (Measure.Parent=nil) or Measure.AsTable then
      raise EArgumentException.Create('A BIWeb folder, groups and one measure are required');
   for Field in Groups do
-    if (Field=nil) or Field.AsTable or not Assigned(Field.Parent) or
-       ((Field.Parent<>Measure.Parent) and not TBIDrill.UniqueTables(Measure.Parent).Exists(Field.Parent)) then
-      raise EArgumentException.Create('Expected a local or unambiguous master dimension');
+      if (Field=nil) or (Field.Parent<>Measure.Parent) or Field.AsTable then
+         raise EArgumentException.Create('BIWeb layout requires fields from one table');
 
-  if (Bins<0) or (Bins>1000) or ((Bins>0) and not Groups[High(Groups)].Kind.IsNumeric) then
-    raise EArgumentException.Create('BIWeb histogram requires a numeric group and 1..1000 bins');
   URL:='/bi/?folder='+TNetEncoding.URL.Encode(Folder);
   if UserID<>'' then URL:=URL+'&user_id='+TNetEncoding.URL.Encode(UserID);
   N:=High(Groups);
-  Measures:='&measures='+Parameter(Measure,True);
-  ChartURL:=URL;
-  URL:=URL+'&rows='+Parameter(Groups[N],False)+Measures;
-  if (SeriesField<>nil) and (SeriesField.AsTable or (SeriesField=Groups[N]) or (Bins<>0) or
-     ((SeriesField.Parent<>Measure.Parent) and not TBIDrill.UniqueTables(Measure.Parent).Exists(SeriesField.Parent))) then
-    raise EArgumentException.Create('Expected an unambiguous series field');
-  Plan:=TBIAnalyzer.Visual(Groups[N],SeriesField,Measure,Operation,ByYear);
-  if Style<>TBIVisualStyle.Automatic then
-  begin
-    if not (Style in Plan.Available) then raise EArgumentException.Create('Incompatible chart style');
-    Plan.Style:=Style;
-  end;
-  Grid:=Plan.Style in [TBIVisualStyle.Surface,TBIVisualStyle.Tower];
-  if SeriesField=nil then ChartURL:=URL
-  else ChartURL:=ChartURL+'&rows='+Parameter(Groups[N],False,SeriesField,Grid)+Measures;
-  if Grid then
-  begin
-    ChartURL:=ChartURL+'&mode=3d&xyzmode=xyz&series=';
-    if Plan.Style=TBIVisualStyle.Surface then ChartURL:=ChartURL+'surface'
-    else ChartURL:=ChartURL+'tower';
-    ChartURL:=ChartURL+'&view3d=true&legend=false'+
-      '&max='+IntToStr(Measure.Count)+'&chartx='+TNetEncoding.URL.Encode(Groups[N].Name)+
-      '&charty='+TNetEncoding.URL.Encode(Operation.ToString+' of '+Measure.Name)+
-      '&chartz='+TNetEncoding.URL.Encode(SeriesField.Name);
-  end
-  else if (SeriesField<>nil) or (Style<>TBIVisualStyle.Automatic) or ByYear then
-  begin
-    case Plan.Style of
-      TBIVisualStyle.Lines: ChartURL:=ChartURL+'&series=line';
-      TBIVisualStyle.Areas,TBIVisualStyle.StackedAreas: ChartURL:=ChartURL+'&series=area';
-    else ChartURL:=ChartURL+'&series=bar';
-    end;
-    ChartURL:=ChartURL+'&direction=rows';
-    if SeriesField<>nil then ChartURL:=ChartURL+'&marks=false';
-    case Plan.Style of
-      TBIVisualStyle.StackedBars,TBIVisualStyle.StackedAreas: ChartURL:=ChartURL+'&stacked=yes';
-      TBIVisualStyle.PercentBars: ChartURL:=ChartURL+'&stacked=100';
-      TBIVisualStyle.Bars: if SeriesField<>nil then ChartURL:=ChartURL+'&stacked=side';
-    end;
-  end;
+  URL:=URL+'&rows='+Parameter(Groups[N],False)+'&measures='+Parameter(Measure,True);
   Root:=Zone('root','vertical',100,nil);
   try
     if N>0 then
@@ -238,9 +102,7 @@ begin
     end
     else
       Views:=Zone('views','horizontal',100,Root);
-    Grain:=DetailGrain(Groups[N]);
-    if Grain<>'' then Views.AddPair('drill',TJSONObject.Create.AddPair('grain',Grain).AddPair('renderer','teechart'));
-    Zone('chart','vertical',60,Views).AddPair('url',ChartURL+'&format=.png');
+    Zone('chart','vertical',60,Views).AddPair('url',URL+'&format=.png');
     Zone('table','vertical',40,Views).AddPair('url',URL+'&format=table');
     result:=Root.Format(2);
   finally
