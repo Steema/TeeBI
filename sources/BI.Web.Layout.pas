@@ -295,10 +295,12 @@ begin
     end
     else
       Views:=Zone('views','horizontal',100,Root);
-    if (SeriesField=nil) and (Bins=0) and (Operation=TAggregate.Sum) and
+    if not Grid and ((SeriesField=nil) or (SeriesField.Kind=dkText)) and
+       (Bins=0) and (Operation=TAggregate.Sum) and
        (Measure.Additivity<>daNonAdditive) then
     begin
       DetailFields:=TBIDrill.MasterPath(Measure.Parent,Groups[N]);
+      if (SeriesField<>nil) and DetailFields.Exists(SeriesField) then DetailFields:=nil;
       if Length(DetailFields)>0 then
       begin
         Levels:=TJSONArray.Create;

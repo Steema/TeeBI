@@ -330,6 +330,11 @@ var Sales,Counties,Towns:TDataItem;
       Check((Pos('EnglishProductSubcategoryName',Layout)>0) and
         (Pos('EnglishProductName',Layout)>Pos('EnglishProductSubcategoryName',Layout)),
         'Category to subcategory to product');
+      Choose(Composer.SeriesBox,'DimSalesTerritory.SalesTerritoryGroup');
+      Layout:=Composer.WebLayout('_sample_AdventureWorksDW');
+      Check((Pos('SalesTerritoryGroup',Layout)>0) and
+        (Pos('EnglishProductSubcategoryName',Layout)>0) and
+        (Pos('EnglishProductName',Layout)>0),'Keep product levels with territory series');
       Composer.Clear;
       CheckTourism(Samples.Load('Eurostat'));
       Composer.Clear;
