@@ -28,6 +28,10 @@ type
     [Test]
     procedure SimpleWhere;
     [Test]
+    procedure DateIntervals;
+    [Test]
+    procedure InvalidIntervals;
+    [Test]
     procedure CompactExpressionList;
     [Test]
     procedure RejectsTrailingComma;
@@ -93,12 +97,112 @@ type
 implementation
 
 uses
-  BI.Compare, BI.Query, BI.Tests.SummarySamples, BI.Tests.SelectSamples;
+  System.SysUtils, System.DateUtils, BI.Expression, BI.Compare, BI.Query, BI.Tests.SummarySamples, BI.Tests.SelectSamples;
 
 { TSQLParser_Test }
 
 procedure TSQLParser_Test.Setup;
 begin
+end;
+
+procedure TSQLParser_Test.DateIntervals;
+var Source,Dates,Data:TDataItem;
+    Stamp:TDateTime;
+    Filter,Cloned:TExpression;
+begin
+  Source:=TDataItem.Create(True);
+  try
+    Dates:=Source.Items.Add('OrderDate',dkDateTime);
+    Source.Resize(3);
+    Stamp:=EncodeTime(13,25,30,0);
+    Dates.DateTimeData[0]:=EncodeDate(2024,1,31)+Stamp;
+    Dates.DateTimeData[1]:=EncodeDate(2024,2,29)+Stamp;
+    Dates.DateTimeData[2]:=EncodeDate(2023,12,31)+Stamp;
+    Data:=TBISQL.From(Source,'select OrderDate + interval 1 month as M, '+
+      'OrderDate + INTERVAL 1 YEAR as Y, OrderDate - INTERVAL 1 quarter as Q, '+
+      'OrderDate + INTERVAL 2 days - INTERVAL 3 hours as H, '+
+      'OrderDate + INTERVAL 1 MINUTE - INTERVAL 5 SECOND + INTERVAL 25 MILLISECOND as T');
+    try
+      Data.Load(Data.AsTable);
+      Assert.IsTrue(Data[0].Kind=dkDateTime,'date type');
+      Assert.IsTrue(Data[0].DateTimeData[0]=Dates.DateTimeData[1],'month end');
+      Assert.IsTrue(SameDateTime(Data[1].DateTimeData[1],EncodeDate(2025,2,28)+Stamp),'leap year');
+      Assert.IsTrue(SameDateTime(Data[2].DateTimeData[2],EncodeDate(2023,9,30)+Stamp),'quarter end');
+      Assert.IsTrue(SameDateTime(Data[3].DateTimeData[0],EncodeDate(2024,2,2)+EncodeTime(10,25,30,0)), 'chained day and hour');
+      Assert.IsTrue(SameDateTime(Data[4].DateTimeData[0],EncodeDate(2024,1,31)+EncodeTime(13,26,25,25)),'time units');
+    finally
+      Data.Free;
+    end;
+
+    Dates.DateTimeData[0]:=Now-12;
+    Dates.DateTimeData[1]:=Now-3;
+    Dates.DateTimeData[2]:=Now+1;
+    Data:=TBISQL.From(Source,'select OrderDate where OrderDate >= NOW - INTERVAL 1 WEEK AND OrderDate <= NOW');
+    try
+      Data.Load(Data.AsTable);
+      Assert.AreEqual(1,Integer(Data.Count));
+      Assert.IsTrue(Data[0].DateTimeData[0]=Dates.DateTimeData[1],'week filter');
+    finally
+      Data.Free;
+    end;
+
+    Data:=TBISQL.From(Source,'select OrderDate where OrderDate < (NOW - INTERVAL 7 DAY) OR OrderDate > NOW');
+    try
+      Data.Load(Data.AsTable);
+      Assert.AreEqual(2,Integer(Data.Count));
+    finally
+      Data.Free;
+    end;
+
+    Data:=TBISQL.From(Source,'select OrderDate where OrderDate > NOW AND OrderDate < NOW + INTERVAL 1 YEAR');
+    try
+      Data.Load(Data.AsTable);
+      Assert.AreEqual(1,Integer(Data.Count));
+      Assert.IsTrue(Data[0].DateTimeData[0]=Dates.DateTimeData[2],'future filter');
+    finally
+      Data.Free;
+    end;
+  finally
+    Source.Free;
+  end;
+
+  Filter:=TExpression.FromString('NOW + INTERVAL 1 YEAR');
+  try
+    Cloned:=TExpression.Clone(Filter);
+    try
+      Assert.AreEqual(Filter.ToString,Cloned.ToString);
+      Assert.IsTrue(Filter.Value=Cloned.Value,'clone');
+    finally
+      Cloned.Free;
+    end;
+  finally
+    Filter.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.InvalidIntervals;
+  procedure Invalid(const S:String);
+  begin
+    Assert.WillRaise(
+      procedure
+      begin
+        TExpression.FromString('NOW - INTERVAL '+S).Free;
+      end,EExpressionParse);
+  end;
+begin
+  Invalid('1');
+  Invalid('DAY');
+  Invalid('1.5 DAY');
+  Invalid('1 DAYS2');
+  Invalid('1 UNKNOWN');
+  Invalid('999999999999 YEAR');
+  Invalid('2147483647 DAY');
+  Invalid('2147483647 WEEK');
+  Assert.WillRaise(
+    procedure
+    begin
+      TExpression.Evaluate('NOW + INTERVAL 10000 YEAR');
+    end,EConvertError);
 end;
 
 procedure TSQLParser_Test.SimpleSelect;

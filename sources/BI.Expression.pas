@@ -401,6 +401,16 @@ type
                  Century,
                  Millennium);
 
+  TDateIntervalExpression=class(TUnaryDateTimeExpression)
+  private
+    FAmount:Integer;
+    FSpan:TDateTimeSpan;
+  public
+    procedure Assign(const Source:TExpression); override;
+    function Value:TData; override;
+    function ToString:String; override;
+  end;
+
   TDateTimePart=(None,
                  //Nanosecond,
                  //Microsecond,
@@ -1701,6 +1711,58 @@ begin
           TDateTimePart.MonthYear.ToString;
 end;
 
+const
+  IntervalNames:array[TDateTimeSpan] of string=(
+    '', 'MILLISECOND', '', '', 'SECOND', 'MINUTE', '', 'HOUR', 'DAY',
+    'WEEK', 'MONTH', 'QUARTER', 'YEAR', '', '', '');
+
+procedure TDateIntervalExpression.Assign(const Source:TExpression);
+begin
+  inherited;
+  if Source is TDateIntervalExpression then
+  begin
+    FAmount:=TDateIntervalExpression(Source).FAmount;
+    FSpan:=TDateIntervalExpression(Source).FSpan;
+  end;
+end;
+
+function TDateIntervalExpression.ToString:String;
+begin
+  result:=Expression.ToString;
+  if Expression is TOperandExpression then result:='('+result+')';
+  if FAmount<0 then result:=result+' - ' else result:=result+' + ';
+  result:=result+'INTERVAL '+IntToStr(Abs(FAmount))+' '+IntervalNames[FSpan];
+end;
+
+function TDateIntervalExpression.Value:TData;
+var D:TDateTime;
+    Months:Int64;
+begin
+  result:=Expression.Value;
+  if {$IFDEF BIVARIANT}result=Null{$ELSE}VarIsNull(result){$ENDIF} then Exit;
+  D:=TDateTimeExpression.FromData(result);
+  case FSpan of
+    TDateTimeSpan.Millisecond: D:=IncMilliSecond(D,FAmount);
+    TDateTimeSpan.Second: D:=IncSecond(D,FAmount);
+    TDateTimeSpan.Minute: D:=IncMinute(D,FAmount);
+    TDateTimeSpan.Hour: D:=IncHour(D,FAmount);
+    TDateTimeSpan.Day: D:=IncDay(D,FAmount);
+    TDateTimeSpan.Week: D:=IncDay(D,FAmount*7);
+    TDateTimeSpan.Month,TDateTimeSpan.Quarter,TDateTimeSpan.Year:
+      begin
+        Months:=FAmount;
+        if FSpan=TDateTimeSpan.Quarter then Months:=Months*3
+        else if FSpan=TDateTimeSpan.Year then Months:=Months*12;
+        // Check before IncMonth can wrap the year through a Word.
+        if Abs(Months)>119987 then raise EConvertError.Create('Date outside calendar range');
+        D:=IncMonth(D,Months);
+      end;
+  end;
+  if (Trunc(D)<Trunc(MinDateTime)) or (Trunc(D)>Trunc(MaxDateTime)) then
+     raise EConvertError.Create('Date outside calendar range');
+  result:=D;
+end;
+
 { TDateTimePartExpression }
 
 procedure TDateTimePartExpression.Assign(const Source: TExpression);
@@ -1922,6 +1984,7 @@ type
     Resolve : TResolveProc;
     Text : String;
 
+    function ParseInterval(const Left:TExpression; Sign:Char):TExpression;
     function Arithmetic(const Left:TExpression; const S:String):TArithmeticExpression;
     procedure DoError(const APos:Integer; const AMessage:String);
     function GetString(const Terminator:Char; out S:String):Boolean;
@@ -1937,7 +2000,7 @@ type
                        const Resolve:TResolveProc;
                        const Error:TErrorProc);
 
-    function FromString:TExpression;
+    function FromString(const BooleanJoin:PBoolean=nil):TExpression;
   end;
 
 Constructor TParser.Create(const S: String;
@@ -2128,6 +2191,54 @@ begin
   result:=FromArray(tmpExp,IsParams);
 end;
 
+function TParser.ParseInterval(const Left:TExpression; Sign:Char):TExpression;
+const MaxCalendarDays=3652058; // 0001-01-01 to 9999-12-31
+var First,Amount:Integer;
+    UnitName:String;
+    Span:TDateTimeSpan;
+    Shift:TDateIntervalExpression;
+begin
+  result:=nil;
+  try
+    Inc(Start,8);
+    SkipBlanks;
+    First:=Start;
+    while (Start<=Finish) and CharInSet(Text[Start],['0'..'9']) do Inc(Start);
+    if (First=Start) or (Start>Finish) or not CharInSet(Text[Start],[' ',#9,#10,#13]) or
+       not TryStrToInt(Copy(Text,First,Start-First),Amount) then
+    begin
+      DoError(First,'Expected INTERVAL integer and unit');
+      Exit;
+    end;
+    SkipBlanks;
+    First:=Start;
+    while (Start<=Finish) and CharInSet(Text[Start],['A'..'Z','a'..'z']) do Inc(Start);
+    UnitName:=UpperCase(Copy(Text,First,Start-First));
+    if (UnitName<>'') and ((Start>Finish) or CharInSet(Text[Start],[' ',#9,#10,#13,')',',',']','+','-','=','<','>'])) then
+       for Span:=Low(TDateTimeSpan) to High(TDateTimeSpan) do
+           if (IntervalNames[Span]<>'') and
+              ((UnitName=IntervalNames[Span]) or (UnitName=IntervalNames[Span]+'S')) then
+           begin
+             // IncDay multiplies by 24 using a 32-bit integer before widening.
+             if ((Span=TDateTimeSpan.Day) and (Amount>MaxCalendarDays)) or
+                ((Span=TDateTimeSpan.Week) and (Amount>MaxCalendarDays div 7)) then
+             begin
+               DoError(First,'INTERVAL out of range');
+               Exit;
+             end;
+             Shift:=TDateIntervalExpression.Create(Left);
+             Shift.FSpan:=Span;
+             if Sign='-' then Amount:=-Amount;
+             Shift.FAmount:=Amount;
+             result:=Shift;
+             Exit;
+           end;
+    DoError(First,'Invalid INTERVAL unit: '+UnitName);
+  finally
+    if result=nil then Left.Free;
+  end;
+end;
+
 function TParser.Arithmetic(const Left:TExpression; const S:String):TArithmeticExpression;
 var tmpOp : TArithmeticOperand;
     Right : TExpression;
@@ -2147,21 +2258,33 @@ begin
 end;
 
 function TParser.Logical(const Left:TExpression; const Token:String):TLogicalExpression;
-var tmpOp : TLogicalOperand;
-    Right : TExpression;
+var Op:TLogicalOperand;
+    Right:TExpression;
+    Joined:Boolean;
 begin
   result:=nil;
-
-  if TLogicalOperand.FromString(Token,tmpOp) then
-  begin
-    Right:=FromString;
-
-    if Right<>nil then
-       result:=TLogicalExpression.Create(Left,tmpOp,Right);
+  try
+    if TLogicalOperand.FromString(Token,Op) then
+    begin
+      Joined:=False;
+      Right:=FromString(@Joined);
+      if Right<>nil then
+      begin
+        // A comparison binds more tightly than a following AND or OR.
+        // Only lift a join from this level, never one inside parentheses.
+        if Joined and (Op in [TLogicalOperand.Equal..TLogicalOperand.LowerOrEqual]) then
+        begin
+          result:=TLogicalExpression(Right);
+          result.Left:=TLogicalExpression.Create(Left,Op,result.Left);
+        end
+        else
+          result:=TLogicalExpression.Create(Left,Op,Right);
+      end;
+    end;
+  finally
+    if result=nil then
+       Left.{$IFDEF AUTOREFCOUNT}DisposeOf{$ELSE}Free{$ENDIF};
   end;
-
-  if result=nil then
-     Left.{$IFDEF AUTOREFCOUNT}DisposeOf{$ELSE}Free{$ENDIF};
 end;
 
 function TParser.TryResolve(const Token:String):TExpression;
@@ -2201,7 +2324,7 @@ begin
   result:=(Token<>'') and (not EndsExponent);
 end;
 
-function TParser.FromString:TExpression;
+function TParser.FromString(const BooleanJoin:PBoolean):TExpression;
 var
   Token : String;
   tmp : TExpression;
@@ -2263,6 +2386,7 @@ var
     if (AToken='AND') or (AToken='OR') or (AToken='IN') then
     begin
       CheckLeftSide(Token);
+      if Assigned(BooleanJoin) then BooleanJoin^:=AToken<>'IN';
       AExpression:=Logical(tmp,Token);
     end
     else
@@ -2333,6 +2457,7 @@ begin
                 if IsAndOr(Token) then
                 begin
                   CheckLeftSide(Token);
+                  if Assigned(BooleanJoin) then BooleanJoin^:=True;
                   result:=Logical(tmp,Token);
                   Exit;
                 end
@@ -2408,8 +2533,18 @@ begin
                  Token:=Token+C
               else
               begin
-                result:=Arithmetic(tmp,C);
-                Exit;
+                SkipBlanks;
+                if (Start+8<=Finish) and CharInSet(Text[Start+8],[' ',#9,#10,#13]) and
+                   SameText(Copy(Text,Start,8),'INTERVAL') then
+                begin
+                  tmp:=ParseInterval(tmp,C);
+                  if tmp=nil then Exit;
+                end
+                else
+                begin
+                  result:=Arithmetic(tmp,C);
+                  Exit;
+                end;
               end;
             end;
       '*',
