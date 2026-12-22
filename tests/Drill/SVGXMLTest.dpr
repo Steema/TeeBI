@@ -16,7 +16,12 @@ type
   end;
 
 procedure TProbe.Draw(Sender: TObject);
+const Grouped='28'#0'318'#0'144.651';
+      Plain='28318144.651';
 begin
+  if (Chart.Canvas.TextWidth(Grouped)<>Chart.Canvas.TextWidth(Plain)) or
+     (Chart.Canvas.TextSize(Grouped).X<>Chart.Canvas.TextSize(Plain).X) then
+    raise Exception.Create('SVG measures truncated numeric marks');
   Chart.Canvas.TextOut(10,10,'500'+#0+'000'+#1#11#12#31#$FFFE#$FFFF+
     #$D800+'X'+#$DC00+#$D83D#$DE00+'<&>'+ #9#10#13+'END');
 end;
