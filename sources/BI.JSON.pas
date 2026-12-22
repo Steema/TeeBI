@@ -841,7 +841,11 @@ begin
       IsFirst:=True;
       IItems:=AItems;
 
-      Cursor.Loop(EmitRows);
+      // A group contains independent tables. EmitRow already visits all of them.
+      if (Items.Count=1) and (Items[0].Kind=dkUnknown) and not Items[0].AsTable then
+         EmitRows(0)
+      else
+         Cursor.Loop(EmitRows);
 
       if Header then
       begin

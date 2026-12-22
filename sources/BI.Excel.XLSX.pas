@@ -25,6 +25,7 @@ type
     function DoImportFile(const FileName:string):TDataArray; override;
     function DoImportStream(const AExtension:string; const AStream:TStream):TDataArray; override;
   public
+    class function ImportSheetText(const Text,Name:string):TDataItem; static;
     class function FileFilter: TFileFilters; override;
     class function Supports(const Extension:String):Boolean; override;
   end;
@@ -38,7 +39,7 @@ type
 implementation
 
 uses
-  System.Zip, System.Generics.Collections,
+  BI.Expression, System.Zip, System.Generics.Collections,
   System.RegularExpressions, System.Math, System.DateUtils;
 
 function ColNameToIndex(const ACellRef: string): Integer;
@@ -546,6 +547,101 @@ begin
   except
     result.Free;
     raise;
+  end;
+end;
+
+class function TBIExcelXLSX.ImportSheetText(const Text,Name:string):TDataItem;
+var Cells:TList<TSheetCell>;
+    Cell:TSheetCell;
+    Value:TStringBuilder;
+    Quoted:Boolean;
+    I:Integer;
+    Ch:Char;
+    FS:TFormatSettings;
+
+  procedure FinishCell;
+  var S:string;
+      Stamp:TDateTime;
+  begin
+    if Value.Length=0 then Exit;
+    Cell.Text:=Value.ToString;
+    Value.Clear;
+    S:=Cell.Text.Trim;
+    if S='' then Exit;
+
+    Cell.Kind:=scText;
+    Cell.Number:=0;
+    if SameText(S,'true') or SameText(S,'false') then
+    begin
+      Cell.Kind:=scBoolean;
+      Cell.Number:=Ord(SameText(S,'true'));
+    end
+    else if CharInSet(S[1],['0'..'9','-','+','.',',']) then
+    begin
+      // Keep codes with leading zeroes and long identifiers as text.
+      if ((Length(S)>1) and (S[1]='0') and CharInSet(S[2],['0'..'9'])) or
+         ((Length(S)>15) and (S.Trim(['0','1','2','3','4','5','6','7','8','9'])='')) then
+      begin
+        Cells.Add(Cell);
+        Exit;
+      end;
+      if S.Contains(',') and not S.Contains('.') then FS.DecimalSeparator:=','
+      else FS.DecimalSeparator:='.';
+      if TryStrToFloat(S,Cell.Number,FS) then Cell.Kind:=scNumber
+      else if TDateTimeExpression.TryParse(S,Stamp) then
+      begin
+        Cell.Kind:=scDate;
+        Cell.Number:=Stamp;
+      end;
+    end;
+    Cells.Add(Cell);
+  end;
+
+begin
+  Cells:=TList<TSheetCell>.Create;
+  Value:=TStringBuilder.Create;
+  try
+    FS:=TFormatSettings.Invariant;
+    Cell.Row:=1;
+    Cell.Col:=1;
+    Quoted:=False;
+    I:=1;
+    if (Text<>'') and (Text[1]=#$FEFF) then Inc(I);
+    while I<=Length(Text) do
+    begin
+      Ch:=Text[I];
+      if Quoted then
+      begin
+        if Ch<>'"' then Value.Append(Ch)
+        else if (I<Length(Text)) and (Text[I+1]='"') then
+        begin
+          Value.Append('"');
+          Inc(I);
+        end
+        else Quoted:=False;
+      end
+      else if (Ch='"') and (Value.Length=0) then Quoted:=True
+      else if CharInSet(Ch,[#9,#10,#13]) then
+      begin
+        FinishCell;
+        if Ch=#9 then Inc(Cell.Col)
+        else
+        begin
+          if (Ch=#13) and (I<Length(Text)) and (Text[I+1]=#10) then Inc(I);
+          Inc(Cell.Row);
+          Cell.Col:=1;
+        end;
+        if (Cell.Col>16384) or (Cell.Row>1048577) then
+          raise EExcelException.Create('Spreadsheet selection too large');
+      end
+      else Value.Append(Ch);
+      Inc(I);
+    end;
+    FinishCell;
+    result:=BuildSheet(Name,SplitBlocks(Cells));
+  finally
+    Value.Free;
+    Cells.Free;
   end;
 end;
 

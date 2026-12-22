@@ -562,6 +562,28 @@ begin
   Log('OK  XLSX workbook');
 end;
 
+procedure CheckSheetText;
+var D:TDataItem;
+begin
+  D:=TBIExcelXLSX.ImportSheetText(#9#9#13#10+
+    #9'Name'#9'Price'#9#9'Code'#9'Active'#13#10+
+    #9'"A'#9'B"'#9'12,50'#9#9'0012'#9'TRUE'#13#10+
+    #9'"One ""two""'#10'three"'#9'4'#13#10#13#10+
+    'City'#9'Value'#10'Girona'#9'23','text');
+  try
+    Check(D.Items.Count=3,'Clipboard table count');
+    Check(D['B2']['Name'].TextData[0]='A'#9'B','Quoted tab');
+    Check(D['B2']['Name'].TextData[1]='One "two"'#10'three','Quoted newline');
+    Check(D['B2']['Price'].DoubleData[0]=12.5,'Decimal comma');
+    Check(D['E2']['Code'].TextData[0]='0012','Leading zeroes');
+    Check(D['E2']['Active'].BooleanData[0],'Boolean');
+    Check(D['A6']['City'].TextData[0]='Girona','Second band');
+  finally
+    D.Free;
+  end;
+  Log('OK  XLSX clipboard');
+end;
+
 procedure CheckSheetCSV;
 var CSV:TBICSV;
     D:TDataItem;
@@ -941,6 +963,7 @@ begin
     end;
     {$ENDIF}
     CheckWorkbook;
+    CheckSheetText;
     CheckSheetCSV;
     CheckPointMap;
     CheckAutoAxes;
