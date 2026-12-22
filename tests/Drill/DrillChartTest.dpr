@@ -290,6 +290,7 @@ var Sales,Counties,Towns:TDataItem;
   procedure CheckTables;
   var Samples:TDrillSamples;
       DB,Table:TDataItem;
+      Layout:string;
       J:Integer;
   begin
     Samples:=TDrillSamples.Create;
@@ -322,6 +323,13 @@ var Sales,Counties,Towns:TDataItem;
       Log('Initial '+Composer.TableBox.Text);
       CheckSales('FactInternetSales',10,29358677.2207,15359502.3600);
       CheckSales('FactResellerSales',16,80450596.9823,26942691.1543);
+      Choose(Composer.TableBox,'FactInternetSales');
+      Choose(Composer.SeriesBox,'None');
+      Choose(Composer.DimensionBox,'DimProductCategory.EnglishProductCategoryName');
+      Layout:=Composer.WebLayout('_sample_AdventureWorksDW');
+      Check((Pos('EnglishProductSubcategoryName',Layout)>0) and
+        (Pos('EnglishProductName',Layout)>Pos('EnglishProductSubcategoryName',Layout)),
+        'Category to subcategory to product');
       Composer.Clear;
       CheckTourism(Samples.Load('Eurostat'));
       Composer.Clear;

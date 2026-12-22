@@ -214,6 +214,8 @@ class function TBIWebLayout.Dashboard(const Folder,UserID:string;
   end;
 
 var Root,Controls,Views,Node,Info:TJSONObject;
+    DetailFields:TDataArray;
+    Levels:TJSONArray;
     I,N:Integer;
     URL,ChartURL,Measures,Grain:string;
     Grid:Boolean;
@@ -293,6 +295,18 @@ begin
     end
     else
       Views:=Zone('views','horizontal',100,Root);
+    if (SeriesField=nil) and (Bins=0) and (Operation=TAggregate.Sum) and
+       (Measure.Additivity<>daNonAdditive) then
+    begin
+      DetailFields:=TBIDrill.MasterPath(Measure.Parent,Groups[N]);
+      if Length(DetailFields)>0 then
+      begin
+        Levels:=TJSONArray.Create;
+        Views.AddPair('drill',TJSONObject.Create.AddPair('levels',Levels).AddPair('renderer','teechart'));
+        for Field in DetailFields do
+          Levels.AddElement(FieldInfo(Field,True).AddPair('direccio','vertical'));
+      end;
+    end;
     Grain:=DetailGrain(Groups[N]);
     if Grain<>'' then Views.AddPair('drill',TJSONObject.Create.AddPair('grain',Grain).AddPair('renderer','teechart'));
     Zone('chart','vertical',60,Views).AddPair('url',ChartURL+'&format=.png');

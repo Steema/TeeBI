@@ -50,6 +50,7 @@ type
 
     class function UniqueTables(const Fact:TDataItem):TDataArray; static;
     class function DetailTables(const Table:TDataItem; const DimensionField:TDataItem=nil):TDataArray; static;
+    class function MasterPath(const Fact,Axis:TDataItem):TDataArray; static;
     class function MasterDimensions(const AKey:TDataItem):TDataArray; static;
     class function MasterGroups(const AKey,AField:TDataItem;
       const ARows:TCursorIndex):TArray<TCursorIndex>; static;
@@ -284,6 +285,63 @@ begin
               Queue.Add(Child);
               Break;
             end;
+  end;
+end;
+
+// Walk the unique Master route back towards the fact. Never guess a branch
+// or pick between equally plausible labels (e.g. translated names).
+class function TBIDrill.MasterPath(const Fact,Axis:TDataItem):TDataArray;
+
+  function CaptionField(const Table,Previous:TDataItem):TDataItem;
+  var Field:TDataItem;
+      Rank,Best,Common:Integer;
+  begin
+    result:=nil;
+    Best:=0;
+    for Field in Table.Items.AsArray do
+      if (Field.Kind=dkText) and not Field.Primary and (Field.Master=nil) then
+      begin
+        Rank:=1;
+        if SameText(Field.Name,Previous.Name) then Rank:=MaxInt
+        else if Field.Name.EndsWith('Name',True) or Field.Name.EndsWith('Nom',True) then
+        begin
+          Common:=0;
+          while (Common<Length(Field.Name)) and (Common<Length(Previous.Name)) and
+                (Field.Name[Common+1]=Previous.Name[Common+1]) do Inc(Common);
+          Rank:=2+Common;
+        end;
+        if Rank>Best then
+        begin
+          Best:=Rank;
+          result:=Field;
+        end
+        else if Rank=Best then result:=nil;
+      end;
+  end;
+
+var Tables:TDataArray;
+    Current,Child,Table,Key:TDataItem;
+begin
+  result:=nil;
+  if (Axis=nil) or (Axis.Kind<>dkText) or (Axis.Parent=Fact) then Exit;
+  Tables:=UniqueTables(Fact);
+  if not Tables.Exists(Axis.Parent) then Exit;
+  Current:=Axis;
+  while Length(result)<Length(Tables) do
+  begin
+    Child:=nil;
+    for Table in Tables do
+      if Table<>Current.Parent then
+        for Key in Table.Items.AsArray do
+          if (Key.Master<>nil) and (Key.Master.Parent=Current.Parent) then
+          begin
+            if (Child<>nil) and (Child<>Table) then Exit;
+            Child:=Table;
+          end;
+    if (Child=nil) or (Child=Fact) then Exit;
+    Current:=CaptionField(Child,Current);
+    if (Current=nil) or result.Exists(Current) then Exit;
+    result.Add(Current);
   end;
 end;
 
