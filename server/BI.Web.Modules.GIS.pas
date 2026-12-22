@@ -13,7 +13,7 @@ type
 
 implementation
 
-uses System.Classes, System.SysUtils, System.JSON,
+uses {$IFDEF LINUX}System.Curl, Posix.SysSocket,{$ENDIF} System.Classes, System.SysUtils, System.JSON,
      BI.DataItem, BI.Persist, BI.GIS.Repository, BI.Web.Logs;
 
 const
@@ -41,7 +41,101 @@ begin
   end;
 end;
 
+{$IFDEF LINUX}
+type
+  TPublicGISRepository=class(TGISRepository)
+  protected
+    function Download(const Address:String):String; override;
+  end;
+
+// Check the address curl actually connects to, including retries and pagination.
+function PublicSocket(Context:Pointer; Purpose:TCurlsocktype; Addr:pcurl_sockaddr):curl_socket_t; cdecl;
+var IP:PByte;
+begin
+  result:=CURL_SOCKET_BAD;
+  if (Addr.family<>AF_INET) or (Addr.addrlen<8) then Exit;
+  IP:=PByte(@Addr.addr);
+  if not (((IP[2]=0) and (IP[3]=80)) or ((IP[2]=1) and (IP[3]=187))) then Exit;
+  Inc(IP,4);
+  case IP[0] of
+    0,10,127,224..255: Exit;
+    100: if IP[1] in [64..127] then Exit;
+    169: if IP[1]=254 then Exit;
+    172: if IP[1] in [16..31] then Exit;
+    192: if (IP[1] in [0,168]) or ((IP[1]=88) and (IP[2]=99)) then Exit;
+    198: if (IP[1] in [18,19]) or ((IP[1]=51) and (IP[2]=100)) then Exit;
+    203: if (IP[1]=0) and (IP[2]=113) then Exit;
+  end;
+  result:=Posix.SysSocket.socket(Addr.family,Addr.socktype,Addr.protocol);
+end;
+
+function ReceiveGIS(Buffer:Pointer; Size,Count:NativeUInt; Context:Pointer):NativeUInt; cdecl;
+const MaxPage=64*1024*1024;
+var Stream:TMemoryStream;
+begin
+  Stream:=TMemoryStream(Context);
+  result:=0;
+  try
+    if (Size=1) and (Count<=MaxPage-Stream.Size) then
+       result:=Stream.Write(Buffer^,Integer(Count));
+  except
+    result:=0;
+  end;
+end;
+
+function TPublicGISRepository.Download(const Address:String):String;
+var Handle:PCURL;
+    Data:TMemoryStream;
+    Encoded:UTF8String;
+    Status:NativeInt;
+  procedure Check(Code:CURLcode);
+  begin
+    if Code<>CURLE_OK then raise EGISRepository.Create('GIS connection failed');
+  end;
+begin
+  if (Length(Address)>16384) or Address.Contains('\') or
+     Address.Contains(#0) then raise EGISRepository.Create('Invalid GIS address');
+  Encoded:=UTF8String(Address);
+  Handle:=curl_easy_init();
+  if Handle=nil then raise EGISRepository.Create('GIS connection unavailable');
+  try
+    Data:=TMemoryStream.Create;
+    try
+      Check(curl_easy_setopt(Handle,CURLOPT_URL,PAnsiChar(Encoded)));
+      Check(curl_easy_setopt(Handle,CURLOPT_PROXY,PAnsiChar(AnsiString(''))));
+      Check(curl_easy_setopt(Handle,CURLOPT_PROTOCOLS,NativeInt(CURLPROTO_HTTP or CURLPROTO_HTTPS)));
+      Check(curl_easy_setopt(Handle,CURLOPT_IPRESOLVE,NativeInt(CURL_IPRESOLVE_V4)));
+      Check(curl_easy_setopt(Handle,CURLOPT_OPENSOCKETFUNCTION,@PublicSocket));
+      Check(curl_easy_setopt(Handle,CURLOPT_CONNECTTIMEOUT,NativeInt(10)));
+      Check(curl_easy_setopt(Handle,CURLOPT_TIMEOUT,NativeInt(60)));
+      Check(curl_easy_setopt(Handle,CURLOPT_NOSIGNAL,NativeInt(1)));
+      Check(curl_easy_setopt(Handle,CURLOPT_WRITEFUNCTION,@ReceiveGIS));
+      Check(curl_easy_setopt(Handle,CURLOPT_WRITEDATA,Pointer(Data)));
+      Check(curl_easy_perform(Handle));
+      Check(curl_easy_getinfo(Handle,CURLINFO_RESPONSE_CODE,@Status));
+      if Status<>200 then raise EGISRepository.Create('GIS HTTP '+IntToStr(Status));
+      SetString(Encoded,PAnsiChar(Data.Memory),Data.Size);
+      result:=String(Encoded).Trim;
+      if result.Contains('<!DOCTYPE') then raise EGISRepository.Create('Invalid GIS document');
+    finally
+      Data.Free;
+    end;
+  finally
+    curl_easy_cleanup(Handle);
+  end;
+end;
+{$ENDIF}
+
 function PublicRepository(const URL:String):TGISRepository;
+{$IFDEF LINUX}
+var C:Char;
+begin
+  if (Length(URL)>8192) or URL.Contains('@') then raise EGISRepository.Create('Invalid GIS URL');
+  for C in URL do
+    if C<=' ' then raise EGISRepository.Create('Invalid GIS URL');
+  result:=TPublicGISRepository.Create(URL);
+end;
+{$ELSE}
 var Sources:TJSONObject;
     Pair:TJSONPair;
 begin
@@ -54,6 +148,8 @@ begin
     Sources.Free;
   end;
 end;
+
+{$ENDIF}
 
 function Key(const L:TGISLayer):String;
 begin

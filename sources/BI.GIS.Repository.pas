@@ -24,6 +24,7 @@ type
     function DiscoverWFS(const Text:String):TGISLayers;
     function DiscoverJSON(const URL,Text:String):TGISLayers;
   protected
+    function Download(const Address:String):String; virtual;
     function Fetch(const URL:String):String; virtual;
   public
     constructor Create(const URL:String; Kind:TGISServiceKind=gisAuto);
@@ -105,9 +106,14 @@ begin
 end;
 
 function TGISRepository.Fetch(const URL:String):String;
+begin
+  result:=Download(Resolve(FURL,URL));
+end;
+
+function TGISRepository.Download(const Address:String):String;
 var Status:Integer;
 begin
-  result:=TBIHttpClient.GetUTF8NoRedirect(Resolve(FURL,URL),10000,60000,Status).Trim;
+  result:=TBIHttpClient.GetUTF8NoRedirect(Address,10000,60000,Status).Trim;
   Require(Status=200,'GIS HTTP '+IntToStr(Status));
 end;
 
