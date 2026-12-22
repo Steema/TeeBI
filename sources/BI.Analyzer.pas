@@ -2,9 +2,22 @@
 
 interface
 
-uses BI.Query, BI.DataItem, BI.Summary, BI.Expression;
+uses BI.Drill, BI.Query, BI.DataItem, BI.Summary, BI.Expression;
 
 type
+  {$SCOPEDENUMS ON}
+  TBIVisualStyle=(Bars,Lines,Areas,StackedBars,PercentBars,StackedAreas,Surface,Tower,Automatic);
+  {$SCOPEDENUMS OFF}
+  TBIVisualStyles=set of TBIVisualStyle;
+
+  TBIVisual=record
+    Axis,Series,Measure:TDataItem;
+    Aggregate:TAggregate;
+    ByYear:Boolean;
+    Style:TBIVisualStyle;
+    Available:TBIVisualStyles;
+  end;
+
   TBIFieldRole=(frIgnored,frKey,frRelation,frDimension,frTime,frMeasure,frUncertain);
 
   TBIFieldAnalysis=record
@@ -37,15 +50,24 @@ type
     procedure Ignore(const Field:TDataItem);
     procedure Reset;
     function Analyze(const Field:TDataItem):TBIFieldAnalysis;
+    function Tables(const Source:TDataItem; out Preferred:TDataItem):TDataArray;
+    function Recommend(const Table:TDataItem; const AutoSeries:Boolean=True):TBIVisual;
+    class function Visual(const Axis,Series,Measure:TDataItem; const Agg:TAggregate;
+                          const ByYear:Boolean):TBIVisual; static;
+    function BestDimension(const Table:TDataItem):TBIFieldAnalysis;
     function Dimensions(const Table:TDataItem):TDataArray;
+    function SeriesFields(const Fact,Axis:TDataItem; out Suggested:TDataItem):TDataArray;
     function Measures(const Table:TDataItem; const DimensionField:TDataItem=nil):TArray<TBIMeasureChoice>;
+    // Caller owns the session. Source tables must outlive it.
+    function CreateDrill(const DimensionField:TDataItem; const Choice:TBIMeasureChoice; const Series:TDataItem=nil):TBIDrill; overload;
+    function CreateDrill(const Table:TDataItem; AutoSeries:Boolean=False):TBIDrill; overload;
     function BestMeasure(const Table:TDataItem):TBIFieldAnalysis;
     function SuggestedFormula(const Table:TDataItem):string;
   end;
 
 implementation
 
-uses BI.Drill, BI.Expressions, System.SysUtils, System.StrUtils, BI.Arrays;
+uses BI.Expressions, System.SysUtils, System.StrUtils, BI.Arrays;
 
 type TFieldAccess=class(TDataItem);
 
@@ -159,6 +181,10 @@ begin
   end
   else if not Field.Kind.IsNumeric then
     SetRole(frDimension,70,'Categorical')
+  else if MatchText(Name,['longitude','latitude','longitud','latitud']) then
+    SetRole(frDimension,75,'Coordinate')
+  else if MatchText(Name,['elevation','altitude','altitud']) then
+    Suggest(TAggregate.Average,80,'Height')
   else if Field.Additivity=daAdditive then
     Suggest(TAggregate.Sum,95,'Additive')
   else if MatchText(Name,['year','month','quarter','day',
@@ -166,12 +192,13 @@ begin
                           StartsText('ano(',Name) or StartsText('annee(',Name) then
     SetRole(frDimension,85,'Calendar or code')
   else if MatchText(Name,['unitprice','price','discount','rate','percent','percentage',
-                          'taxrate','ratio']) or EndsStr('%',Name) then
+                          'taxrate','ratio','discountpct','unitpricediscountpct']) or EndsStr('%',Name) then
     Suggest(TAggregate.Average,70,'Unit price or rate')
   else if Field.Additivity=daNonAdditive then
     SetRole(frUncertain,0,'Non-additive')
-  else if MatchText(Name,['quantity','unitsinstock','unitsonorder','sales','amount',
-                          'revenue','freight','invoicevalue','shippingcost']) then
+  else if MatchText(Name,['salesamount','orderquantity','extendedamount','discountamount',
+                          'totalproductcost','taxamt','quantity','unitsinstock','unitsonorder','sales','amount',
+                          'revenue','nights','overnightstays','pernoctacions','pernoctaciones','freight','invoicevalue','shippingcost']) then
     Suggest(TAggregate.Sum,90,'Quantity or amount')
   else if Field.Kind in [dkInt32,dkInt64] then
   begin
@@ -263,6 +290,250 @@ begin
   Choices:=nil;
   for Fact in TBIDrill.DetailTables(Table,DimensionField) do Collect(Fact);
   result:=Choices;
+end;
+
+function TBIAnalyzer.SeriesFields(const Fact,Axis:TDataItem; out Suggested:TDataItem):TDataArray;
+const MaxSeries=12;
+var Field:TDataItem;
+    N,Best:Integer;
+
+  // An automatic split must not silently discard unmatched facts.
+  function Complete(const Master:TDataItem):Boolean;
+  var Path:TDataHops;
+      I:TInteger;
+  begin
+    Path:=TDataHops.Create;
+    try
+      Path.Main:=Fact;
+      Path.Add(Master);
+      Path.Init;
+      if not Path.Valid then Exit(False);
+      for I:=0 to Fact.Count-1 do
+      begin
+        Path.Invalidate(I);
+        if Path.Hops[0].Index<0 then Exit(False);
+      end;
+      result:=True;
+    finally
+      Path.Free;
+    end;
+  end;
+
+begin
+  result:=nil;
+  Suggested:=nil;
+  Best:=7;
+  for Field in Dimensions(Fact) do
+  begin
+    if (Field=Axis) or (Field.Kind=dkDateTime) then Continue;
+    Field.Load;
+    Field.Stats;
+    if Field.DataMap=nil then Continue;
+    N:=Field.DataMap.Count;
+    if Axis.Kind.IsNumeric and Field.Kind.IsNumeric and (Axis.Parent=Fact) and
+       (Field.Parent=Fact) and (Suggested=nil) and (Fact.Count<=65536) and
+       Axis.FormsGridWith(Field) then
+    begin
+      Suggested:=Field;
+      result.Add(Field);
+      Continue;
+    end;
+    if (N<2) or (N>MaxSeries) then Continue;
+    result.Add(Field);
+    // For a timeline prefer the first descriptive label of a small lookup.
+    if (Axis.Kind=dkDateTime) and (Field.Parent<>Fact) and (Field.Kind=dkText) and
+       (Field.Count=N) and (N<Best) and (Field.Missing.Count=0) and Complete(Field.Parent) then
+    begin
+      Suggested:=Field;
+      Best:=N;
+    end;
+  end;
+end;
+
+function TBIAnalyzer.CreateDrill(const DimensionField:TDataItem;
+  const Choice:TBIMeasureChoice; const Series:TDataItem):TBIDrill;
+var Q:TBIQuery;
+begin
+  Q:=TBIQuery.Create(nil);
+  try
+    Q.Dimensions.Add(DimensionField);
+    if DimensionField.Kind=dkDateTime then
+      Q.Dimensions[0].DatePart:=Analyze(DimensionField).DatePart;
+    if Series<>nil then
+    begin
+      Q.Dimensions[0].Style:=TDimensionStyle.Row;
+      Q.Dimensions.Add(Series,TDimensionStyle.Row);
+    end;
+    Choice.Apply(Q);
+    Q.RemoveMissing.Rows:=True;
+    result:=TBIDrill.Create(Q,Series);
+  finally
+    Q.Free;
+  end;
+end;
+
+function TBIAnalyzer.BestDimension(const Table:TDataItem):TBIFieldAnalysis;
+var Field:TDataItem;
+    Info:TBIFieldAnalysis;
+    BestRank:Integer;
+
+  // Break ties only on local text fields. Lookup labels can be unique
+  // in their own table yet group many rows in the fact table.
+  function CategoryRank(const Column:TDataItem):Integer;
+  const MaxGroups=24;
+  var N,Present:TInteger;
+  begin
+    result:=0;
+    if (Column.Parent<>Table) or (Column.Kind<>dkText) then Exit;
+    Column.Load;
+    Column.Stats;
+    if Column.DataMap=nil then Exit;
+    N:=Column.DataMap.Count;
+    Present:=Column.Count-Column.Missing.Count;
+    if (N<2) or (N>Present div 2) or (Present<Column.Missing.Count) then Exit;
+    result:=1+Ord(N<=MaxGroups);
+  end;
+
+begin
+  result:=Default(TBIFieldAnalysis);
+  BestRank:=-1;
+  for Field in Dimensions(Table) do
+  begin
+    Info:=Analyze(Field);
+    if Info.Priority>result.Priority then
+    begin
+      result:=Info;
+      BestRank:=-1;
+    end
+    else if (Info.Priority=result.Priority) and (Info.Priority<100) and
+            (Field.Kind=dkText) and (result.Field.Kind=dkText) and
+            (Field.Parent=Table) and (result.Field.Parent=Table) then
+    begin
+      if BestRank<0 then BestRank:=CategoryRank(result.Field);
+      if (BestRank<2) and (CategoryRank(Field)>BestRank) then
+      begin
+        result:=Info;
+        BestRank:=-1;
+      end;
+    end;
+  end;
+end;
+
+function TBIAnalyzer.Tables(const Source:TDataItem; out Preferred:TDataItem):TDataArray;
+var Candidates:TDataArray;
+    BestScore:Integer;
+
+  procedure Visit(const Node:TDataItem);
+  var Child:TDataItem;
+      DimensionInfo,MeasureInfo:TBIFieldAnalysis;
+      Score:Integer;
+  begin
+    if Node=nil then Exit;
+    if not Node.AsTable then
+    begin
+      if Node.Kind=dkUnknown then
+        for Child in Node.Items.AsArray do Visit(Child);
+      Exit;
+    end;
+
+    if Node.Count=0 then Exit;
+    DimensionInfo:=BestDimension(Node);
+    if DimensionInfo.Field=nil then Exit;
+    Candidates.Add(Node);
+    // Prefer a reliable local measure, then a local dimension. Preserve
+    // declaration order on ties. Count-only tables remain selectable.
+    MeasureInfo:=BestMeasure(Node);
+    Score:=2*MeasureInfo.Priority+Ord(DimensionInfo.Field.Parent=Node);
+    if Score>BestScore then
+    begin
+      BestScore:=Score;
+      Preferred:=Node;
+    end;
+  end;
+
+begin
+  Preferred:=nil;
+  BestScore:=-1;
+  Visit(Source);
+  result:=Candidates;
+end;
+
+class function TBIAnalyzer.Visual(const Axis,Series,Measure:TDataItem; const Agg:TAggregate;
+                                  const ByYear:Boolean):TBIVisual;
+
+  function LongTimeline:Boolean;
+  const Threshold=8;
+  var Years:array[0..Threshold-1] of Word;
+      Year,Month,Day:Word;
+      I,J,N:Integer;
+  begin
+    Axis.Load;
+    N:=0;
+    for I:=0 to Axis.Count-1 do
+      if not Axis.Missing[I] then
+      begin
+        DecodeDate(Axis.DateTimeData[I],Year,Month,Day);
+        J:=0;
+        while (J<N) and (Years[J]<>Year) do Inc(J);
+        if J=N then
+        begin
+          Years[N]:=Year;
+          Inc(N);
+          if N=Threshold then Exit(True);
+        end;
+      end;
+    result:=False;
+  end;
+
+begin
+  result.Axis:=Axis;
+  result.Series:=Series;
+  result.Measure:=Measure;
+  result.Aggregate:=Agg;
+  result.ByYear:=ByYear and (Axis.Kind=dkDateTime);
+  result.Style:=TBIVisualStyle.Bars;
+  result.Available:=[TBIVisualStyle.Bars..TBIVisualStyle.Areas];
+  if result.ByYear and LongTimeline then result.Style:=TBIVisualStyle.Lines;
+  if Series=nil then Exit;
+
+  if (Agg in [TAggregate.Sum,TAggregate.Count]) and (Measure.Additivity<>daNonAdditive) then
+    result.Available:=result.Available+[TBIVisualStyle.StackedBars..TBIVisualStyle.StackedAreas];
+  if Axis.Kind.IsNumeric and Series.Kind.IsNumeric and (Axis.Parent=Series.Parent) and
+     Axis.FormsGridWith(Series) then
+  begin
+    result.Available:=result.Available+[TBIVisualStyle.Surface,TBIVisualStyle.Tower];
+    result.Style:=TBIVisualStyle.Surface;
+  end;
+end;
+
+function TBIAnalyzer.Recommend(const Table:TDataItem; const AutoSeries:Boolean):TBIVisual;
+var Axis,Info:TBIFieldAnalysis;
+    Split:TDataItem;
+begin
+  Axis:=BestDimension(Table);
+  if Axis.Field=nil then Exit(Default(TBIVisual));
+  Info:=BestMeasure(Table);
+  if Info.Field=nil then
+  begin
+    Info.Field:=Table;
+    Info.Aggregate:=TAggregate.Count;
+  end;
+  Split:=nil;
+  if AutoSeries then SeriesFields(Table,Axis.Field,Split);
+  result:=Visual(Axis.Field,Split,Info.Field,Info.Aggregate,Axis.DatePart=TDateTimePart.Year);
+end;
+
+function TBIAnalyzer.CreateDrill(const Table:TDataItem; AutoSeries:Boolean):TBIDrill;
+var Plan:TBIVisual;
+    Choice:TBIMeasureChoice;
+begin
+  Plan:=Recommend(Table,AutoSeries);
+  if Plan.Axis=nil then Exit(nil);
+  Choice:=Default(TBIMeasureChoice);
+  Choice.Fact:=Table;
+  Choice.Field:=Plan.Measure;
+  Choice.Aggregate:=Plan.Aggregate;
+  result:=CreateDrill(Plan.Axis,Choice,Plan.Series);
 end;
 
 function TBIAnalyzer.BestMeasure(const Table:TDataItem):TBIFieldAnalysis;

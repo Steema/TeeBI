@@ -1,0 +1,639 @@
+// Shared by the VCL and FMX composers. The session owns the level data.
+type TDrillGridAccess=class(TBIGrid);
+     TDrillPanelAccess=class(TWinControl);
+
+procedure TBIComposer.ResizeExplorer(Sender:TObject);
+var H:Integer;
+begin
+  if FTableBox<>nil then
+  begin
+    (FTableBox.Parent as TControl).Width:=Round(TWinControl(Sender).Width*0.16);
+    (FDimensionBox.Parent as TControl).Width:=Round(TWinControl(Sender).Width*0.20);
+  end
+  else (FDimensionBox.Parent as TControl).Width:=Round(TWinControl(Sender).Width*0.25);
+  (FSeriesBox.Parent as TControl).Width:=Round(TWinControl(Sender).Width*0.24);
+  (FAggregateBox.Parent as TControl).Width:=Round(TWinControl(Sender).Width*0.16);
+  H:=Round(TWinControl(Sender).Height*0.42);
+  if FDetailPages<>nil then FDetailPages.Height:=H
+  else if FDetailGrid<>nil then FDetailGrid.Height:=H;
+end;
+
+procedure TBIComposer.BuildSelectors(const Parent:TWinControl);
+var Field:TDataItem;
+    Name:string;
+
+  function Selector(const Title:string; const Alignment:{$IFDEF FMX}TAlignLayout{$ELSE}TAlign{$ENDIF}):TComboBox;
+  var LabelControl:TLabel;
+      Panel:TWinControl;
+  begin
+    Panel:=NewPanel(Parent);
+    // Anchor the second left-aligned panel after the table on both frameworks.
+    if (Alignment=TUICommon.AlignLeft) and ((FTableBox<>nil) or (FDimensionBox<>nil)) then
+      Panel.{$IFDEF FMX}Position.X{$ELSE}Left{$ENDIF}:=1000;
+    Panel.Align:=Alignment;
+    Panel.Parent:=Parent;
+    LabelControl:=TLabel.Create(Panel);
+    LabelControl.Parent:=Panel;
+    LabelControl.Align:=TUICommon.AlignTop;
+    LabelControl.{$IFDEF FMX}Text{$ELSE}Caption{$ENDIF}:=Title;
+    result:=TComboBox.Create(Panel);
+    result.Parent:=Panel;
+    result.Align:=TUICommon.AlignClient;
+    {$IFNDEF FMX}
+    result.Style:=TComboBoxStyle.csDropDownList;
+    {$ENDIF}
+    result.OnChange:=ChangeSelection;
+  end;
+
+begin
+  FUpdating:=True;
+  try
+    if Length(FExploreTables)>1 then
+    begin
+      FTableBox:=Selector('Table',TUICommon.AlignLeft);
+      for Field in FExploreTables do
+      begin
+        Name:=Field.Name;
+        if Field.Parent<>FExploreTable.Parent then Name:=Field.FullName;
+        FTableBox.Items.AddObject(Name,Field);
+      end;
+      FTableBox.ItemIndex:=FTableBox.Items.IndexOfObject(FExploreTable);
+    end;
+    FDimensionBox:=Selector('Dimension',TUICommon.AlignLeft);
+    FSeriesBox:=Selector('Series',TUICommon.AlignLeft);
+    FMeasureBox:=Selector('Measure',TUICommon.AlignClient);
+    FAggregateBox:=Selector('Aggregate',TUICommon.AlignRight);
+    LoadDimensions;
+  finally
+    FUpdating:=False;
+  end;
+end;
+
+procedure TBIComposer.LoadDimensions;
+var Field:TDataItem;
+    Name:string;
+begin
+  FDimensionBox.Items.Clear;
+  FMeasureBox.Items.Clear;
+  FAggregateBox.Items.Clear;
+  for Field in Analyzer.Dimensions(FExploreTable) do
+  begin
+    Name:=Field.Name;
+    if Field.Parent<>FExploreTable then Name:=Field.Parent.Name+'.'+Name;
+    FDimensionBox.Items.AddObject(Name,Field);
+  end;
+  FDimensionBox.ItemIndex:=FDimensionBox.Items.IndexOfObject(FExploration.Query.Dimensions[0].Data);
+  LoadMeasures;
+  LoadSeries(True);
+end;
+
+procedure TBIComposer.LoadMeasures;
+var Previous,Choice:TBIMeasureChoice;
+    DimensionField:TDataItem;
+    I,Selected:Integer;
+    Name:string;
+begin
+  DimensionField:=TDataItem(FDimensionBox.Items.Objects[FDimensionBox.ItemIndex]);
+  Previous:=Default(TBIMeasureChoice);
+  if FMeasureBox.ItemIndex>=0 then Previous:=FChoices[FMeasureBox.ItemIndex]
+  else Previous.Field:=FExploration.Query.Measures[0].Data;
+  FChoices:=Analyzer.Measures(FExploreTable,DimensionField);
+  FMeasureBox.Items.Clear;
+  Selected:=-1;
+  for I:=0 to High(FChoices) do
+  begin
+    Choice:=FChoices[I];
+    if Choice.Field=Choice.Fact then
+    begin
+      Name:=Choice.Fact.Name;
+      if Name='' then Name:='Rows';
+    end
+    else
+    begin
+      if Choice.Formula<>'' then Name:=Choice.Formula else Name:=Choice.Field.Name;
+      if Choice.Fact<>FExploreTable then Name:=Choice.Fact.Name+'.'+Name;
+    end;
+    FMeasureBox.Items.Add(Name);
+    if (Choice.Field=Previous.Field) and (Choice.Formula=Previous.Formula) then Selected:=I;
+  end;
+  if Selected<0 then
+    for I:=0 to High(FChoices) do
+      if FChoices[I].Field=FExploreTable then
+      begin
+        Selected:=I;
+        Break;
+      end;
+  FMeasureBox.ItemIndex:=Selected;
+  {$IFNDEF FMX}
+  FMeasureBox.Perform(CB_SETDROPPEDWIDTH,480,0);
+  {$ENDIF}
+  LoadAggregates((Selected>=0) and (FChoices[Selected].Field=Previous.Field) and
+                 (FChoices[Selected].Formula=Previous.Formula));
+end;
+
+procedure TBIComposer.LoadAggregates(const Preserve:Boolean);
+var Choice:TBIMeasureChoice;
+    Preferred:string;
+
+  procedure Add(const Agg:TAggregate);
+  begin
+    if FAggregateBox.Items.IndexOf(Agg.ToString)<0 then
+      FAggregateBox.Items.Add(Agg.ToString);
+  end;
+
+begin
+  Preferred:='';
+  if Preserve and (FAggregateBox.ItemIndex>=0) then
+    Preferred:=FAggregateBox.Items[FAggregateBox.ItemIndex];
+  FAggregateBox.Items.Clear;
+  if FMeasureBox.ItemIndex<0 then Exit;
+  Choice:=FChoices[FMeasureBox.ItemIndex];
+  Add(Choice.Aggregate);
+  if Choice.Field<>Choice.Fact then
+  begin
+    if (Choice.Formula<>'') or ((Choice.Field.Kind.IsNumeric) and
+       (Analyzer.Analyze(Choice.Field).Role=frMeasure)) then
+    begin
+      Add(TAggregate.Sum);
+      Add(TAggregate.Average);
+      Add(TAggregate.Minimum);
+      Add(TAggregate.Maximum);
+    end;
+    if Choice.Formula='' then
+    begin
+      Add(TAggregate.Count);
+      Add(TAggregate.CountDistinct);
+    end;
+  end;
+  FAggregateBox.ItemIndex:=FAggregateBox.Items.IndexOf(Preferred);
+  if FAggregateBox.ItemIndex<0 then FAggregateBox.ItemIndex:=0;
+  FAggregateBox.Enabled:=FAggregateBox.Items.Count>1;
+end;
+
+procedure TBIComposer.LoadSeries(const Initial:Boolean);
+var Fact,Axis,Field,Preferred,Previous:TDataItem;
+    Name:string;
+    KeepNone:Boolean;
+begin
+  Previous:=nil;
+  KeepNone:=not Initial and (FSeriesBox.ItemIndex=0);
+  if Initial then Previous:=FExploration.SeriesField
+  else if FSeriesBox.ItemIndex>0 then
+    Previous:=TDataItem(FSeriesBox.Items.Objects[FSeriesBox.ItemIndex]);
+  FSeriesBox.Items.Clear;
+  FSeriesBox.Items.Add('None');
+  Axis:=TDataItem(FDimensionBox.Items.Objects[FDimensionBox.ItemIndex]);
+  Fact:=FChoices[FMeasureBox.ItemIndex].Fact;
+  for Field in Analyzer.SeriesFields(Fact,Axis,Preferred) do
+  begin
+    Name:=Field.Name;
+    if Field.Parent<>Fact then Name:=Field.Parent.Name+'.'+Name;
+    FSeriesBox.Items.AddObject(Name,Field);
+  end;
+  if (Previous=nil) and not KeepNone then Previous:=Preferred;
+  FSeriesBox.ItemIndex:=FSeriesBox.Items.IndexOfObject(Previous);
+  if FSeriesBox.ItemIndex<0 then FSeriesBox.ItemIndex:=0;
+  FSeriesBox.Enabled:=FSeriesBox.Items.Count>1;
+end;
+
+function TBIComposer.SelectedStyle:TComposerStyle;
+var Style:TComposerStyle;
+    I:Integer;
+begin
+  I:=0;
+  for Style in FStyles do
+  begin
+    if I=FChartBox.ItemIndex then Exit(Style);
+    Inc(I);
+  end;
+  result:=TComposerStyle.Bars;
+end;
+
+function TBIComposer.CurrentVisual:TBIVisual;
+var Axis:TDataItem;
+begin
+  Axis:=FExploration.Query.Dimensions[0].Data;
+  result:=Analyzer.Visual(Axis,FExploration.SeriesField,FChoices[FMeasureBox.ItemIndex].Field,
+    FExploration.Query.Measures[0].Aggregate,FExploration.Query.Dimensions[0].DatePart=TDateTimePart.Year);
+end;
+
+// Export only the root: drill predicates are not yet part of the layout format.
+function TBIComposer.WebLayout(const Folder,UserID:string):string;
+var Plan:TBIVisual;
+    Path:string;
+    Choice:TBIMeasureChoice;
+begin
+  if (FExploration=nil) or (DrillLevel<>0) then
+    raise EArgumentException.Create('Explore a table and return to the root before exporting');
+  Choice:=FChoices[FMeasureBox.ItemIndex];
+  if Choice.Formula<>'' then
+    raise EArgumentException.Create('Calculated measures cannot be exported yet');
+  Plan:=CurrentVisual;
+  if FSummaryPlot<>nil then Plan.Style:=FSummaryPlot.Style;
+  Path:=Folder;
+  if (FTableBox<>nil) or (Choice.Fact<>FExploreTable) then Path:=Path+'|'+Choice.Fact.Name;
+  result:=TBIWebLayout.FromVisual(Path,UserID,Plan);
+end;
+
+procedure TBIComposer.LoadStyles;
+const Names:array[TComposerStyle.Bars..TComposerStyle.Tower] of string=
+  ('Bar','Line','Area','Stacked bar','Stacked 100%','Stacked area','Surface','Tower');
+var Plan:TBIVisual;
+    Style,Preferred:TComposerStyle;
+begin
+  if FChartBox=nil then Exit;
+  Plan:=CurrentVisual;
+  FStyles:=Plan.Available;
+  if not FSummaryPlot.SupportsGrid3D then
+    FStyles:=FStyles-[TComposerStyle.Surface,TComposerStyle.Tower];
+  Preferred:=Plan.Style;
+  if FManualStyle and (FSummaryPlot.Style in FStyles) then Preferred:=FSummaryPlot.Style
+  else FManualStyle:=False;
+  if not (Preferred in FStyles) then Preferred:=TComposerStyle.Bars;
+  FChartBox.Items.Clear;
+  for Style in FStyles do
+  begin
+    FChartBox.Items.Add(Names[Style]);
+    if Style=Preferred then FChartBox.ItemIndex:=FChartBox.Items.Count-1;
+  end;
+  FSummaryPlot.Style:=Preferred;
+  FDetailPlot.Style:=Preferred;
+end;
+
+procedure TBIComposer.ChangeStyle(Sender:TObject);
+begin
+  if FUpdating or (FChartBox.ItemIndex<0) then Exit;
+  FManualStyle:=True;
+  FSummaryPlot.Style:=SelectedStyle;
+  FDetailPlot.Style:=FSummaryPlot.Style;
+  FSummaryPlot.Display(Data,'');
+  FSummaryPlot.SelectRow(FHistory[DrillLevel].Row);
+  if FPreview<>nil then FDetailPlot.Display(FPreview,DetailTitle);
+end;
+
+function TBIComposer.DetailTitle:string;
+var R:Integer;
+begin
+  R:=FHistory[DrillLevel].Row;
+  result:=Data.Items[0].DataToString(R);
+  if Data.Items.Count=3 then result:=result+' / '+Data.Items[1].DataToString(R);
+  result:=result+' / '+FNext.Text;
+end;
+
+procedure TBIComposer.ChangeSelection(Sender:TObject);
+var Choice:TBIMeasureChoice;
+    Session,Previous:TBIDrill;
+begin
+  if FUpdating or (FDimensionBox.ItemIndex<0) then Exit;
+  Previous:=FExploration;
+  FUpdating:=True;
+  try
+    if (FTableBox<>nil) and (Sender=FTableBox) then
+    begin
+      if FTableBox.ItemIndex<0 then Exit;
+      Session:=Analyzer.CreateDrill(FExploreTables[FTableBox.ItemIndex],True);
+      if Session=nil then
+      begin
+        FTableBox.ItemIndex:=FExploreTables.IndexOf(FExploreTable);
+        Exit;
+      end;
+      FExploreTable:=FExploreTables[FTableBox.ItemIndex];
+      FExploration:=Session;
+      LoadDimensions;
+    end
+    else
+    begin
+      if Sender=FDimensionBox then LoadMeasures
+      else if Sender=FMeasureBox then LoadAggregates(False);
+      if (FMeasureBox.ItemIndex<0) or (FAggregateBox.ItemIndex<0) then Exit;
+      if (Sender=FDimensionBox) or (Sender=FMeasureBox) then LoadSeries(False);
+      if FSeriesBox.ItemIndex<0 then Exit;
+      Choice:=FChoices[FMeasureBox.ItemIndex];
+      if not TAggregate.FromString(FAggregateBox.Items[FAggregateBox.ItemIndex],Choice.Aggregate) then Exit;
+      FExploration:=Analyzer.CreateDrill(TDataItem(FDimensionBox.Items.Objects[FDimensionBox.ItemIndex]),Choice,
+        TDataItem(FSeriesBox.Items.Objects[FSeriesBox.ItemIndex]));
+    end;
+    LoadStyles;
+  finally
+    FUpdating:=False;
+  end;
+  FHistory:=nil;
+  try
+    ShowLevel;
+  finally
+    Previous.Free;
+  end;
+end;
+
+procedure TBIComposer.BuildExplorer;
+var Bar,Toolbar,Selectors:TWinControl;
+    Group:TGroupGrid;
+
+  procedure Tabs(Grid:TBIGrid; out Pages:TPageControl; out Plot:TComposerPlot);
+  var Parent:TWinControl;
+  begin
+    Parent:=Grid.Parent as TWinControl;
+    Pages:=TBIPageControl.Create(Group);
+    Pages.Height:=Grid.Height;
+    Pages.Align:=Grid.Align;
+    Pages.Parent:=Parent;
+    Plot:=PlotClass.Create(Group);
+    Plot.OnSelect:=ChartRow;
+    Plot.Control.Parent:=TBIPageControl(Pages).AddTab('Chart');
+    Plot.Control.Align:=TUICommon.AlignClient;
+    Grid.Parent:=TBIPageControl(Pages).AddTab('Grid');
+    Grid.Align:=TUICommon.AlignClient;
+    Pages.{$IFDEF FMX}TabIndex{$ELSE}ActivePageIndex{$ENDIF}:=0;
+  end;
+
+  function Button(const Title:string; const Handler:TNotifyEvent):TButton;
+  begin
+    result:=TButton.Create(Bar);
+    result.Parent:=Bar;
+    result.Width:=64;
+    result.{$IFDEF FMX}Text{$ELSE}Caption{$ENDIF}:=Title;
+    result.Align:=TUICommon.AlignLeft;
+    result.OnClick:=Handler;
+  end;
+
+begin
+  Clear;
+  FreeAndNil(FMain);
+  Group:=TGroupGrid.CreateData(nil,nil);
+  FMain:=Group;
+  Group.FVisualizer:=Self;
+  DoAddControl(Group,Self);
+  Group.ISplitter.Visible:=False;
+  FSummaryGrid:=Group.Grid;
+  (FSummaryGrid.Parent as TControl).Align:=TUICommon.AlignClient;
+  FSummaryGrid.OnDataChange:=SelectRow;
+  TDrillGridAccess(FSummaryGrid).OnDblClick:=EnterDetail;
+
+  Toolbar:=NewPanel(Group);
+  Toolbar.Height:=84;
+  Toolbar.Align:=TUICommon.AlignTop;
+  Toolbar.Parent:=Group.Control;
+  Bar:=NewPanel(Toolbar);
+  Bar.Height:=32;
+  Bar.Align:=TUICommon.AlignBottom;
+  Bar.Parent:=Toolbar;
+  Selectors:=NewPanel(Toolbar);
+  Selectors.Align:=TUICommon.AlignClient;
+  Selectors.Parent:=Toolbar;
+  BuildSelectors(Selectors);
+  FHome:=Button('Reset',ReturnLevel);
+  FBack:=Button('Up',ReturnLevel);
+  FDown:=Button('Down',EnterDetail);
+  FDown.Align:=TUICommon.AlignRight;
+  FNext:=TComboBox.Create(Bar);
+  FNext.Parent:=Bar;
+  FNext.Align:=TUICommon.AlignClient;
+  {$IFNDEF FMX}
+  FNext.Style:=TComboBoxStyle.csDropDownList;
+  {$ENDIF}
+  FNext.OnChange:=SelectTarget;
+
+  FDetailGrid:=TBIGrid.Create(Group);
+  FDetailGrid.ReadOnly:=True;
+  FDetailGrid.Align:=TUICommon.AlignBottom;
+  FDetailGrid.Parent:=Group.Control;
+  if PlotClass<>nil then
+  begin
+    Tabs(FSummaryGrid,FSummaryPages,FSummaryPlot);
+    Tabs(FDetailGrid,FDetailPages,FDetailPlot);
+    FSummaryPlot.OnEnter:=EnterDetail;
+    FDetailGrid.OnDataChange:=SelectRow;
+    FChartBox:=TComboBox.Create(Bar);
+    FChartBox.Parent:=Bar;
+    FChartBox.Width:=150;
+    FChartBox.Align:=TUICommon.AlignRight;
+    {$IFNDEF FMX}
+    FChartBox.Style:=TComboBoxStyle.csDropDownList;
+    {$ENDIF}
+    LoadStyles;
+    FChartBox.OnChange:=ChangeStyle;
+  end;
+  TDrillPanelAccess(Group.Control).OnResize:=ResizeExplorer;
+  ResizeExplorer(Group.Control);
+end;
+
+procedure TBIComposer.ClearPreview;
+begin
+  if FDetailPlot<>nil then FDetailPlot.Display(nil,'');
+  if FDetailGrid<>nil then FDetailGrid.Data:=nil;
+  FreeAndNil(FPreview);
+end;
+
+procedure TBIComposer.CloseExplorer;
+begin
+  if FSummaryGrid=nil then Exit;
+  TDrillPanelAccess(FMain.Control).OnResize:=nil;
+  FSummaryGrid.OnDataChange:=nil;
+  FDetailGrid.OnDataChange:=nil;
+  FNext.OnChange:=nil;
+  FSeriesBox.OnChange:=nil;
+  FSeriesBox:=nil;
+  if FChartBox<>nil then FChartBox.OnChange:=nil;
+  FChartBox:=nil;
+  FManualStyle:=False;
+  if FTableBox<>nil then FTableBox.OnChange:=nil;
+  FTableBox:=nil;
+  FExploreTables:=nil;
+  FDimensionBox.OnChange:=nil;
+  FMeasureBox.OnChange:=nil;
+  FAggregateBox.OnChange:=nil;
+  FDimensionBox:=nil;
+  FMeasureBox:=nil;
+  FAggregateBox:=nil;
+  FChoices:=nil;
+  FExploreTable:=nil;
+  ClearPreview;
+  FSummaryPlot:=nil;
+  FDetailPlot:=nil;
+  FSummaryPages:=nil;
+  FDetailPages:=nil;
+  FSummaryGrid:=nil;
+  FDetailGrid:=nil;
+  FNext:=nil;
+  FreeAndNil(FMain);
+  FHistory:=nil;
+end;
+
+function TBIComposer.Explore(const Table:TDataItem):Boolean;
+var Session,Previous:TBIDrill;
+    Preferred:TDataItem;
+    Options:TDataArray;
+begin
+  if Table=nil then Exit(False);
+  Preferred:=Table;
+  if not Table.AsTable then Options:=Analyzer.Tables(Table,Preferred);
+  if Preferred=nil then Exit(False);
+  Session:=Analyzer.CreateDrill(Preferred,True);
+  result:=Session<>nil;
+  if not result then Exit;
+  Previous:=FExploration;
+  CloseExplorer;
+  FExploreTables:=Options;
+  FExploreTable:=Preferred;
+  FExploration:=Session;
+  try
+    BuildExplorer;
+    ShowLevel;
+  finally
+    Previous.Free;
+  end;
+end;
+
+function TBIComposer.DrillLevel:Integer;
+begin
+  if FExploration=nil then Exit(0);
+  result:=FExploration.Level;
+end;
+
+procedure TBIComposer.ShowLevel;
+var Field:TDataItem;
+    L:Integer;
+    DS:TBIDataset;
+begin
+  FUpdating:=True;
+  try
+    Data:=FExploration.Data;
+    OwnsData:=False;
+    L:=DrillLevel;
+    SetLength(FHistory,L+1);
+    FBack.Enabled:=L>0;
+    FHome.Enabled:=L>0;
+    TGroupGrid(FMain).GroupLabel.{$IFDEF FMX}Text{$ELSE}Caption{$ENDIF}:=
+      Data.Items[0].Name+'   /   '+Data.Items[Data.Items.Count-1].Name;
+    FSummaryGrid.Data:=Data;
+    if FSummaryPlot<>nil then FSummaryPlot.Display(Data,'');
+    DS:=TBIDataset(FSummaryGrid.{$IFNDEF FMX}DataSource.{$ENDIF}DataSet);
+    if (DS<>nil) and DS.Active and (Data.Count>0) then
+      DS.RecNo:=FHistory[L].Row+1;
+    FNext.Items.Clear;
+    if Data.Count>0 then
+      for Field in FExploration.Candidates(FHistory[L].Row) do
+        if Analyzer.Analyze(Field).Role in [frDimension,frTime] then
+          if Field=FExploration.Query.Dimensions[0].Data then
+            FNext.Items.AddObject(FExploration.NextDatePart.ToString,Field)
+          else if Field.Parent.Name='' then FNext.Items.AddObject(Field.Name,Field)
+          else FNext.Items.AddObject(Field.Parent.Name+'.'+Field.Name,Field);
+    FNext.ItemIndex:=FNext.Items.IndexOfObject(FHistory[L].Target);
+    if (FNext.ItemIndex<0) and (FNext.Items.Count>0) then FNext.ItemIndex:=0;
+    FNext.Enabled:=FNext.Items.Count>0;
+  finally
+    FUpdating:=False;
+  end;
+  SelectTarget(nil);
+end;
+
+procedure TBIComposer.ChartRow(Sender:TObject; Row:Integer);
+var Grid:TBIGrid;
+    DS:TBIDataset;
+    Position:Integer;
+begin
+  if FUpdating then Exit;
+  if Sender=FSummaryPlot then Grid:=FSummaryGrid else Grid:=FDetailGrid;
+  DS:=TBIDataset(Grid.{$IFNDEF FMX}DataSource.{$ENDIF}DataSet);
+  if (DS=nil) or not DS.Active then Exit;
+  Position:=Row;
+  if DS.Cursor.Index<>nil then
+  begin
+    Position:=0;
+    while (Position<Length(DS.Cursor.Index)) and (DS.Cursor.Position(Position)<>Row) do
+      Inc(Position);
+    if Position=Length(DS.Cursor.Index) then Exit;
+  end;
+  DS.RecNo:=Position+1;
+  if Sender=FSummaryPlot then SelectRow(Grid) else FDetailPlot.SelectRow(Row);
+end;
+
+procedure TBIComposer.SelectRow(Sender:TObject);
+var Row:Integer;
+    DS:TBIDataset;
+begin
+  if FUpdating or (FSummaryGrid=nil) or (csDestroying in ComponentState) then Exit;
+  Row:=TBIGrid(Sender).CurrentRow;
+  DS:=TBIDataset(TBIGrid(Sender).{$IFNDEF FMX}DataSource.{$ENDIF}DataSet);
+  if (Row<0) or (DS=nil) or not DS.Active then Exit;
+  Row:=DS.Cursor.Position(Row);
+  if Sender=FDetailGrid then
+  begin
+    if (FPreview<>nil) and (Row>=0) and (Row<FPreview.Count) then
+      FDetailPlot.SelectRow(Row);
+    Exit;
+  end;
+  if (Row<0) or (Row>=Data.Count) or (Row=FHistory[DrillLevel].Row) then Exit;
+  FHistory[DrillLevel].Row:=Row;
+  SelectTarget(nil);
+end;
+
+procedure TBIComposer.SelectTarget(Sender:TObject);
+var L:Integer;
+begin
+  if FUpdating then Exit;
+  ClearPreview;
+  L:=DrillLevel;
+  if FSummaryPlot<>nil then FSummaryPlot.SelectRow(FHistory[L].Row);
+  FHistory[L].Target:=nil;
+  if FNext.ItemIndex>=0 then
+  begin
+    FHistory[L].Target:=TDataItem(FNext.Items.Objects[FNext.ItemIndex]);
+    FPreview:=FExploration.Preview(FExploration.Query.Dimensions[0].Data,
+      FHistory[L].Row,FHistory[L].Target);
+    FDetailGrid.Data:=FPreview;
+    if FDetailPlot<>nil then
+      FDetailPlot.Display(FPreview,DetailTitle);
+  end;
+  if FDetailPages<>nil then FDetailPages.Visible:=FPreview<>nil
+  else FDetailGrid.Visible:=FPreview<>nil;
+  FDown.Enabled:=FPreview<>nil;
+end;
+
+procedure TBIComposer.EnterDetail(Sender:TObject);
+begin
+  DrillDown;
+end;
+
+function TBIComposer.DrillDown:Boolean;
+var L:Integer;
+begin
+  result:=False;
+  if FUpdating or (FPreview=nil) then Exit;
+  L:=DrillLevel;
+  result:=FExploration.Down(FExploration.Query.Dimensions[0].Data,
+    FHistory[L].Row,FHistory[L].Target);
+  if result then ShowLevel;
+end;
+
+procedure TBIComposer.ReturnLevel(Sender:TObject);
+begin
+  if Sender=FHome then DrillReset else DrillUp;
+end;
+
+procedure TBIComposer.LeaveLevel(const ToRoot:Boolean);
+begin
+  // Detach consumers before Pop frees the current summary.
+  FUpdating:=True;
+  try
+    ClearPreview;
+    if FSummaryPlot<>nil then FSummaryPlot.Display(nil,'');
+    FSummaryGrid.Data:=nil;
+    Data:=nil;
+    if ToRoot then FExploration.Reset else FExploration.Up;
+  finally
+    FUpdating:=False;
+  end;
+  ShowLevel;
+end;
+
+function TBIComposer.DrillUp:Boolean;
+begin
+  result:=DrillLevel>0;
+  if result then LeaveLevel(False);
+end;
+
+procedure TBIComposer.DrillReset;
+begin
+  if DrillLevel>0 then LeaveLevel(True);
+end;
