@@ -4,8 +4,9 @@
 {  Copyright (c) 2015-2026 by Steema Software }
 {  All Rights Reserved                        }
 {*********************************************}
+{$IFNDEF BI_FMX_WRAPPER}
 unit VCLBI.Chart.Geo;
-{.$DEFINE FMX}
+{$ENDIF}
 
 interface
 
