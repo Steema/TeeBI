@@ -202,7 +202,6 @@ function TBICSV.InternalImportFile(const FileName: String): TDataArray;
 
 var tmpR : {$IFDEF BISTREAMREADER}TBIStreamReader{$ELSE}TStreamReader{$ENDIF};
 
-    tmpLength,
     tmpPercent,
     OldPercent : Integer;
 
@@ -217,6 +216,7 @@ var tmpR : {$IFDEF BISTREAMREADER}TBIStreamReader{$ELSE}TStreamReader{$ENDIF};
     tmpStrings : Array[0..1023] of String;
     tmpS : String;
     tmpBatchCount : Integer;
+    BatchChars : Int64;
     {$ELSE}
     tmpS : String;
     {$ENDIF}
@@ -231,7 +231,7 @@ begin
     tmpPos:=0;
 
     tmpR:= {$IFDEF BISTREAMREADER}TBIStreamReader{$ELSE}TStreamReader{$ENDIF}.{$IFDEF FPC}CreateFile{$ELSE}Create{$ENDIF}(FileName
-           {$IFDEF FPC}){$ELSE}, TEncoding.UTF8, True){$ENDIF};
+           {$IFDEF FPC}){$ELSE}, TEncoding.UTF8, True, 65536){$ENDIF};
     try
       InitRowByRow;
 
@@ -259,12 +259,12 @@ begin
 
         if (tmpCount=0) and (tmpBatchCount>0) then
         begin
-          tmpLength:=Length(tmpStrings[tmpBatchCount-1]);
+          // Sample the whole first batch so one short line cannot inflate capacity.
+          BatchChars:=0;
+          for t:=0 to tmpBatchCount-1 do
+              Inc(BatchChars,Length(tmpStrings[t])+1); // Include a line break
 
-          if tmpLength>0 then
-             EnsureCount(tmpSize div tmpLength)
-          else
-             EnsureCount(tmpRow+tmpBatchCount);
+          EnsureCount(Round(tmpSize / BatchChars * tmpBatchCount));
         end
         else
            EnsureCount(tmpRow+tmpBatchCount);
@@ -503,7 +503,36 @@ procedure TBICSV.RowByRow(const AString:String; var ARow:TInteger);
     Pos : Integer;
     Value : String;
 
-    procedure AddItem;
+    // Nine decimal digits always fit in Int32. Leave longer numbers,
+    // type changes and configured missing values to SetColumn.
+    function StoreInteger(const Col:TDataItem; const First,Size:Integer):Boolean;
+    var I,Last,N,Digit:Integer;
+        Negative:Boolean;
+    begin
+      result:=False;
+      if (Size=0) or (Size>10) or (ARow>=Col.Count) then Exit;
+      if (not IgnoreMissing) and (Length(MissingValue)=Size) then Exit;
+
+      I:=First;
+      Last:=First+Size;
+      Negative:=AString[I]='-';
+      if Negative then Inc(I);
+      if (I=Last) or (Last-I>9) then Exit;
+
+      N:=0;
+      repeat
+        Digit:=Ord(AString[I])-Ord('0');
+        if (Digit<0) or (Digit>9) then Exit;
+        N:=N*10+Digit;
+        Inc(I);
+      until I=Last;
+
+      if Negative then N:=-N;
+      Col.Int32Data[ARow]:=N;
+      result:=True;
+    end;
+
+    procedure AddItem(const First,Size:Integer);
 
       procedure AddNewData; // <-- local proc to avoid always call to StrArrayClr
       begin
@@ -518,6 +547,10 @@ procedure TBICSV.RowByRow(const AString:String; var ARow:TInteger);
          AddNewData;
 
       tmp:=FItems[Pos];
+
+      if (tmp.Kind=dkInt32) and StoreInteger(tmp,First,Size) then Exit;
+
+      Value:=Copy(AString,First,Size);
 
       // For special cases, try to set data Kind now:
       if tmp.Kind=TDataKind.dkUnknown then
@@ -558,8 +591,7 @@ procedure TBICSV.RowByRow(const AString:String; var ARow:TInteger);
         else
         if (not InQuote) and (c^=Delimiter) then
         begin
-          SetString(Value,ValueStart,c-ValueStart);
-          AddItem;
+          AddItem(ValueStart-PChar(AString)+1,c-ValueStart);
           ValueStart:=c+1;
         end;
 
@@ -568,8 +600,7 @@ procedure TBICSV.RowByRow(const AString:String; var ARow:TInteger);
 
       if c>ValueStart then
       begin
-        SetString(Value,ValueStart,c-ValueStart);
-        AddItem;
+        AddItem(ValueStart-PChar(AString)+1,c-ValueStart);
       end;
     end;
 
@@ -610,8 +641,7 @@ procedure TBICSV.RowByRow(const AString:String; var ARow:TInteger);
         else
         if (not InQuote) and (c=Delimiter) then
         begin
-          Value:=Copy(AString,ValueStart,ValueSize); // <-- bottleneck
-          AddItem;
+          AddItem(ValueStart,ValueSize);
 
           if Delimiter=' ' then
              while i+1<=L do
@@ -631,8 +661,7 @@ procedure TBICSV.RowByRow(const AString:String; var ARow:TInteger);
 
       if ValueSize>0 then
       begin
-        Value:=Copy(AString,ValueStart,ValueSize);
-        AddItem;
+        AddItem(ValueStart,ValueSize);
       end;
     end;
     {$ENDIF}
