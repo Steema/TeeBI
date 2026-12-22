@@ -52,6 +52,7 @@ type
     function Analyze(const Field:TDataItem):TBIFieldAnalysis;
     function Tables(const Source:TDataItem; out Preferred:TDataItem):TDataArray;
     function Recommend(const Table:TDataItem; const AutoSeries:Boolean=True):TBIVisual;
+    class function Geometry(const Table:TDataItem):TDataItem; static;
     class function FormsGrid(const X,Y:TDataItem):Boolean; static;
     class function Visual(const Axis,Series,Measure:TDataItem; const Agg:TAggregate;
                           const ByYear:Boolean):TBIVisual; static;
@@ -71,6 +72,26 @@ implementation
 uses BI.Expressions, System.SysUtils, System.StrUtils, BI.Arrays;
 
 type TFieldAccess=class(TDataItem);
+
+class function TBIAnalyzer.Geometry(const Table:TDataItem):TDataItem;
+var G,K:TDataItem;
+    I:TInteger;
+begin
+  result:=nil;
+  if (Table=nil) or not Table.AsTable then Exit;
+  G:=Table.Items.Find('Geometry');
+  if (G=nil) or (G.Kind<>dkText) then Exit;
+  K:=Table.Items.Find('GeometryType');
+  if (K=nil) or (K.Kind<>dkText) or (G.Count<>K.Count) then Exit;
+  G.Load;
+  K.Load;
+  if (Length(G.TextData)<G.Count) or (Length(K.TextData)<K.Count) then Exit;
+  for I:=0 to G.Count-1 do
+    if not G.Missing[I] and not K.Missing[I] and
+       (IndexText(K.TextData[I],['Point','MultiPoint','LineString','MultiLineString',
+                                 'Polygon','MultiPolygon','GeometryCollection'])>=0) then
+      Exit(G);
+end;
 
 class function TBIAnalyzer.FormsGrid(const X,Y:TDataItem):Boolean;
 var Row,XBin,YBin,Cell : TNativeInteger;
@@ -200,6 +221,7 @@ begin
   if Field.AsTable or (Field.Kind=dkUnknown) then Exit;
 
   Name:=Normal(Field.Name);
+  if (Name='geometry') and (Geometry(Field.Parent)=Field) then Exit;
   if Field.Primary or TFieldAccess(Field).HasMaster or
      (Name='id') or EndsStr('ID',Field.Name) or EndsStr('Id',Field.Name) or
      EndsText('_id',Field.Name) then

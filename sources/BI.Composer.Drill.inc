@@ -298,6 +298,7 @@ begin
         Exit;
       end;
       FExploreTable:=FExploreTables[FTableBox.ItemIndex];
+      UpdateMap;
       FExploration:=Session;
       LoadDimensions;
     end
@@ -323,6 +324,23 @@ begin
   finally
     Previous.Free;
   end;
+end;
+
+procedure TBIComposer.UpdateMap;
+var Plot:TComposerPlot;
+begin
+  FreeAndNil(FMapTab);
+  if (FSummaryPlot=nil) or not FSummaryPlot.SupportsMap or
+     (Analyzer.Geometry(FExploreTable)=nil) then Exit;
+
+  // Map original features separately from the grouped drill results.
+  FMapTab:=TBIPageControl(FSummaryPages).AddTab('Map');
+  Plot:=PlotClass.Create(FMapTab);
+  Plot.Control.Parent:=FMapTab;
+  Plot.Control.Align:=TUICommon.AlignClient;
+  Plot.ShowMap:=True;
+  Plot.Display(FExploreTable,'');
+  FSummaryPages.{$IFDEF FMX}TabIndex{$ELSE}ActivePageIndex{$ENDIF}:=TTabSheet(FMapTab).{$IFDEF FMX}Index{$ELSE}PageIndex{$ENDIF};
 end;
 
 procedure TBIComposer.BuildExplorer;
@@ -402,6 +420,7 @@ begin
     Tabs(FSummaryGrid,FSummaryPages,FSummaryPlot);
     Tabs(FDetailGrid,FDetailPages,FDetailPlot);
     FSummaryPlot.OnEnter:=EnterDetail;
+    UpdateMap;
     FDetailGrid.OnDataChange:=SelectRow;
     FChartBox:=TComboBox.Create(Bar);
     FChartBox.Parent:=Bar;
@@ -448,6 +467,7 @@ begin
   FChoices:=nil;
   FExploreTable:=nil;
   ClearPreview;
+  FMapTab:=nil;
   FSummaryPlot:=nil;
   FDetailPlot:=nil;
   FSummaryPages:=nil;

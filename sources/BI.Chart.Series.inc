@@ -1,3 +1,73 @@
+{$IFDEF TEEPRO}
+function TBIChart.TryGeometry(const Data:TDataArray):Boolean;
+{$IF CompilerVersion>=27}
+var Table,G,LabelField,Field:TDataItem;
+    Series:TMapSeries;
+    Rows:TList<TInteger>;
+    I,J,Row,N:TInteger;
+    Name:string;
+{$IFEND}
+begin
+  result:=False;
+  {$IF CompilerVersion>=27}
+  if not (Options.Mode in [TBIChartMode.Automatic,TBIChartMode.Geographic]) then Exit;
+  Table:=Data[0];
+  if not Table.AsTable then Table:=Table.Parent;
+  if (Table=nil) or ((Data[0]=Table) and (Data.Count<>1)) then Exit;
+  if (Data[0]<>Table) and (Data.Count<>Table.Items.Count) then Exit;
+  for Field in Data do
+    if (Field<>Table) and (Field.Parent<>Table) then Exit;
+
+  G:=TBIAnalyzer.Geometry(Table);
+  if (G=nil) or ((Data[0]<>Table) and (Data.IndexOf(G)<0)) then Exit;
+  LabelField:=nil;
+  for Name in ['Name','NOM','NOMCOMAR','areaname','CITY_NAME','STATE_NAME','FeatureID'] do
+  begin
+    LabelField:=Table.Items.Find(Name);
+    if LabelField<>nil then Break;
+  end;
+
+  if LabelField<>nil then LabelField.Load;
+  // A geometry layer cannot reuse a built-in world series.
+  RealMode:=TBIChartMode.XY;
+  Clear;
+  Series:=TMapSeries.Create(Chart);
+  Chart.AddSeries(Series);
+  Rows:=StartRows(Series);
+  if Index=nil then N:=G.Count else N:=Length(Index);
+  Series.BeginUpdate;
+  try
+    for I:=0 to N-1 do
+    begin
+      if Index=nil then Row:=I else Row:=Index[I];
+      if G.Missing[Row] then Continue;
+      J:=Series.Count;
+      TTeeGeoJSONSource.LoadFromText(Series,G.TextData[Row]);
+      while J<Series.Count do
+      begin
+        if Rows<>nil then Rows.Add(Row);
+        if (LabelField<>nil) and not LabelField.Missing[Row] then
+          Series.Labels[J]:=LabelField.DataToString(Row);
+        Inc(J);
+      end;
+    end;
+  finally
+    Series.EndUpdate;
+  end;
+  result:=Series.Count>0;
+  if not result then
+  begin
+    Series.Free;
+    Exit;
+  end;
+  RealMode:=TBIChartMode.Geographic;
+  Chart.View3D:=False;
+  Chart.ShowHideAxesWalls(False);
+  Chart.Legend.Visible:=Options.Legend=TBIChartLegend.Show;
+  {$IFEND}
+end;
+{$ENDIF}
+
 procedure ApplyPointColor(const Series:TChartSeries; const Colors:TDataItem;
                           const Row:TInteger; const Point:Integer);
 var Value:Double;

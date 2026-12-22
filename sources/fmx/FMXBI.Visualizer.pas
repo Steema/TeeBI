@@ -445,7 +445,7 @@ type
   public
     Control:TControl;
     Style:TComposerStyle;
-    SupportsGrid3D:Boolean;
+    SupportsGrid3D,SupportsMap,ShowMap:Boolean;
     OnSelect:TComposerRowEvent;
     OnEnter:TNotifyEvent;
     procedure Display(const Source:TDataItem; const Title:string); virtual; abstract;
@@ -464,6 +464,7 @@ type
     end;
     FSummaryGrid,FDetailGrid:TBIGrid;
     FSummaryPlot,FDetailPlot:TComposerPlot;
+    FMapTab:TWinControl;
     FSummaryPages,FDetailPages:TPageControl;
     FPreview:TDataItem;
     FNext:TComboBox;
@@ -491,6 +492,7 @@ type
     function CurrentVisual:TBIVisual;
     function DetailTitle:string;
     procedure ChangeStyle(Sender:TObject);
+    procedure UpdateMap;
     procedure LoadDimensions;
     procedure LoadMeasures;
     procedure LoadAggregates(const Preserve:Boolean);

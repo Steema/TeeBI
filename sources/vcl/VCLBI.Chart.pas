@@ -223,6 +223,9 @@ type
     FTrackRows : Boolean;
     FPointRows : TObjectDictionary<TChartSeries,TList<TInteger>>;
     procedure SetTrackRows(const Value:Boolean);
+    {$IFDEF TEEPRO}
+    function TryGeometry(const Data:TDataArray):Boolean;
+    {$ENDIF}
     function StartRows(const Series:TChartSeries):TList<TInteger>;
 
     function TryOthers(const Items:TBIChartItems):Boolean;
@@ -318,6 +321,7 @@ uses
   FMXTee.Canvas, FMXTee.Store,
 
   {$IFDEF TEEPRO}
+  FMXTee.Series.Map, FMXTee.Import.GeoJSON,
   FMXBI.Chart.Financial, FMXBI.Chart.ThreeD,
   {$ENDIF}
 
@@ -325,6 +329,7 @@ uses
   VCLTee.TeCanvas, VCLTee.TeeStore,
 
   {$IFDEF TEEPRO}
+  VCLTee.TeeMapSeries, VCLTee.TeeGeoJSON,
   VCLBI.Chart.Financial, VCLBI.Chart.ThreeD,
   {$ENDIF}
 
@@ -1971,6 +1976,9 @@ begin
     Parent:=TablesParent;
     if Parent=nil then
     begin
+      {$IFDEF TEEPRO}
+      if TryGeometry(AData) then Exit;
+      {$ENDIF}
       Options.Items.Guess(GuessRealData(AData));
       DirectRefresh;
     end

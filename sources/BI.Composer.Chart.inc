@@ -16,7 +16,12 @@ type
 constructor TComposerChart.Create(AOwner:TComponent);
 begin
   inherited;
-  {$IFDEF TEEPRO}SupportsGrid3D:=True;{$ENDIF}
+  {$IFDEF TEEPRO}
+  SupportsGrid3D:=True;
+  {$IF CompilerVersion>=27}
+  SupportsMap:=True;
+  {$IFEND}
+  {$ENDIF}
   Plot:=TBIChart.Create(Self);
   Control:=Plot;
   Plot.TrackRows:=True;
@@ -51,6 +56,11 @@ begin
   if (Source=nil) or (Source.Count=0) then Exit;
   Multi:=Source.Items.Count=3;
   {$IFDEF TEEPRO}
+  if ShowMap then
+  begin
+    Plot.Fill(Source.Items.AsArray);
+    Exit;
+  end;
   if Multi and (Style in [TComposerStyle.Surface,TComposerStyle.Tower]) then
   begin
     if Style=TComposerStyle.Surface then
