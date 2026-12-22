@@ -1,0 +1,174 @@
+﻿Area,Level,Geo rows,Matched rows,Unmatched rows,Status
+Albania,Counties,12,12,0,Complete
+Algeria,Districts,587,0,587,No layer
+Algeria,Municipalities,1541,0,1541,No layer
+Algeria,Provinces,69,0,69,No layer
+Algeria,Provinces48,48,48,0,Complete
+Andorra,Parishes,7,7,0,Complete
+Argentina,Departments,529,529,0,Complete
+Argentina,Provinces,24,24,0,Complete
+Armenia,Provinces,11,11,0,Complete
+Australia,Counties,462,462,0,Complete
+Australia,Lands,14,10,4,Partial
+Australia,MapAreas,1395,1395,0,Complete
+Austria,Municipalities,2093,2093,0,Complete
+Austria,States,9,9,0,Complete
+Azerbaijan,Economic Regions,14,14,0,Complete
+Bangladesh,Districts,64,64,0,Complete
+Bangladesh,Divisions,8,8,0,Complete
+Bangladesh,Upazilas,495,495,0,Complete
+Belarus,Regions,7,7,0,Complete
+Belgium,Municipalities,581,579,2,Partial
+Belgium,Provinces,11,11,0,Complete
+Belgium,Regions,3,3,0,Complete
+Benin,Departments,12,12,0,Complete
+Bolivia,Departments,9,9,0,Complete
+Bolivia,Provinces,112,112,0,Complete
+Bosnia and Herzegovina,Entities,3,3,0,Complete
+Brazil,Regions,5,5,0,Complete
+Brazil,States,27,27,0,Complete
+Bulgaria,Provinces,28,28,0,Complete
+Cameroon,Regions,10,10,0,Complete
+Canada,Provinces,13,13,0,Complete
+Catalonia,Comarques,43,43,0,Complete
+Catalonia,Municipis,947,947,0,Complete
+Catalonia,Vegueries,9,9,0,Complete
+Chile,Communes,345,345,0,Complete
+Chile,Provinces,56,56,0,Complete
+Chile,Regions,16,16,0,Complete
+China,Prefectures,346,345,1,Partial
+China,Provinces,34,31,3,Partial
+Colombia,Departments,33,33,0,Complete
+Colombia,Municipalities,1122,1121,1,Partial
+Croatia,Counties,21,21,0,Complete
+Cyprus,Districts,6,6,0,Complete
+Czech Republic,Regions,14,14,0,Complete
+Denmark,Municipalities,98,98,0,Complete
+Denmark,Regions,5,5,0,Complete
+Ecuador,Cantons,221,221,0,Complete
+Ecuador,Provinces,24,24,0,Complete
+Egypt,Districts,402,402,0,Complete
+Egypt,Governorates,27,27,0,Complete
+Egypt,Subdistricts,5866,0,5866,No layer
+Estonia,Counties,15,15,0,Complete
+Eswatini,Regions,4,4,0,Complete
+Ethiopia,Regions,14,14,0,Complete
+Faroe Islands,Outline,1,1,0,Complete
+Finland,Regions,19,19,0,Complete
+France,Departements,101,96,5,Partial
+France,Municipalities,34935,34935,0,Complete
+France,Regions,27,27,0,Complete
+GEO,Countries,270,239,31,Partial
+Gabon,Provinces,9,9,0,Complete
+Georgia,Regions,12,12,0,Complete
+Germany,Districts,377,377,0,Complete
+Germany,States,16,16,0,Complete
+Ghana,Regions,16,16,0,Complete
+Gibraltar,Outline,1,1,0,Complete
+Greece,Regions,14,14,0,Complete
+Greenland,Municipalities,6,6,0,Complete
+Guernsey,Areas,13,13,0,Complete
+Hungary,Counties,20,20,0,Complete
+Iceland,Regions,8,8,0,Complete
+India,Districts,693,693,0,Complete
+India,States,36,36,0,Complete
+India,Zones,6,6,0,Complete
+Indonesia,Provinces,34,34,0,Complete
+Indonesia,Zones,7,7,0,Complete
+Ireland,Counties,26,26,0,Complete
+Isle of Man,Areas,24,24,0,Complete
+Israel,Districts,6,6,0,Complete
+Italy,MacroRegions,5,5,0,Complete
+Italy,Municipalities,7896,7896,0,Complete
+Italy,Provinces,111,107,4,Partial
+Italy,Regions,20,20,0,Complete
+Japan,Prefectures,47,47,0,Complete
+Japan,Regions,8,8,0,Complete
+Jersey,Parishes,12,12,0,Complete
+Kenya,Counties,47,47,0,Complete
+Kosovo,Districts,7,7,0,Complete
+Latvia,Municipalities,42,42,0,Complete
+Lesotho,Districts,10,10,0,Complete
+Liechtenstein,Municipalities,11,11,0,Complete
+Lithuania,Counties,10,10,0,Complete
+Luxembourg,Cantons,12,12,0,Complete
+Malta,Regions,6,6,0,Complete
+Mexico,States,32,32,0,Complete
+Moldova,Districts,37,37,0,Complete
+Monaco,Outline,1,1,0,Complete
+Mongolia,Districts,339,339,0,Complete
+Mongolia,Provinces,22,22,0,Complete
+Montenegro,Municipalities,21,21,0,Complete
+Morocco,Provinces,75,0,75,No layer
+Morocco,Regions,12,11,1,Partial
+Namibia,Regions,14,14,0,Complete
+Netherlands,Municipalities,390,390,0,Complete
+Netherlands,Provinces,18,12,6,Partial
+New Zealand,Regions,17,17,0,Complete
+New Zealand,Territorial Areas,80,80,0,Complete
+Nigeria,Local Government Areas,774,774,0,Complete
+Nigeria,States,37,37,0,Complete
+North Macedonia,Statistical Regions,8,8,0,Complete
+Norway,Counties,15,15,0,Complete
+Norway,Municipalities,357,357,0,Complete
+Pakistan,Provinces,7,7,0,Complete
+Paraguay,Departments,18,18,0,Complete
+Paraguay,Districts,263,263,0,Complete
+Peru,Departments,25,25,0,Complete
+Peru,Districts,1873,1873,0,Complete
+Peru,Provinces,196,196,0,Complete
+Philippines,Barangays,42047,42047,0,Complete
+Philippines,Municipalities,1641,1641,0,Complete
+Philippines,Provinces,88,88,0,Complete
+Philippines,Regions,17,17,0,Complete
+Poland,Counties,380,380,0,Complete
+Poland,Municipalities,2479,2479,0,Complete
+Poland,Voivodeships,16,16,0,Complete
+Portugal,Districts,20,20,0,Complete
+Portugal,Municipalities,308,308,0,Complete
+Portugal,Parishes,3092,3092,0,Complete
+Portugal,Regions,6,6,0,Complete
+Romania,Counties,42,42,0,Complete
+Russia,Districts,8,8,0,Complete
+Russia,Subjects,85,83,2,Partial
+Rwanda,Provinces,5,5,0,Complete
+San Marino,Outline,1,1,0,Complete
+Saudi Arabia,Regions,13,13,0,Complete
+Senegal,Regions,14,14,0,Complete
+Serbia,Districts,25,25,0,Complete
+Slovakia,Regions,8,8,0,Complete
+Slovenia,Statistical Regions,12,12,0,Complete
+South Africa,Provinces,9,9,0,Complete
+South Korea,Districts,250,250,0,Complete
+South Korea,Provinces,17,17,0,Complete
+Spain,Municipalities,8132,8132,0,Complete
+Spain,Provinces,52,52,0,Complete
+Spain,Regions,19,19,0,Complete
+Svalbard and Jan Mayen,Outline,1,1,0,Complete
+Sweden,Counties,21,21,0,Complete
+Sweden,Municipalities,290,290,0,Complete
+Switzerland,Cantons,26,26,0,Complete
+Tanzania,Regions,31,31,0,Complete
+Thailand,Districts,928,928,0,Complete
+Thailand,Provinces,77,77,0,Complete
+Thailand,Subdistricts,7425,0,7425,No layer
+Togo,Regions,5,5,0,Complete
+Tunisia,Governorates,24,24,0,Complete
+Turkey,Districts,973,973,0,Complete
+Turkey,Provinces,81,81,0,Complete
+UK,Counties,192,192,0,Complete
+UK,NUTS,12,12,0,Complete
+USA,Counties,3235,3219,16,Partial
+USA,States,56,51,5,Partial
+Uganda,Regions,4,4,0,Complete
+Ukraine,Regions,27,27,0,Complete
+United Arab Emirates,Emirates,7,7,0,Complete
+Uruguay,Departments,19,19,0,Complete
+Uruguay,Municipalities,136,136,0,Complete
+Vatican City,Outline,1,1,0,Complete
+Venezuela,Municipalities,336,336,0,Complete
+Venezuela,States,25,25,0,Complete
+Vietnam,Communes,3317,0,3317,No layer
+Vietnam,Provinces,34,34,0,Complete
+Zambia,Provinces,10,10,0,Complete
+Zimbabwe,Provinces,10,10,0,Complete
