@@ -191,7 +191,7 @@ class function TBIWebLayout.Dashboard(const Folder,UserID:string;
       Daily:Boolean;
   begin
     result:='';
-    if not ByYear or (Axis.Kind<>dkDateTime) or (SeriesField=nil) or
+    if not ByYear or (Axis.Kind<>dkDateTime) or
        (Operation<>TAggregate.Sum) or (Measure.Additivity=daNonAdditive) then Exit;
     First:=High(Word);
     Last:=0;
@@ -207,6 +207,10 @@ class function TBIWebLayout.Dashboard(const Folder,UserID:string;
       end;
     if (Last=0) or (Last-First>=100) then Exit;
     if Daily and (Last-First<25) then result:='Day' else result:='Month';
+    if (Drill<>nil) and (Drill.Level>0) and
+       ((Drill.Query.Dimensions[0].DatePart=TDateTimePart.DayOfMonth) or
+        ((result='Month') and (Drill.Query.Dimensions[0].DatePart=TDateTimePart.Month))) then
+      result:='';
   end;
 
 var Root,Controls,Views,Node,Info:TJSONObject;

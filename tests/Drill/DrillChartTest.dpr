@@ -160,6 +160,7 @@ var Sales,Counties,Towns:TDataItem;
     Category:=D.Items[1].DataToString(0);
     Check(Composer.DrillDown,'Sales detail');
     Layout:=TNetEncoding.URL.Decode(Composer.WebLayout('_sample_AdventureWorksDW'));
+    Check(Pos('"grain": "Day"',Layout)>0,'Continue calendar drill from exported quarter');
     Check((Length(Layout.Split(['calendarpath='+Period+'&']))=3) and
       (Length(Layout.Split(['EnglishProductCategoryName']))=5) and
       (Length(Layout.Split([Category]))=3),'Chart and table keep year and category');
