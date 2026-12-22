@@ -598,16 +598,6 @@ begin
   Chart.Chart.AutoRepaint:=False;
 end;
 
-procedure SetColorEach(const ASeries:TChartSeries);
-begin
-  if ASeries.HasZValues then
-     ASeries.ColorEachPoint:=False
-  else
-  if ASeries.Count>1 then
-     if not ASeries.DrawBetweenPoints then
-        ASeries.ColorEachPoint:=True;
-end;
-
 {$IFDEF TEEPRO}
 type
   TCustomSeriesAccess=class(TCustomStackSeries);
@@ -652,7 +642,8 @@ procedure TGroupChart.Finished;
     begin
       tmp:=Chart[0];
 
-      SetColorEach(tmp);
+      if (FOptions.FTemplate=nil) or (FOptions.FTemplate.SeriesCount=0) then
+         FChart.Options.ApplyAutoColors(Data);
 
       if (not tmp.HasZValues) and (tmp.Count<=1) then
          if NotMandatoryAxis(tmp).Title.Caption='' then
@@ -667,8 +658,6 @@ procedure TGroupChart.Finished;
     begin
       if Chart.SeriesCount>0 then
       begin
-        Chart[0].ColorEachPoint:=False; // Disable previously set
-
         {$IFDEF TEEPRO}
         CheckAreaTransparency;
         {$ENDIF}
@@ -1498,8 +1487,6 @@ begin
         if tmpS.HasZValues then
            tmp.Axes.Depth.Title.Caption:=Data.Name;
       end;
-
-      SetColorEach(tmpS);
     end;
   end;
 
@@ -2218,7 +2205,10 @@ begin
 end;
 {$ENDIF}
 
+{$I ..\BI.Composer.Chart.inc}
+
 initialization
+  TBIComposer.PlotClass:=TComposerChart;
   TGroup.GroupClasses.Add(TGroupChart);
   TGroup.GroupClasses.Add(TGroupSeries);
 
@@ -2228,5 +2218,6 @@ initialization
 
   TBIComposer.ValuesGroupClass:=TGroupSeries;
 finalization
+  TBIComposer.PlotClass:=nil;
   TBIComposer.ValuesGroupClass:=nil;
 end.

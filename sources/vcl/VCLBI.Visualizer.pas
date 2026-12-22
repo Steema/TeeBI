@@ -18,7 +18,7 @@ interface
 
 uses
   System.Classes, Data.DB,
-  BI.DataItem, BI.Arrays, BI.DataSource, BI.Summary,
+  BI.DataItem, BI.Arrays, BI.DataSource, BI.Summary, BI.Analyzer, BI.Drill,
 
   {$IFDEF FMX}
   System.Types,
@@ -437,13 +437,73 @@ type
   [ComponentPlatformsAttribute(TeeAllComponentPlatformIDs)]
   {$ENDIF}
   {$ENDIF}
+  TComposerRowEvent=procedure(Sender:TObject; Row:Integer) of object;
+
+  TComposerStyle=TBIVisualStyle;
+
+  TComposerPlot=class(TComponent)
+  public
+    Control:TControl;
+    Style:TComposerStyle;
+    SupportsGrid3D:Boolean;
+    OnSelect:TComposerRowEvent;
+    OnEnter:TNotifyEvent;
+    procedure Display(const Source:TDataItem; const Title:string); virtual; abstract;
+    procedure SelectRow(const Row:Integer); virtual; abstract;
+  end;
+
+  TComposerPlotClass=class of TComposerPlot;
+
   TBIComposer=class(TBIDataControl)
   private
+    FAnalyzer:TBIAnalyzer;
+    FExploration:TBIDrill;
+    FHistory:array of record
+      Row:Integer;
+      Target:TDataItem;
+    end;
+    FSummaryGrid,FDetailGrid:TBIGrid;
+    FSummaryPlot,FDetailPlot:TComposerPlot;
+    FSummaryPages,FDetailPages:TPageControl;
+    FPreview:TDataItem;
+    FNext:TComboBox;
+    FExploreTable:TDataItem;
+    FExploreTables:TDataArray;
+    FTableBox,FSeriesBox,FChartBox:TComboBox;
+    FStyles:TBIVisualStyles;
+    FManualStyle:Boolean;
+    FChoices:TArray<TBIMeasureChoice>;
+    FDimensionBox,FMeasureBox,FAggregateBox:TComboBox;
+    FBack,FHome,FDown:TButton;
+    FUpdating:Boolean;
+
     FGroups,
     FValues : TVisualizerItems;
 
     FMain : TGroup;
 
+    procedure ChartRow(Sender:TObject; Row:Integer);
+    procedure ResizeExplorer(Sender:TObject);
+    procedure BuildSelectors(const Parent:TWinControl);
+    procedure LoadSeries(const Initial:Boolean);
+    procedure LoadStyles;
+    function SelectedStyle:TComposerStyle;
+    function CurrentVisual:TBIVisual;
+    function DetailTitle:string;
+    procedure ChangeStyle(Sender:TObject);
+    procedure LoadDimensions;
+    procedure LoadMeasures;
+    procedure LoadAggregates(const Preserve:Boolean);
+    procedure ChangeSelection(Sender:TObject);
+    procedure BuildExplorer;
+    procedure ClearPreview;
+    procedure CloseExplorer;
+    procedure ShowLevel;
+    procedure LeaveLevel(const ToRoot:Boolean);
+    procedure SelectRow(Sender:TObject);
+    procedure SelectTarget(Sender:TObject);
+    procedure EnterDetail(Sender:TObject);
+    procedure ReturnLevel(Sender:TObject);
     function BestGroup(const AItem:TVisualizerItem; const AIndex:Integer; const APrevious:TGroup):TGroup;
 
     procedure CreateCurrent;
@@ -466,14 +526,33 @@ type
   public
     class var
       ValuesGroupClass : TGroupClass;
+      PlotClass:TComposerPlotClass;
 
     Constructor Create(AOwner:TComponent); override;
     Destructor Destroy; override;
 
+    // Accept a single table or a container. False leaves the view unchanged.
+    function Explore(const Table:TDataItem):Boolean;
+    function DrillLevel:Integer;
+    function DrillDown:Boolean;
+    function DrillUp:Boolean;
+    procedure DrillReset;
+    property SeriesBox:TComboBox read FSeriesBox;
+    property ChartBox:TComboBox read FChartBox;
+    property TableBox:TComboBox read FTableBox;
+    property DimensionBox:TComboBox read FDimensionBox;
+    property MeasureBox:TComboBox read FMeasureBox;
+    property AggregateBox:TComboBox read FAggregateBox;
+    property SummaryPages:TPageControl read FSummaryPages;
+    property DetailPages:TPageControl read FDetailPages;
+    property PreviewData:TDataItem read FPreview;
+    property Analyzer:TBIAnalyzer read FAnalyzer;
+
     // Pending: Automatic Guess:
     // procedure BindTo(const ASummary:TSummary);
 
-    function WebLayout(const Folder:string; const Operation:TAggregate; const UserID:string=''):string;
+    function WebLayout(const Folder:string; const Operation:TAggregate; const UserID:string=''):string; overload;
+    function WebLayout(const Folder:string; const UserID:string=''):string; overload;
     procedure BestOrder;
     procedure Clear;
     procedure ReCalculate;
@@ -504,10 +583,9 @@ type
 implementation
 
 uses
-  BI.Drill,
   {$IFNDEF FMX}
   {$IFDEF MSWINDOWS}
-  WinAPI.Windows,
+  WinAPI.Windows, WinAPI.Messages,
   {$ENDIF}
   {$ENDIF}
 
@@ -530,7 +608,7 @@ uses
   Vcl.Graphics, Vcl.Buttons, VCL.CheckLst, VCLBI.Grid.DBGrid, VCL.DBGrids,
   {$ENDIF}
 
-  BI.Expression, BI.Persist, BI.Web.Layout, BI.Store.Component, BI.Expressions;
+  BI.DataSet, BI.Expression, BI.Persist, BI.Web.Layout, BI.Store.Component, BI.Expressions;
 
 { TVisualizerItem }
 
@@ -759,16 +837,20 @@ begin
 
   //DoubleBuffered:=True; <-- Breaks TeeChart OpenGL Canvas !
 
+  FAnalyzer:=TBIAnalyzer.Create;
   FGroups:=TVisualizerItems.Create(Self);
   FValues:=TVisualizerItems.Create(Self);
 end;
 
 Destructor TBIComposer.Destroy;
 begin
+  CloseExplorer;
   FMain.Free;
   FValues.Free;
   FGroups.Free;
   inherited;
+  FExploration.Free;
+  FAnalyzer.Free;
 end;
 
 procedure TBIComposer.AddItems;
@@ -877,6 +959,13 @@ end;
 
 procedure TBIComposer.SetDataDirect(const Value: TDataItem);
 begin
+  if FUpdating then Exit;
+  if FExploration<>nil then
+  begin
+    if Value=FExploration.Data then Exit;
+    CloseExplorer;
+    FreeAndNil(FExploration);
+  end;
   if not (csDestroying in ComponentState) then
   begin
     if Value=nil then
@@ -905,12 +994,18 @@ end;
 
 procedure TBIComposer.ReCalculate;
 begin
+  if FSummaryGrid<>nil then
+  begin
+    ShowLevel;
+    Exit;
+  end;
   CreateGroups;
   AddItems;
 end;
 
 procedure TBIComposer.BestOrder;
 begin
+  if FSummaryGrid<>nil then Exit;
   if Data<>nil then
   begin
     ResetGroups;
@@ -1366,6 +1461,7 @@ end;
 
 procedure TBIComposer.Clear;
 begin
+  if FSummaryGrid<>nil then Data:=nil;
   FGroups.Clear;
   FValues.Clear;
 end;
@@ -1470,6 +1566,8 @@ begin
 
   result:=tmp;
 end;
+
+
 
 // Returns the maximum pixel size of all AItems texts
 function DefaultWidth(const AItems:TStrings; const ACanvas:TCanvas):Integer;
@@ -1888,6 +1986,8 @@ begin
   result.PageControl:=Self;
   {$ENDIF}
 end;
+
+{$I ..\BI.Composer.Drill.inc}
 
 { TGroupPage }
 

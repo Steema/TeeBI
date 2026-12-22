@@ -180,6 +180,8 @@ type
     procedure ChangeSeries2D(const AClass:TChartSeriesClass;
                              const AHorizontal,ALinePointer:Boolean);
 
+    procedure ApplyAutoColors(const Axis:TDataItem=nil);
+
     property Series2D:TChartSeriesClass read GetSeries2D write SetSeries2D;
     property Series3D:TChartSeriesClass read GetSeries3D write SetSeries3D;
   published
@@ -1414,11 +1416,7 @@ procedure TBIChart.FillSeries(const ASeries:TChartSeries; const X,Y,AText:TDataI
       if (Rows<>nil) and (Point>=0) then
          Rows.Insert(Point,APosition);
 
-      if (Options.Items.Colors<>nil) and (ASeries.Count>0) and
-         not Options.Items.Colors.Missing[APosition] and
-         (Options.Items.Colors.NumberAt(APosition)>=0) and
-         (Options.Items.Colors.NumberAt(APosition)<=$FFFFFF) then
-         ASeries.ValueColor[ASeries.Count-1]:=Round(Options.Items.Colors.NumberAt(APosition));
+      ApplyPointColor(ASeries,Options.Items.Colors,APosition,Point);
     end;
 
   var t : TLoopInteger;
@@ -1604,7 +1602,6 @@ begin
   Chart.SetAxesTitles(Series,Labels.Name,Series.Title);
   Series.BeginUpdate;
   try
-    Series.ColorEachPoint:=True;
     Points:=StartRows(Series);
     FVisibleRows:=Copy(Rows);
     if not Series.YMandatory then
@@ -1617,6 +1614,7 @@ begin
     for I in FVisibleRows do
     begin
       Point:=Series.Add(Values.NumberAt(I),Labels.DataToString(I));
+      ApplyPointColor(Series,Items.Colors,I,Point);
       if (Points<>nil) and (Point>=0) then Points.Insert(Point,I);
     end;
     if Series.YMandatory then
@@ -1771,12 +1769,7 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
          tmpS.GetVertAxis.Title.Caption:=''
       else
          tmpS.GetHorizAxis.Title.Caption:='';
-    end
-    else
-    if (Chart.SeriesCount=1) and
-       (not tmpS.HasZValues) and
-       (not tmpS.DrawBetweenPoints) then // <-- skip Line and Area
-          tmpS.ColorEachPoint:=True
+    end;
   end;
 
   procedure AddByGroup;
@@ -2487,10 +2480,6 @@ const
       begin
         TCustomBarSeries(tmp).MultiBar:=CustomBarStack;
 
-        if ((tmp.ClassType=TBarSeries) or (tmp.ClassType=THorizBarSeries)) and
-           (IChart.Chart.SeriesCount=1) and (FItems.Colors=nil) and (FItems.Group=nil) then
-           tmp.ColorEachPoint:=True;
-
         if (FMarks=TBIChartMarks.Automatic) and
            (tmp.Count>MaxAutomaticBarMarks) then
            tmp.Marks.Visible:=False;
@@ -2516,6 +2505,7 @@ begin
      InitAllMarksVisible;
 
   InitAllSeries;
+  ApplyAutoColors;
 
   FinishViewDimensions;
 end;
