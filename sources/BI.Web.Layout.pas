@@ -214,7 +214,7 @@ class function TBIWebLayout.Dashboard(const Folder,UserID:string;
   end;
 
 var Root,Controls,Views,Node,Info:TJSONObject;
-    DetailFields:TDataArray;
+    DetailFields,Choices:TDataArray;
     Levels:TJSONArray;
     I,N:Integer;
     URL,ChartURL,Measures,Grain:string;
@@ -301,12 +301,26 @@ begin
     begin
       DetailFields:=TBIDrill.MasterPath(Measure.Parent,Groups[N]);
       if (SeriesField<>nil) and DetailFields.Exists(SeriesField) then DetailFields:=nil;
+      Choices:=TBIDrill.MasterChoices(Measure.Parent,Groups[N],SeriesField,Groups,DetailFields);
+      if (Length(DetailFields)=0) and (Length(Choices)>0) then
+      begin
+        DetailFields.Add(Choices[0]);
+        Delete(Choices,0,1);
+      end;
       if Length(DetailFields)>0 then
       begin
         Levels:=TJSONArray.Create;
-        Views.AddPair('drill',TJSONObject.Create.AddPair('levels',Levels).AddPair('renderer','teechart'));
+        Info:=TJSONObject.Create.AddPair('levels',Levels).AddPair('renderer','teechart');
+        Views.AddPair('drill',Info);
         for Field in DetailFields do
           Levels.AddElement(FieldInfo(Field,True).AddPair('direccio','vertical'));
+        if Length(Choices)>0 then
+        begin
+          Levels:=TJSONArray.Create;
+          Info.AddPair('choices',Levels);
+          for Field in Choices do
+            Levels.AddElement(FieldInfo(Field,True).AddPair('direccio','vertical'));
+        end;
       end;
     end;
     Grain:=DetailGrain(Groups[N]);

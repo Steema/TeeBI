@@ -968,6 +968,46 @@ begin
   end;
 end;
 
+procedure CheckDrillChoices;
+var DB,Sales,City,Product:TDataItem;
+    Layout:string;
+
+  function Dimension(const Name:string):TDataItem;
+  begin
+    result:=TDataItem.Create(True);
+    DB.Items.Add(result);
+    result.Name:=Name;
+    result.Items.Add('ID',dkInt32);
+    result.Items.Add(Name+'Name',dkText);
+    Sales.Items.Add(Name+'ID',dkInt32).Master:=result['ID'];
+  end;
+
+begin
+  DB:=TDataItem.Create(False);
+  try
+    Sales:=TDataItem.Create(True);
+    DB.Items.Add(Sales);
+    Sales.Name:='Sales';
+    Sales.Items.Add('Country',dkText);
+    Sales.Items.Add('Amount',dkDouble);
+    City:=Dimension('City');
+    Product:=Dimension('Product');
+    Layout:=TBIWebLayout.Dashboard('Sales','',[Sales['Country']],Sales['Amount'],TAggregate.Sum);
+    Check((Pos('"choices"',Layout)>0) and (Pos('CityName',Layout)>0) and
+      (Pos('ProductName',Layout)>0),'Alternative dimensions');
+    Sales.Items.Add('OtherCity',dkInt32).Master:=City['ID'];
+    Layout:=TBIWebLayout.Dashboard('Sales','',[Sales['Country']],Sales['Amount'],TAggregate.Sum);
+    Check((Pos('"choices"',Layout)=0) and (Pos('CityName',Layout)=0) and
+      (Pos('ProductName',Layout)>0),'Exclude ambiguous dimension');
+    Layout:=TBIWebLayout.Dashboard('Sales','',[Sales['Country']],Sales['Amount'],
+      TAggregate.Sum,False,0,Product['ProductName']);
+    Check(Pos('"levels"',Layout)=0,'Exclude series dimension');
+    Log('OK  Master drill choices');
+  finally
+    DB.Free;
+  end;
+end;
+
 {$IFNDEF TESTFMX}
 var Main:TDrillForm;
 {$ENDIF}
@@ -982,6 +1022,7 @@ begin
       Exit;
     end;
     {$ENDIF}
+    CheckDrillChoices;
     CheckWorkbook;
     CheckSheetText;
     CheckSheetCSV;

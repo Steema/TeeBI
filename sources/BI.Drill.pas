@@ -50,6 +50,8 @@ type
 
     class function UniqueTables(const Fact:TDataItem):TDataArray; static;
     class function DetailTables(const Table:TDataItem; const DimensionField:TDataItem=nil):TDataArray; static;
+    class function MasterChoices(const Fact,Axis,SeriesField:TDataItem;
+      const Groups,Levels:TDataArray):TDataArray; static;
     class function MasterPath(const Fact,Axis:TDataItem):TDataArray; static;
     class function MasterDimensions(const AKey:TDataItem):TDataArray; static;
     class function MasterGroups(const AKey,AField:TDataItem;
@@ -288,10 +290,6 @@ begin
   end;
 end;
 
-// Walk the unique Master route back towards the fact. Never guess a branch
-// or pick between equally plausible labels (e.g. translated names).
-class function TBIDrill.MasterPath(const Fact,Axis:TDataItem):TDataArray;
-
   function CaptionField(const Table,Previous:TDataItem):TDataItem;
   var Field:TDataItem;
       Rank,Best,Common:Integer;
@@ -318,6 +316,34 @@ class function TBIDrill.MasterPath(const Fact,Axis:TDataItem):TDataArray;
         else if Rank=Best then result:=nil;
       end;
   end;
+
+// Offer independent, directly linked dimensions with a unique route and caption.
+class function TBIDrill.MasterChoices(const Fact,Axis,SeriesField:TDataItem;
+  const Groups,Levels:TDataArray):TDataArray;
+var Tables,Used:TDataArray;
+    Key,Field,Table:TDataItem;
+begin
+  result:=nil;
+  if (Fact=nil) or (Axis=nil) or (Axis.Kind<>dkText) then Exit;
+  Tables:=UniqueTables(Fact);
+  if not Tables.Exists(Axis.Parent) then Exit;
+  for Field in Groups do Used.Add(Field.Parent);
+  for Field in Levels do Used.Add(Field.Parent);
+  if SeriesField<>nil then Used.Add(SeriesField.Parent);
+  for Key in Fact.Items.AsArray do
+    if Key.Master<>nil then
+    begin
+      Table:=Key.Master.Parent;
+      if (Table=Fact) or Used.Exists(Table) or not Tables.Exists(Table) then Continue;
+      Used.Add(Table);
+      Field:=CaptionField(Table,Axis);
+      if Field<>nil then result.Add(Field);
+    end;
+end;
+
+// Walk the unique Master route back towards the fact. Never guess a branch
+// or pick between equally plausible labels (e.g. translated names).
+class function TBIDrill.MasterPath(const Fact,Axis:TDataItem):TDataArray;
 
 var Tables:TDataArray;
     Current,Child,Table,Key:TDataItem;
