@@ -49,6 +49,8 @@ type
     class function FTP(const ADef:TDataDefinition):TBIFtp; override;
     procedure Get(const AURL:String; const AStream:TStream); overload; override;
     function Get(const AURL:String):String; overload; override;
+    class function GetUTF8NoRedirect(const URL:String; const ConnectMS,ResponseMS:Integer;
+                                    out Status:Integer):String; static;
     class function Parse(const AURL: String): TWebURL; override;
     procedure SetProxy(const AProxy:TWebProxy); override;
     procedure SetTimeout(const ATimeout:Integer); override;
@@ -105,6 +107,27 @@ end;
 function TBIHttpClient.Get(const AURL: String): String;
 begin
   result:=FHttp.Get(AURL).ContentAsString;
+end;
+
+class function TBIHttpClient.GetUTF8NoRedirect(const URL:String;
+  const ConnectMS,ResponseMS:Integer; out Status:Integer):String;
+var Client:THTTPClient;
+    Response:IHTTPResponse;
+begin
+  Client:=THTTPClient.Create;
+  try
+    {$IF CompilerVersion>=30}
+    Client.ConnectionTimeout:=ConnectMS;
+    Client.ResponseTimeout:=ResponseMS;
+    {$ENDIF}
+    Client.HandleRedirects:=False;
+    Response:=Client.Get(URL);
+    Status:=Response.StatusCode;
+    if Status=200 then result:=Response.ContentAsString(TEncoding.UTF8)
+    else result:='';
+  finally
+    Client.Free;
+  end;
 end;
 
 class function TBIHttpClient.Parse(const AURL: String): TWebURL;

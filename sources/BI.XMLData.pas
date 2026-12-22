@@ -51,6 +51,7 @@ type
     function IsValid:Boolean; virtual; abstract;
     procedure Item(const Index: Integer); virtual; abstract;
     procedure LoadFromFile(const Filename: String); virtual; abstract;
+    function LocalName:String;
     function Name:String; virtual; abstract;
     procedure Parent; virtual; abstract;
     function Parse(const Text:String):Boolean; virtual;
@@ -662,6 +663,14 @@ begin
 end;
 
 { TXmlEngine }
+
+function TXmlEngine.LocalName:String;
+var P:Integer;
+begin
+  result:=Name;
+  P:=Pos(':',result);
+  if P>0 then Delete(result,1,P);
+end;
 
 function TXmlEngine.GetAttribute(const AName: String): String;
 var t : Integer;

@@ -21,6 +21,9 @@ type
     Node : IXmlNode;
 
     IOwner : TComponent;
+    {$IFDEF MSWINDOWS}
+    FCOMInitialized : Boolean;
+    {$ENDIF}
   public
     Constructor Create(const AOwner:TComponent); override;
     Destructor Destroy; override;
@@ -52,6 +55,11 @@ Constructor TMsXML.Create(const AOwner:TComponent);
 begin
   inherited;
 
+  {$IFDEF MSWINDOWS}
+  // Keep COM alive until the document and its last node are released.
+  FCOMInitialized:=CoInitialize(nil)>=0;
+  {$ENDIF}
+
   if AOwner=nil then
   begin
     IOwner:=TComponent.Create(nil);
@@ -65,26 +73,19 @@ end;
 
 Destructor TMsXML.Destroy;
 begin
+  Node:=nil;
   Doc.Free;
   IOwner.Free;
+  {$IFDEF MSWINDOWS}
+  if FCOMInitialized then CoUninitialize;
+  {$ENDIF}
 
   inherited;
 end;
 
 procedure TMsXML.FromString(const Text: String);
 begin
-  // Just in case we're being called from a Thread:
-  {$IFDEF MSWINDOWS}
-  CoInitialize(nil);
-  try
-    Doc.LoadFromXML(Text);
-  finally
-    CoUninitialize;
-  end;
-  {$ELSE}
   Doc.LoadFromXML(Text);
-  {$ENDIF}
-
   Root;
 end;
 
@@ -126,18 +127,7 @@ end;
 
 procedure TMsXml.LoadFromFile(const Filename: String);
 begin
-  // Just in case we're being called from a Thread:
-  {$IFDEF MSWINDOWS}
-  CoInitialize(nil);
-  try
-    Doc.LoadFromFile(Filename);
-  finally
-    CoUninitialize;
-  end;
-  {$ELSE}
   Doc.LoadFromFile(Filename);
-  {$ENDIF}
-
   Root;
 end;
 

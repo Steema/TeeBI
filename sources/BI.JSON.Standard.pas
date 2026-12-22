@@ -51,6 +51,17 @@ uses
   BI.JSON;
 
 type
+  {$IFDEF D20}
+  // Native DOM types for importers that must preserve complete JSON subtrees.
+  TJSONValue=System.JSON.TJSONValue;
+  TJSONObject=System.JSON.TJSONObject;
+  TJSONArray=System.JSON.TJSONArray;
+  TJSONNumber=System.JSON.TJSONNumber;
+  TJSONNull=System.JSON.TJSONNull;
+  TJSONString=System.JSON.TJSONString;
+  TJSONPair=System.JSON.TJSONPair;
+  {$ENDIF}
+
   TStandardJSON=class(TJSONEngine)
   private
     JSON : TJSONValue;
@@ -76,6 +87,11 @@ type
     procedure Parse(const Text:String); override;
     procedure Pop; override;
   public
+    {$IFDEF D20}
+    class function IsBooleanValue(const Value:TJSONValue):Boolean; static;
+    class function Member(const Obj:TJSONObject; const Key:String):TJSONValue; static;
+    class function Serialize(const Value:TJSONValue):String; static;
+    {$ENDIF}
     Destructor Destroy; override;
   end;
 
@@ -168,10 +184,42 @@ begin
   result:=JSON is TJSONArray;
 end;
 
-function TStandardJSON.IsBoolean: Boolean;
+{$IFDEF D20}
+class function TStandardJSON.IsBooleanValue(const Value:TJSONValue):Boolean;
 begin
   {$IFDEF HASBOOL}
-  result:=JSON is TJSONBool;
+  result:=Value is TJSONBool;
+  {$ELSE}
+  result:=(Value is TJSONTrue) or (Value is TJSONFalse);
+  {$ENDIF}
+end;
+
+class function TStandardJSON.Member(const Obj:TJSONObject; const Key:String):TJSONValue;
+var I:Integer;
+    Pair:TJSONPair;
+begin
+  for I:=0 to Obj.Count-1 do
+  begin
+    Pair:=Obj.Pairs[I];
+    if Pair.JsonString.Value=Key then Exit(Pair.JsonValue);
+  end;
+  result:=nil;
+end;
+
+class function TStandardJSON.Serialize(const Value:TJSONValue):String;
+begin
+  {$IF CompilerVersion>=30}
+  result:=Value.ToJSON;
+  {$ELSE}
+  result:=Value.ToString;
+  {$ENDIF}
+end;
+{$ENDIF}
+
+function TStandardJSON.IsBoolean: Boolean;
+begin
+  {$IFDEF D20}
+  result:=IsBooleanValue(JSON);
   {$ELSE}
   result:=SameText(JSON.Value,'TRUE') or SameText(JSON.Value,'FALSE');
   {$ENDIF}

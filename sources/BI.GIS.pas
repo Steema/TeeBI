@@ -2,10 +2,10 @@ unit BI.GIS;
 
 interface
 
-{$IF CompilerVersion>=30}
+{$IF CompilerVersion>=27}
 
 uses
-  System.Classes, System.JSON, BI.Arrays, BI.DataItem, BI.DataSource;
+  System.Classes, BI.JSON.Standard, BI.Arrays, BI.DataItem, BI.DataSource;
 
 type
   EGeoJSON=class(EBIException);
@@ -25,7 +25,7 @@ type
 
 implementation
 
-{$IF CompilerVersion>=30}
+{$IF CompilerVersion>=27}
 
 uses
   System.SysUtils, System.Generics.Collections;
@@ -55,7 +55,7 @@ begin
     else
        K:=dkText; // integer outside the Int64 range
   end
-  else if (Value is TJSONTrue) or (Value is TJSONFalse) or (Value is TJSONBool) then
+  else if TStandardJSON.IsBooleanValue(Value) then
      K:=dkBoolean
   else
      K:=dkText;
@@ -83,7 +83,7 @@ begin
       if Value is TJSONString then
          Column.TextData[Row]:=Value.Value
       else
-         Column.TextData[Row]:=Value.ToJSON;
+         Column.TextData[Row]:=TStandardJSON.Serialize(Value);
   end;
 end;
 
@@ -104,7 +104,7 @@ end;
 function TypeOfObject(const Obj:TJSONObject):String;
 var V : TJSONValue;
 begin
-  V:=Obj.GetValue('type');
+  V:=TStandardJSON.Member(Obj,'type');
   if not (V is TJSONString) then
      raise EGeoJSON.Create('Missing GeoJSON type');
   result:=V.Value;
@@ -150,13 +150,13 @@ begin
   K:=TypeOfObject(Obj);
   if K='GeometryCollection' then
   begin
-    A:=ArrayOfValues(Obj.GetValue('geometries'));
+    A:=ArrayOfValues(TStandardJSON.Member(Obj,'geometries'));
     for I:=0 to A.Count-1 do
         CheckGeometry(ObjectOf(A.Items[I]));
     Exit;
   end;
 
-  A:=ArrayOfValues(Obj.GetValue('coordinates'));
+  A:=ArrayOfValues(TStandardJSON.Member(Obj,'coordinates'));
   if K='Point' then CheckCoordinates(A,0,False)
   else if K='MultiPoint' then
   begin
@@ -240,11 +240,11 @@ var Features : TJSONArray;
 
     if TypeOfObject(Obj)='Feature' then
     begin
-      ID:=Obj.GetValue('id');
+      ID:=TStandardJSON.Member(Obj,'id');
       if WriteData then FeatureID.Put(Row,ID)
       else FeatureID.Observe(ID);
 
-      P:=Obj.GetValue('properties');
+      P:=TStandardJSON.Member(Obj,'properties');
       if not (P is TJSONNull) and (P<>nil) then
          for Pair in ObjectOf(P) do
          begin
@@ -252,15 +252,15 @@ var Features : TJSONArray;
            if WriteData then F.Put(Row,Pair.JsonValue)
            else F.Observe(Pair.JsonValue);
          end;
-      V:=Obj.GetValue('geometry');
+      V:=TStandardJSON.Member(Obj,'geometry');
     end
     else if Features<>nil then
        raise EGeoJSON.Create('Expected a Feature')
     else V:=Obj;
 
     if WriteData then
-      if Obj.GetValue('crs')<>nil then CRS.Put(Row,Obj.GetValue('crs'))
-      else CRS.Put(Row,Root.GetValue('crs'));
+      if TStandardJSON.Member(Obj,'crs')<>nil then CRS.Put(Row,TStandardJSON.Member(Obj,'crs'))
+      else CRS.Put(Row,TStandardJSON.Member(Root,'crs'));
     if V is TJSONNull then Exit;
     G:=ObjectOf(V);
     if not WriteData then
@@ -268,11 +268,11 @@ var Features : TJSONArray;
     else
     begin
       Geometry.Put(Row,G);
-      GeometryType.Put(Row,G.GetValue('type'));
+      GeometryType.Put(Row,TStandardJSON.Member(G,'type'));
       K:=TypeOfObject(G);
       if K='Point' then
       begin
-        A:=ArrayOfValues(G.GetValue('coordinates'));
+        A:=ArrayOfValues(TStandardJSON.Member(G,'coordinates'));
         Longitude.Put(Row,A.Items[0]);
         Latitude.Put(Row,A.Items[1]);
       end;
@@ -286,7 +286,7 @@ begin
   Count:=1;
   if TypeOfObject(Root)='FeatureCollection' then
   begin
-    Features:=ArrayOfValues(Root.GetValue('features'));
+    Features:=ArrayOfValues(TStandardJSON.Member(Root,'features'));
     Count:=Features.Count;
   end;
 

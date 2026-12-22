@@ -2,7 +2,7 @@ unit BI.GIS.Repository;
 
 interface
 
-{$IF CompilerVersion>=30}
+{$IF CompilerVersion>=29}
 
 uses System.SysUtils, BI.Arrays, BI.DataItem;
 
@@ -36,11 +36,11 @@ type
 
 implementation
 
-{$IF CompilerVersion>=30}
+{$IF CompilerVersion>=29}
 
-uses System.Classes, System.JSON, System.Net.HttpClient, System.Net.URLClient,
+uses System.Classes, BI.JSON.Standard, BI.Web.Net, System.Net.URLClient,
      System.NetEncoding, System.Generics.Collections,
-     Xml.XMLDoc, Xml.XMLIntf, Xml.xmldom, Xml.omnixmldom, BI.GIS;
+     BI.XMLData, BI.GIS;
 
 const MaxPages=1000;
 
@@ -105,20 +105,10 @@ begin
 end;
 
 function TGISRepository.Fetch(const URL:String):String;
-var Client:THTTPClient;
-    R:IHTTPResponse;
+var Status:Integer;
 begin
-  Client:=THTTPClient.Create;
-  try
-    Client.ConnectionTimeout:=10000;
-    Client.ResponseTimeout:=60000;
-    Client.HandleRedirects:=False;
-    R:=Client.Get(Resolve(FURL,URL));
-    Require(R.StatusCode=200,'GIS HTTP '+IntToStr(R.StatusCode));
-    result:=R.ContentAsString(TEncoding.UTF8).Trim;
-  finally
-    Client.Free;
-  end;
+  result:=TBIHttpClient.GetUTF8NoRedirect(Resolve(FURL,URL),10000,60000,Status).Trim;
+  Require(Status=200,'GIS HTTP '+IntToStr(Status));
 end;
 
 function Obj(V:TJSONValue):TJSONObject;
@@ -136,7 +126,7 @@ end;
 function Str(O:TJSONObject; const Key:String; const Fallback:String=''):String;
 var V:TJSONValue;
 begin
-  V:=O.GetValue(Key);
+  V:=TStandardJSON.Member(O,Key);
   if (V=nil) or (V is TJSONNull) then result:=Fallback
   else result:=V.Value;
 end;
@@ -147,8 +137,8 @@ begin
   V:=TJSONObject.ParseJSONValue(Text);
   try
     result:=Obj(V);
-    if result.GetValue('error')<>nil then
-       raise EGISRepository.Create(Str(Obj(result.GetValue('error')),'message','GIS service error'));
+    if TStandardJSON.Member(result,'error')<>nil then
+       raise EGISRepository.Create(Str(Obj(TStandardJSON.Member(result,'error')),'message','GIS service error'));
   except
     V.Free;
     raise;
@@ -161,8 +151,8 @@ var V:TJSONValue;
     Mime,Href:String;
 begin
   result:='';
-  if O.GetValue('links')=nil then Exit;
-  for V in Arr(O.GetValue('links')) do
+  if TStandardJSON.Member(O,'links')=nil then Exit;
+  for V in Arr(TStandardJSON.Member(O,'links')) do
   begin
     L:=Obj(V);
     Mime:=LowerCase(Str(L,'type'));
@@ -173,71 +163,82 @@ begin
   end;
 end;
 
-function Child(const N:IXMLNode; const Key:String):String;
-var I:Integer;
-begin
-  for I:=0 to N.ChildNodes.Count-1 do
-      if N.ChildNodes[I].LocalName=Key then Exit(N.ChildNodes[I].Text);
-  result:='';
-end;
-
 function TGISRepository.DiscoverWFS(const Text:String):TGISLayers;
-var Doc:IXMLDocument;
-    XML:TXMLDocument;
-    Root:IXMLNode;
+var XML:TXmlEngine;
     List:TList<TGISLayer>;
-    Format:String;
+    Format,Version:String;
 
-  procedure Visit(const N:IXMLNode);
+  function Child(const Key:String):String;
+  var I:Integer;
+  begin
+    for I:=0 to XML.Count-1 do
+    begin
+      XML.Item(I);
+      try
+        if XML.LocalName=Key then Exit(XML.Text);
+      finally
+        XML.Parent;
+      end;
+    end;
+    result:='';
+  end;
+
+  procedure Visit;
   var I:Integer;
       L:TGISLayer;
       S:String;
   begin
-    if N.LocalName='FeatureType' then
+    if XML.LocalName='FeatureType' then
     begin
       L:=Default(TGISLayer);
       L.Service:=gisWFS;
-      L.ID:=Child(N,'Name');
+      L.ID:=Child('Name');
       Require(L.ID<>'','Missing WFS layer name');
-      L.Title:=Child(N,'Title');
+      L.Title:=Child('Title');
       if L.Title='' then L.Title:=L.ID;
-      L.Description:=Child(N,'Abstract');
-      L.CRS:=Child(N,'DefaultCRS');
-      if L.CRS='' then L.CRS:=Child(N,'DefaultSRS');
-      if L.CRS='' then L.CRS:=Child(N,'SRS');
-      L.Version:=Root.GetAttribute('version');
+      L.Description:=Child('Abstract');
+      L.CRS:=Child('DefaultCRS');
+      if L.CRS='' then L.CRS:=Child('DefaultSRS');
+      if L.CRS='' then L.CRS:=Child('SRS');
+      L.Version:=Version;
       L.URL:=FURL;
       L.PageSize:=1000;
       List.Add(L);
     end
-    else if (N.LocalName='Value') or (N.LocalName='Format') then
+    else if (XML.LocalName='Value') or (XML.LocalName='Format') then
     begin
-      S:=N.Text.Trim;
+      S:=XML.Text.Trim;
       if SameText(S,'application/json') or SameText(S,'application/geo+json') or
          SameText(S,'json') or SameText(S,'geojson') then Format:=S;
     end
     else
-      for I:=0 to N.ChildNodes.Count-1 do
-          if N.ChildNodes[I].NodeType=ntElement then Visit(N.ChildNodes[I]);
+      for I:=0 to XML.Count-1 do
+      begin
+        XML.Item(I);
+        Visit;
+        XML.Parent;
+      end;
   end;
 
 var I:Integer;
 begin
   Require(not UpperCase(Text).Contains('<!DOCTYPE'),'WFS DTD is not supported');
-  XML:=TXMLDocument.Create(nil);
-  Doc:=XML;
-  XML.DOMVendor:=GetDOMVendor('Omni XML');
-  Doc.LoadFromXML(Text);
-  Root:=Doc.DocumentElement;
-  Require((Root<>nil) and (Root.LocalName='WFS_Capabilities'),'Expected WFS capabilities');
-  Format:='application/json';
-  List:=TList<TGISLayer>.Create;
+  XML:=TBIXML.CreateParser;
   try
-    Visit(Root);
-    result:=List.ToArray;
-    for I:=0 to High(result) do result[I].OutputFormat:=Format;
+    XML.FromString(Text);
+    Require(XML.IsValid and (XML.LocalName='WFS_Capabilities'),'Expected WFS capabilities');
+    Version:=XML.GetAttribute('version');
+    Format:='application/json';
+    List:=TList<TGISLayer>.Create;
+    try
+      Visit;
+      result:=List.ToArray;
+      for I:=0 to High(result) do result[I].OutputFormat:=Format;
+    finally
+      List.Free;
+    end;
   finally
-    List.Free;
+    XML.Free;
   end;
   FKind:=gisWFS;
 end;
@@ -262,8 +263,8 @@ var List:TList<TGISLayer>;
       if Arc then
       begin
         if SameText(Str(Item,'type'),'Group Layer') or
-           ((Item.GetValue('subLayerIds') is TJSONArray) and
-           (Arr(Item.GetValue('subLayerIds')).Count>0)) then Exit;
+           ((TStandardJSON.Member(Item,'subLayerIds') is TJSONArray) and
+           (Arr(TStandardJSON.Member(Item,'subLayerIds')).Count>0)) then Exit;
         L.Service:=gisArcGIS;
         L.Title:=Str(Item,'name',L.ID);
         L.GeometryType:=Str(Item,'geometryType');
@@ -288,18 +289,18 @@ var List:TList<TGISLayer>;
     Seen.Add(Address);
     Root:=Parse(Body);
     try
-      Single:=(Root.GetValue('id')<>nil) and (Root.GetValue('name')<>nil);
-      Arc:=Single or (Root.GetValue('layers')<>nil) or
-           (Root.GetValue('services')<>nil) or (Root.GetValue('folders')<>nil);
+      Single:=(TStandardJSON.Member(Root,'id')<>nil) and (TStandardJSON.Member(Root,'name')<>nil);
+      Arc:=Single or (TStandardJSON.Member(Root,'layers')<>nil) or
+           (TStandardJSON.Member(Root,'services')<>nil) or (TStandardJSON.Member(Root,'folders')<>nil);
       if Arc then
       begin
         Require(FKind in [gisAuto,gisArcGIS],'Unexpected ArcGIS catalog');
         FKind:=gisArcGIS;
         if Single then AddLayer(Root)
-        else if Root.GetValue('layers')<>nil then
-          for V in Arr(Root.GetValue('layers')) do AddLayer(Obj(V))
-        else if Root.GetValue('services')<>nil then
-          for V in Arr(Root.GetValue('services')) do
+        else if TStandardJSON.Member(Root,'layers')<>nil then
+          for V in Arr(TStandardJSON.Member(Root,'layers')) do AddLayer(Obj(V))
+        else if TStandardJSON.Member(Root,'services')<>nil then
+          for V in Arr(TStandardJSON.Member(Root,'services')) do
           begin
             O:=Obj(V);
             Service:=Str(O,'type');
@@ -312,8 +313,8 @@ var List:TList<TGISLayer>;
               ReadCatalog(Next,Fetch(Next));
             end;
           end;
-        if Root.GetValue('folders')<>nil then
-          for V in Arr(Root.GetValue('folders')) do
+        if TStandardJSON.Member(Root,'folders')<>nil then
+          for V in Arr(TStandardJSON.Member(Root,'folders')) do
           begin
             Next:=AppendPath(Address,Encode(V.Value));
             ReadCatalog(Next,Fetch(Next));
@@ -322,16 +323,16 @@ var List:TList<TGISLayer>;
       else
       begin
         Require(FKind in [gisAuto,gisOGCFeatures],'Unexpected OGC catalog');
-        if Root.GetValue('collections')<>nil then
+        if TStandardJSON.Member(Root,'collections')<>nil then
         begin
           FKind:=gisOGCFeatures;
-          for V in Arr(Root.GetValue('collections')) do AddLayer(Obj(V));
+          for V in Arr(TStandardJSON.Member(Root,'collections')) do AddLayer(Obj(V));
           Next:=Link(Root,Address,'next');
         end
         else
         begin
           Next:=Link(Root,Address,'data');
-          if (Next='') and (Root.GetValue('links')<>nil) and
+          if (Next='') and (TStandardJSON.Member(Root,'links')<>nil) and
              not Path(Address).EndsWith('/collections',True) then
              Next:=AppendPath(Address,'collections');
           Require(Next<>'','Expected an OGC collections catalog');
@@ -440,12 +441,12 @@ begin
       Page:=Parse(Body);
       try
         Require(Str(Page,'type')='FeatureCollection','Expected a GeoJSON FeatureCollection');
-        Batch:=Arr(Page.GetValue('features'));
-        Body:=Batch.ToJSON;
+        Batch:=Arr(TStandardJSON.Member(Page,'features'));
+        Body:=TStandardJSON.Serialize(Batch);
         Require((Batch.Count=0) or (Previous<>Body),'Server repeated a GIS page');
         Previous:=Body;
-        if (Rows.Count=0) and (Page.GetValue('crs')<>nil) then
-           Root.AddPair('crs',TJSONValue(Page.GetValue('crs').Clone));
+        if (Rows.Count=0) and (TStandardJSON.Member(Page,'crs')<>nil) then
+           Root.AddPair('crs',TJSONValue(TStandardJSON.Member(Page,'crs').Clone));
         for V in Batch do Rows.AddElement(TJSONValue(V.Clone));
         Total:=StrToInt64Def(Str(Page,'numberMatched',Str(Page,'totalFeatures')),Total);
         Next:=Link(Page,Address,'next');
@@ -456,7 +457,7 @@ begin
           More:=False;
           case Layer.Service of
             gisArcGIS:
-              if Page.GetValue('exceededTransferLimit')<>nil then
+              if TStandardJSON.Member(Page,'exceededTransferLimit')<>nil then
                  More:=SameText(Str(Page,'exceededTransferLimit'),'true')
               else if Total>=0 then More:=Rows.Count<Total
               else More:=Batch.Count>=Layer.PageSize;
