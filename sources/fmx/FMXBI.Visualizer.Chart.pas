@@ -826,28 +826,12 @@ begin
 end;
 
 procedure TGroupChart.TryMultipleAxes(const AMulti:TBIMultiAxis);
-var tmpMulti : TBIMultiAxis;
 begin
-  if AMulti<>TBIMultiAxis.Single then
-  begin
-    if Chart.Chart.SeriesCount>1 then
-    begin
-      tmpMulti:=AMulti;
-
-      {
-      if AMulti=TBIMultiAxis.Automatic then
-         if Chart.SeriesCount>2 then
-            tmpMulti:=TBIMultiAxis.Multiple
-         else
-            tmpMulti:=TBIMultiAxis.Two;
-      }
-
-      if tmpMulti=TBIMultiAxis.Multiple then
-         Chart.SplitAxes(Chart.Chart[0].YMandatory)
-      else
-      if tmpMulti=TBIMultiAxis.Two then
-         Chart.SetTwoAxes;
-    end;
+  if Chart.Chart.SeriesCount<2 then Exit;
+  case AMulti of
+    TBIMultiAxis.Automatic: if Options.FTemplate=nil then Chart.ApplyAutoAxes;
+    TBIMultiAxis.Multiple: Chart.SplitAxes(Chart.Chart[0].YMandatory);
+    TBIMultiAxis.Two: Chart.SetTwoAxes;
   end;
 end;
 

@@ -2,9 +2,9 @@ program DrillChartTest;
 {$IFDEF TESTFMX}{$APPTYPE CONSOLE}{$ELSE}{$APPTYPE GUI}{$ENDIF}
 uses System.NetEncoding, System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Gridify, BI.Analyzer, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
 {$IFDEF TESTFMX}
-  DrillHostFMX in 'DrillHostFMX.pas' {ComposerHost}, FMX.ListBox, FMXBI.Visualizer, FMXBI.Visualizer.Chart, FMX.Forms, FMXTee.Engine, FMXTee.Series.Surface, FMXTee.Series, FMXBI.Chart.Plugin, FMXBI.Chart;
+  DrillHostFMX in 'DrillHostFMX.pas' {ComposerHost}, FMX.ListBox, FMXBI.Visualizer, FMXBI.Visualizer.Chart, FMX.Forms, FMXTee.Canvas.SVG, FMXTee.Engine, FMXTee.Series.Surface, FMXTee.Series, FMXBI.Chart.Plugin, FMXBI.Chart;
 {$ELSE}
-  VCLTee.TeeSurfa, Vcl.StdCtrls, VCLBI.Visualizer, VCLBI.Visualizer.Chart, Winapi.Windows, Winapi.Messages, Vcl.Controls, DrillHost in 'DrillHost.pas' {ComposerHost}, DrillChartForm in 'DrillChartForm.pas' {DrillForm}, Vcl.Forms, VCLTee.TeEngine, VCLTee.Series, VCLBI.Chart.Plugin, VCLBI.Chart;
+  VCLTee.TeeSurfa, Vcl.StdCtrls, VCLBI.Visualizer, VCLBI.Visualizer.Chart, Winapi.Windows, Winapi.Messages, Vcl.Controls, DrillHost in 'DrillHost.pas' {ComposerHost}, DrillChartForm in 'DrillChartForm.pas' {DrillForm}, Vcl.Forms, VCLTee.TeeSVGCanvas, VCLTee.TeEngine, VCLTee.Series, VCLBI.Chart.Plugin, VCLBI.Chart;
 {$ENDIF}
 
 type TTestChart=class(TBIChart);
@@ -498,6 +498,70 @@ begin
   end;
 end;
 
+procedure CheckAutoAxes;
+var C:TTestChart;
+    Host:TForm;
+    D:TDataItem;
+    I:Integer;
+    Exporter:TSVGExportFormat;
+
+  procedure Draw;
+  begin
+    Exporter.SVG.Free;
+  end;
+
+begin
+  Host:=TForm.CreateNew(nil);
+  D:=TDataItem.Create(True);
+  Exporter:=TSVGExportFormat.Create;
+  try
+    C:=TTestChart.Create(Host);
+    C.Parent:=Host;
+    Exporter.Panel:=C.Chart;
+    C.Options.Others:=TBIChartOthers.No;
+    C.Options.Direction:=TBIChartDirection.Rows;
+    C.Options.Series2D:=TBarSeries;
+    D.Items.Add('Label',dkText);
+    for I:=1 to 4 do D.Items.Add('Value'+IntToStr(I),dkDouble);
+    D.Append(['A',-10.0,10000.0,12.0,9000.0]);
+    D.Append(['B',-20.0,20000.0,15.0,11000.0]);
+    C.Fill(D.Items.AsArray);
+    Check(C.Chart.SeriesCount=4,'Four measures');
+    Check((C.Chart[0].VertAxis=aLeftAxis) and (C.Chart[1].VertAxis=aRightAxis) and
+      (C.Chart[2].VertAxis=aLeftAxis) and (C.Chart[3].VertAxis=aRightAxis),'Group nonadjacent scales');
+    Draw;
+    Check(not C.Chart.Axes.Right.Grid.Visible,'No overlapping right grid');
+    C.Chart.Axes.Left.Visible:=False;
+    Draw;
+    Check(C.Chart.Axes.Right.Grid.Visible,'Restore right grid');
+    C.Chart.Axes.Left.Visible:=True;
+    C.Chart.Axes.Bottom.Grid.Hide;
+    C.Options.Series2D:=THorizBarSeries;
+    C.Fill(D.Items.AsArray);
+    Check((C.Chart[0].HorizAxis=aBottomAxis) and (C.Chart[1].HorizAxis=aTopAxis) and
+      (C.Chart[2].HorizAxis=aBottomAxis) and (C.Chart[3].HorizAxis=aTopAxis),'Horizontal scales');
+    Draw;
+    Check(C.Chart.Axes.Bottom.Grid.Visible and not C.Chart.Axes.Left.Grid.Visible,'Horizontal value grid');
+    Check(not C.Chart.Axes.Top.Grid.Visible,'No overlapping top grid');
+    C.Options.Stacked:=TBIChartStacked.Yes;
+    C.Fill(D.Items.AsArray);
+    Check(C.Chart[1].HorizAxis=aBottomAxis,'Keep stacked measures together');
+    C.Options.Stacked:=TBIChartStacked.No;
+    C.Options.Series2D:=TLineSeries;
+    C.Fill([D.Items[0],D.Items[1],D.Items[3]]);
+    Check(C.Chart[1].VertAxis=aLeftAxis,'Similar scales');
+    C.Chart[1].VertAxis:=aRightAxis;
+    Draw;
+    Check(C.Chart.Axes.Left.Grid.Visible and not C.Chart.Axes.Bottom.Grid.Visible,'Restore vertical grid');
+    Check(not C.Chart.Axes.Right.Grid.Visible,'Manual dual axes');
+  finally
+    Exporter.Free;
+    Host.Free;
+    D.Free;
+  end;
+  Log('OK  automatic axes');
+end;
+
 procedure CheckAutoLegend;
 var C:TTestChart;
     Palette:TSurfaceSeries;
@@ -725,6 +789,7 @@ begin
       Exit;
     end;
     {$ENDIF}
+    CheckAutoAxes;
     CheckAutoLegend;
     CheckPivotSeries(dkInt32);
     CheckPivotSeries(dkText);

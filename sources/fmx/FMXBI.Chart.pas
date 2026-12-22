@@ -300,6 +300,7 @@ type
     function GetChildOwner: TComponent; override;
     Procedure GetChildren(Proc:TGetChildProc; Root:TComponent); override;
 
+    procedure ApplyAutoAxes;
     procedure SetTwoAxes;
     procedure SplitAxes(const Vertical:Boolean);
   published
@@ -2127,11 +2128,6 @@ begin
       else
          Chart[t].HorizAxis:=THorizAxis.aTopAxis;
 
-  if tmpY then
-     Chart.Axes.Right.Grid.Hide
-  else
-     Chart.Axes.Top.Grid.Hide;
-
   if Chart.SeriesCount=2 then
   begin
     if tmpY then
@@ -2408,11 +2404,6 @@ begin
     inherited;
 end;
 
-{$IFDEF TEEPRO}
-type
-  TCustomStackSeriesAccess=class(TCustomStackSeries);
-{$ENDIF}
-
 procedure TBIChartOptions.Finish;
 const
   MaxAutomaticBarMarks=24;
@@ -2515,6 +2506,8 @@ begin
      InitAllMarksVisible;
 
   InitAllSeries;
+  if IChart.RealMode in [TBIChartMode.Automatic,TBIChartMode.XY] then
+    IChart.ApplyAutoAxes;
   ApplyAutoColors;
   ApplyAutoLegend;
 

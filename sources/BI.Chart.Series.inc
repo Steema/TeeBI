@@ -83,6 +83,110 @@ begin
      Series.ValueColor[Point]:=Round(Value){$IFDEF FMX} or $FF000000{$ENDIF};
 end;
 
+{$IFDEF TEEPRO}
+type TCustomStackSeriesAccess=class(TCustomStackSeries);
+{$ENDIF}
+
+procedure TBIChart.ApplyAutoAxes;
+const MinRatio=10;
+var Scales,Sorted:TArray<Double>;
+    I,J,N,First:Integer;
+    S:TChartSeries;
+    Vertical:Boolean;
+    Value,Gap,Best,Cut:Double;
+    Primary,Secondary:TChartAxis;
+
+  procedure LabelAxis(const Axis:TChartAxis);
+  var Item:TChartSeries;
+      Names:string;
+  begin
+    if Axis.Title.Caption<>'' then Exit;
+    Names:='';
+    for Item in Chart.SeriesList do
+      if Item.Active and (Item.Title<>'') and
+         ((Vertical and (Item.GetVertAxis=Axis)) or
+          (not Vertical and (Item.GetHorizAxis=Axis))) then
+      begin
+        if Names<>'' then Names:=Names+', ';
+        Names:=Names+Item.Title;
+        if Length(Names)>60 then Exit;
+      end;
+    Axis.Title.Caption:=Names;
+  end;
+
+begin
+  if (Chart.SeriesCount<2) or not Chart.AxisVisible then Exit;
+  SetLength(Scales,Chart.SeriesCount);
+  First:=-1;
+  N:=0;
+  Vertical:=True;
+  for I:=0 to Chart.SeriesCount-1 do
+  begin
+    S:=Chart[I];
+    if not S.Active or not S.UseAxis or (S.Count=0) then Continue;
+    if S.HasZValues or S.MandatoryValueList.DateTime or
+       (S.VertAxis<>TVertAxis.aLeftAxis) or (S.HorizAxis<>THorizAxis.aBottomAxis) then Exit;
+    if (S is TCustomBarSeries) and
+       (TCustomBarSeries(S).MultiBar in [TMultiBar.mbStacked,TMultiBar.mbStacked100,TMultiBar.mbSelfStack]) then Exit;
+    {$IFDEF TEEPRO}
+    if (S is TCustomStackSeries) and
+       (TCustomStackSeriesAccess(S).Stacked in [cssStack,cssStack100]) then Exit;
+    {$ENDIF}
+    if First<0 then Vertical:=S.YMandatory
+    else if S.YMandatory<>Vertical then Exit;
+
+    // Absolute peaks work for negative data and for constant series too.
+    for J:=0 to S.Count-1 do
+      if not S.IsNull(J) then
+      begin
+        Value:=Abs(S.MandatoryValueList.Value[J]);
+        if not IsNan(Value) and not IsInfinite(Value) and (Value>Scales[I]) then
+          Scales[I]:=Value;
+      end;
+    if Scales[I]>0 then
+    begin
+      if First<0 then First:=I;
+      Inc(N);
+    end;
+  end;
+  if N<2 then Exit;
+  if Vertical then
+  begin
+    Primary:=Chart.Axes.Left;
+    Secondary:=Chart.Axes.Right;
+  end
+  else
+  begin
+    Primary:=Chart.Axes.Bottom;
+    Secondary:=Chart.Axes.Top;
+  end;
+  if not Primary.Visible or not Secondary.Visible or not Primary.Automatic or
+     not Secondary.Automatic or Primary.Logarithmic or Secondary.Logarithmic then Exit;
+
+  // Split at the largest multiplicative gap, keeping the first scale primary.
+  Sorted:=Copy(Scales);
+  TArray.Sort<Double>(Sorted);
+  Best:=0;
+  Cut:=0;
+  for I:=Length(Sorted)-N+1 to High(Sorted) do
+    if Sorted[I-1]<=Sorted[I]/MinRatio then
+    begin
+      Gap:=Ln(Sorted[I])-Ln(Sorted[I-1]);
+      if Gap>Best then
+      begin
+        Best:=Gap;
+        Cut:=Sorted[I];
+      end;
+    end;
+  if Cut=0 then Exit;
+  for I:=0 to High(Scales) do
+    if (Scales[I]>0) and ((Scales[I]>=Cut)<>(Scales[First]>=Cut)) then
+      if Vertical then Chart[I].VertAxis:=TVertAxis.aRightAxis
+      else Chart[I].HorizAxis:=THorizAxis.aTopAxis;
+  LabelAxis(Primary);
+  LabelAxis(Secondary);
+end;
+
 procedure TBIChartOptions.ApplyAutoLegend;
 const MaxItems=100;
 var Series:TChartSeries;

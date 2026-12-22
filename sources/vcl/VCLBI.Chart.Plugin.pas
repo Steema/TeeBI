@@ -68,6 +68,7 @@ type
 
   TBITChart=class(TChart)
   private
+    FRightGridHidden,FTopGridHidden,FBarGridSwapped,FPreviousBottomGrid:Boolean;
     {$IFDEF TEEPRO}
     function TryAddUniqueTool(const AOwner:TComponent;
                               const AClass:TTeeCustomToolClass;
@@ -84,6 +85,7 @@ type
 
     LinePointer : Boolean;
 
+    procedure DoOnBeforeDrawAxes; override;
     procedure ReadState(Reader: TReader); override;
   public
 
@@ -891,6 +893,60 @@ begin
 
   FSeries2D:=AClass;
   LinePointer:=ALinePointer;
+end;
+
+procedure TBITChart.DoOnBeforeDrawAxes;
+
+  procedure CheckGrid(const Primary,Secondary:TChartAxis; var Hidden:Boolean);
+  begin
+    if IsAxisVisible(Primary) and IsAxisVisible(Secondary) then
+    begin
+      if Secondary.Grid.Visible then
+      begin
+        Hidden:=True;
+        Secondary.Grid.Hide;
+      end;
+    end
+    else if Hidden then
+    begin
+      Hidden:=False;
+      Secondary.Grid.Visible:=True;
+    end;
+  end;
+
+  function HorizontalBars:Boolean;
+  var S:TChartSeries;
+  begin
+    Result:=False;
+    for S in SeriesList do
+      if S.Active and S.UseAxis then
+      begin
+        if not (S is THorizBarSeries) then Exit(False);
+        Result:=True;
+      end;
+  end;
+
+begin
+  inherited;
+  // Move the default grid to the value axis for horizontal bars.
+  if HorizontalBars and IsAxisVisible(Axes.Bottom) then
+  begin
+    if Axes.Left.Grid.Visible and not FBarGridSwapped then
+    begin
+      FBarGridSwapped:=True;
+      FPreviousBottomGrid:=Axes.Bottom.Grid.Visible;
+      Axes.Left.Grid.Hide;
+      Axes.Bottom.Grid.Visible:=True;
+    end;
+  end
+  else if FBarGridSwapped then
+  begin
+    FBarGridSwapped:=False;
+    Axes.Bottom.Grid.Visible:=FPreviousBottomGrid;
+    Axes.Left.Grid.Visible:=True;
+  end;
+  CheckGrid(Axes.Left,Axes.Right,FRightGridHidden);
+  CheckGrid(Axes.Bottom,Axes.Top,FTopGridHidden);
 end;
 
 procedure TBITChart.ClearTitles;
