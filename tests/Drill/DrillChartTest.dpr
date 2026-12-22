@@ -663,7 +663,15 @@ begin
     Test('{"type":"Point","coordinates":[-3.70,40.42]}',2,wmSpainRegions);
     Test('{"type":"Point","coordinates":[2.35,48.86]}',2,wmFranceRegions);
     Test('{"type":"MultiPoint","coordinates":[[2.17,41.39],[-3.70,40.42]]}',2,wmSpainRegions);
-    Test('{"type":"MultiPoint","coordinates":[[2.17,41.39],[2.35,48.86]]}',1);
+    Test('{"type":"MultiPoint","coordinates":[[2.17,41.39],[2.35,48.86]]}',2,wmEurope);
+    Test('{"type":"MultiPoint","coordinates":[[2.17,41.39],[-73.98,40.75]]}',2,wmWorld);
+    Test('{"type":"MultiPoint","coordinates":[[-87.63,41.88],[-79.38,43.65]]}',2,wmNorthAmerica);
+    Test('{"type":"MultiPoint","coordinates":[[-46.63,-23.55],[-58.38,-34.60]]}',2,wmSouthAmerica);
+    Test('{"type":"MultiPoint","coordinates":[[31.24,30.04],[36.82,-1.29]]}',2,wmAfrica);
+    Test('{"type":"MultiPoint","coordinates":[[116.4,39.9],[139.7,35.69]]}',2,wmAsia);
+    Test('{"type":"MultiPoint","coordinates":[[144.96,-37.81],[172.63,-43.53]]}',2,wmAustralia);
+    Test('{"type":"MultiPoint","coordinates":[[2.17,41.39],[3.5,40.5]]}',1);
+    Test('{"type":"MultiPoint","coordinates":[[2.17,41.39],[200,100]]}',1);
     Test('{"type":"Point","coordinates":[12.49,41.89]}',2,wmItalyRegions);
     Test('{"type":"Point","coordinates":[-46.63,-23.55]}',2,wmBrazilStates);
     Test('{"type":"Point","coordinates":[-73.98,40.75]}',2,wmUSA);
@@ -673,6 +681,9 @@ begin
     Test('{"type":"Point","coordinates":[144.96,-37.81]}',2,wmAustraliaStates);
     Test('{"type":"Point","coordinates":[-152.004,63.084]}',2,wmUSA);
     Test('{"type":"Point","coordinates":[-157.85,21.32]}',2,wmUSA);
+    Test('{"type":"MultiPoint","coordinates":[[-90.51,14.63],[-84.09,9.93]]}',2,wmCentralAmerica);
+    Test('{"type":"MultiPoint","coordinates":[[44.36,33.31],[46.68,24.71]]}',2,wmMiddleEast);
+    Test('{"type":"MultiPoint","coordinates":[[2.17,41.39],[2.35,48.86],[-73.98,40.75]]}',2,wmWorld);
     Log('OK  GIS point backgrounds');
   finally
     Exporter.Free;

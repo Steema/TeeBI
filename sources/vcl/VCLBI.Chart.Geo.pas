@@ -161,16 +161,17 @@ var Layer:TMapSeries;
     West,East,South,North:Double;
 
   // Test in geographic coordinates, independently of chart size and zoom.
-  function ContainsPoint(const Map:TWorldSeries; const X,Y:Double):Boolean;
+  function ContainsPoint(const Map:TWorldSeries; const X,Y,Tolerance:Double):Boolean;
   var Shape,I,J:Integer;
       P:TPolygonSeries;
+      DX,DY,PX,PY,Len2,F:Double;
   begin
     result:=False;
     for Shape:=0 to Map.Count-1 do
     begin
       P:=Map.Shapes[Shape].Points;
-      if (P.Count<3) or (X<P.XValues.MinValue) or (X>P.XValues.MaxValue) or
-         (Y<P.YValues.MinValue) or (Y>P.YValues.MaxValue) then Continue;
+      if (P.Count<3) or (X<P.XValues.MinValue-Tolerance) or (X>P.XValues.MaxValue+Tolerance) or
+         (Y<P.YValues.MinValue-Tolerance) or (Y>P.YValues.MaxValue+Tolerance) then Continue;
       J:=P.Count-1;
       for I:=0 to P.Count-1 do
       begin
@@ -178,6 +179,20 @@ var Layer:TMapSeries;
            if X<P.XValue[I]+(P.XValue[J]-P.XValue[I])*
                 (Y-P.YValue[I])/(P.YValue[J]-P.YValue[I]) then
               result:=not result;
+        if Tolerance>0 then
+        begin
+          DX:=P.XValue[J]-P.XValue[I];
+          DY:=P.YValue[J]-P.YValue[I];
+          PX:=X-P.XValue[I];
+          PY:=Y-P.YValue[I];
+          Len2:=DX*DX+DY*DY;
+          if Len2>0 then
+          begin
+            F:=(PX*DX+PY*DY)/Len2;
+            if F<0 then F:=0 else if F>1 then F:=1;
+            if Sqr(PX-F*DX)+Sqr(PY-F*DY)<=Sqr(Tolerance) then Exit(True);
+          end;
+        end;
         J:=I;
       end;
     end;
@@ -225,7 +240,13 @@ var Layer:TMapSeries;
     for N:=0 to Layer.Count-1 do
     begin
       Point:=Layer.Shapes[N].Points;
-      if not ContainsPoint(Map,Point.XValue[0],Point.YValue[0]) then Exit(False);
+      if not ContainsPoint(Map,Point.XValue[0],Point.YValue[0],0) then
+      begin
+        // The simplified world coastline misses parts of coastal cities.
+        // Allow up to 0.01 degrees for the backdrop only, never regional IDs.
+        if not TWorldSeries.IsWorldMap(Map.Map) then Exit(False);
+        if not ContainsPoint(Map,Point.XValue[0],Point.YValue[0],0.01) then Exit(False);
+      end;
     end;
     result:=True;
   end;
@@ -246,7 +267,7 @@ var Layer:TMapSeries;
         TWorldSeries.LoadMapFromResource(Map,'TEEUSASTATESSHP','TEEUSASTATESSHX');
         if not CoversLayer(Map) then Exit;
       end;
-      FitBackground(Map);
+      if Kind<>wmWorld then FitBackground(Map);
       Map.ShowInLegend:=False;
       Map.Marks.Visible:=False;
       Map.Pen.Color:={$IFDEF FMX}$FF9BAEBE{$ELSE}$BEAE9B{$ENDIF};
@@ -272,6 +293,7 @@ begin
     with Layer.Shapes[I].Points do
     begin
       if Count<>1 then Exit;
+      if (Abs(XValue[0])>180) or (Abs(YValue[0])>90) then Exit;
       if XValue[0]<West then West:=XValue[0];
       if XValue[0]>East then East:=XValue[0];
       if YValue[0]<South then South:=YValue[0];
@@ -289,6 +311,19 @@ begin
   TryMap(wmFranceRegions,-6,41,10,52);
   {$IFEND}
   {$IFEND}
+
+  // Only broaden the search for distinct locations. The rectangles reject
+  // distant maps cheaply, while CoversLayer verifies the actual land areas.
+  if (West=East) and (South=North) then Exit;
+  if TryMap(wmEurope,-32,27,51,82) then Exit;
+  if TryMap(wmCentralAmerica,-93,7,-59,28) then Exit;
+  if TryMap(wmNorthAmerica,-180,14,-10,84) then Exit;
+  if TryMap(wmSouthAmerica,-93,-60,-25,17) then Exit;
+  if TryMap(wmAfrica,-26,-40,64,39) then Exit;
+  if TryMap(wmMiddleEast,25,11,82,56) then Exit;
+  if TryMap(wmAsia,19,-12,180,83) then Exit;
+  if TryMap(wmAustralia,110,-56,180,1) then Exit;
+  TryMap(wmWorld,-180,-90,180,90);
 {$ELSE}
 begin
 {$IFEND}
