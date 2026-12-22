@@ -52,6 +52,7 @@ type
     function Analyze(const Field:TDataItem):TBIFieldAnalysis;
     function Tables(const Source:TDataItem; out Preferred:TDataItem):TDataArray;
     function Recommend(const Table:TDataItem; const AutoSeries:Boolean=True):TBIVisual;
+    class function FormsGrid(const X,Y:TDataItem):Boolean; static;
     class function Visual(const Axis,Series,Measure:TDataItem; const Agg:TAggregate;
                           const ByYear:Boolean):TBIVisual; static;
     function BestDimension(const Table:TDataItem):TBIFieldAnalysis;
@@ -70,6 +71,40 @@ implementation
 uses BI.Expressions, System.SysUtils, System.StrUtils, BI.Arrays;
 
 type TFieldAccess=class(TDataItem);
+
+class function TBIAnalyzer.FormsGrid(const X,Y:TDataItem):Boolean;
+var Row,XBin,YBin,Cell : TNativeInteger;
+    Width,Height : TInteger;
+    Seen : array of Boolean;
+begin
+  result:=False;
+  if (X=nil) or (Y=nil) or (X.Count<>Y.Count) then Exit;
+
+  X.Stats;
+  Y.Stats;
+  if (X.DataMap=nil) or (Y.DataMap=nil) then
+     Exit;
+
+  Width:=X.DataMap.Count;
+  Height:=Y.DataMap.Count;
+  if (Width<2) or (Height<2) or (X.Count mod Width<>0) or (X.Count div Width<>Height) then
+     Exit;
+
+  SetLength(Seen,X.Count);
+  for Row:=0 to X.Count-1 do
+  begin
+    if X.Missing[Row] or Y.Missing[Row] or
+       not X.FindInMap(Row,XBin) or not Y.FindInMap(Row,YBin) then
+       Exit;
+
+    Cell:=YBin*Width+XBin;
+    if Seen[Cell] then
+       Exit;
+
+    Seen[Cell]:=True;
+  end;
+  result:=True;
+end;
 
 function Normal(const S:string):string;
 const Accents='àáâäèéêëìíîïòóôöùúûüçñãõ';
@@ -332,7 +367,7 @@ begin
     N:=Field.DataMap.Count;
     if Axis.Kind.IsNumeric and Field.Kind.IsNumeric and (Axis.Parent=Fact) and
        (Field.Parent=Fact) and (Suggested=nil) and (Fact.Count<=65536) and
-       Axis.FormsGridWith(Field) then
+       TBIAnalyzer.FormsGrid(Axis,Field) then
     begin
       Suggested:=Field;
       result.Add(Field);
@@ -499,7 +534,7 @@ begin
   if (Agg in [TAggregate.Sum,TAggregate.Count]) and (Measure.Additivity<>daNonAdditive) then
     result.Available:=result.Available+[TBIVisualStyle.StackedBars..TBIVisualStyle.StackedAreas];
   if Axis.Kind.IsNumeric and Series.Kind.IsNumeric and (Axis.Parent=Series.Parent) and
-     Axis.FormsGridWith(Series) then
+     TBIAnalyzer.FormsGrid(Axis,Series) then
   begin
     result.Available:=result.Available+[TBIVisualStyle.Surface,TBIVisualStyle.Tower];
     result.Style:=TBIVisualStyle.Surface;

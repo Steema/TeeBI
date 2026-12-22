@@ -1,6 +1,6 @@
 program DrillChartTest;
 {$IFDEF TESTFMX}{$APPTYPE CONSOLE}{$ELSE}{$APPTYPE GUI}{$ENDIF}
-uses System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
+uses System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Analyzer, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
 {$IFDEF TESTFMX}
   DrillHostFMX in 'DrillHostFMX.pas' {ComposerHost}, FMX.ListBox, FMXBI.Visualizer, FMXBI.Visualizer.Chart, FMX.Forms, FMXTee.Engine, FMXTee.Series, FMXBI.Chart.Plugin, FMXBI.Chart;
 {$ELSE}
@@ -237,7 +237,8 @@ var Sales,Counties,Towns:TDataItem;
       X.DoubleData[3]:=1;
       Y.DoubleData[1]:=1;
       // (1,0) appears twice and (1,1) is absent.
-      Check(not X.FormsGridWith(Y),'Reject duplicate grid cell');
+      Check(not TBIAnalyzer.FormsGrid(nil,Y) and not TBIAnalyzer.FormsGrid(X,nil),'Reject missing axes');
+      Check(not TBIAnalyzer.FormsGrid(X,Y),'Reject duplicate grid cell');
     finally
       Table.Free;
     end;

@@ -68,6 +68,7 @@ type
 implementation
 
 uses
+  BI.Analyzer,
   {$IFDEF FMX}
   FMXTee.Series.Point3D
   {$ELSE}
@@ -304,7 +305,7 @@ begin
   if (AChart.Series3D<>nil) and AChart.Series3D.InheritsFrom(TCustom3DSeries) then
      SeriesClass:=AChart.Series3D
   else
-  if CartesianXYZ and (X.Count=Z.Count) and ((Index=nil) or (Length(Index)=X.Count)) and X.FormsGridWith(Y) then
+  if CartesianXYZ and (X.Count=Z.Count) and ((Index=nil) or (Length(Index)=X.Count)) and TBIAnalyzer.FormsGrid(X,Y) then
      SeriesClass:=TSurfaceSeries
   else
      SeriesClass:=TPoint3DSeries;
@@ -324,7 +325,7 @@ begin
     // Explicit XYZ mappings already put the height on Y. Their X/Z
     // coordinates can also be fractional or negative, not grid indices.
     if CartesianXYZ or (((Index=nil) or (Length(Index)=X.Count)) and
-       X.Kind.IsNumeric and Z.Kind.IsNumeric and X.FormsGridWith(Z)) then
+       X.Kind.IsNumeric and Z.Kind.IsNumeric and TBIAnalyzer.FormsGrid(X,Z)) then
       TCustom3DGridSeries(Series).IrregularGrid:=True;
   end;
 

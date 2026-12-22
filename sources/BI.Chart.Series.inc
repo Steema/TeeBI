@@ -98,7 +98,7 @@ var Rows:TList<TInteger>;
     I:TInteger;
     Previous:TChartSeriesClass;
 begin
-  if (Z.Count<>X.Count) or not X.FormsGridWith(Y) then
+  if (Z.Count<>X.Count) or not TBIAnalyzer.FormsGrid(X,Y) then
     raise EArgumentException.Create('Expected a complete coordinate grid');
   Options.Items.Clear;
   Clear;

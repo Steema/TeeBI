@@ -487,7 +487,6 @@ type
     procedure Delete(const Row:TInteger; const ACount:TInteger=1);
     function DataToString(const Index:TInteger):String; overload;
     function EqualsMap(const A,B:TInteger):Boolean;
-    function FormsGridWith(const Y:TDataItem):Boolean;
     function FindInMap(const Index:TInteger; out ABin:TNativeInteger):Boolean;
     procedure Finish;
     function FullName:String;
@@ -1585,42 +1584,6 @@ begin
      result:=nil
   else
      result:=MapClasses[AKind].Create;
-end;
-
-function TDataItem.FormsGridWith(const Y:TDataItem):Boolean;
-var X:TDataItem;
-    Row,XBin,YBin,Cell : TNativeInteger;
-    Width,Height : TInteger;
-    Seen : array of Boolean;
-begin
-  X:=Self;
-  result:=False;
-  if (Y=nil) or (X.Count<>Y.Count) then Exit;
-
-  X.Stats;
-  Y.Stats;
-  if (X.DataMap=nil) or (Y.DataMap=nil) then
-     Exit;
-
-  Width:=X.DataMap.Count;
-  Height:=Y.DataMap.Count;
-  if (Width<2) or (Height<2) or (X.Count mod Width<>0) or (X.Count div Width<>Height) then
-     Exit;
-
-  SetLength(Seen,X.Count);
-  for Row:=0 to X.Count-1 do
-  begin
-    if X.Missing[Row] or Y.Missing[Row] or
-       not X.FindInMap(Row,XBin) or not Y.FindInMap(Row,YBin) then
-       Exit;
-
-    Cell:=YBin*Width+XBin;
-    if Seen[Cell] then
-       Exit;
-
-    Seen[Cell]:=True;
-  end;
-  result:=True;
 end;
 
 function TDataItem.FindInMap(const Index:TInteger; out ABin:TNativeInteger):Boolean;

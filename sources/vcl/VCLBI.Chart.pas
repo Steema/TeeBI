@@ -312,6 +312,7 @@ type
 implementation
 
 uses
+  BI.Analyzer,
   {$IFDEF FMX}
   FMXTee.Canvas, FMXTee.Store,
 

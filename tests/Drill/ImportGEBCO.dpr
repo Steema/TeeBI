@@ -4,7 +4,7 @@ program ImportGEBCO;
 // GEBCO Compilation Group (2020), GEBCO 2020 Grid, sampled via NOAA ERDDAP.
 // https://coastwatch.pfeg.noaa.gov/erddap/griddap/GEBCO_2020.csv?elevation%5B(27.9):5:(28.65)%5D%5B(-16.95):5:(-16.1)%5D
 // Run in tests/Drill with the above CSV as argument. Not for navigation.
-uses System.SysUtils, System.Classes, BI.Arrays, BI.DataItem, BI.Persist;
+uses System.SysUtils, System.Classes, BI.Analyzer, BI.Arrays, BI.DataItem, BI.Persist;
 
 procedure Run;
 var Table,X,Y,Z:TDataItem;
@@ -34,7 +34,7 @@ begin
       Y.DoubleData[R]:=StrToFloat(Fields[0],FS);
       Z.Int32Data[R]:=StrToInt(Fields[2]);
     end;
-    if not X.FormsGridWith(Y) then raise Exception.Create('Incomplete grid');
+    if not TBIAnalyzer.FormsGrid(X,Y) then raise Exception.Create('Incomplete grid');
     TStore.Save(Table,'..\..\sampledata\GEBCO');
     Writeln(Table.Count,' elevations');
   finally
