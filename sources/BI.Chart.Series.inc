@@ -21,7 +21,7 @@ begin
   G:=TBIAnalyzer.Geometry(Table);
   if (G=nil) or ((Data[0]<>Table) and (Data.IndexOf(G)<0)) then Exit;
   LabelField:=nil;
-  for Name in ['Name','NOM','NOMCOMAR','areaname','CITY_NAME','STATE_NAME','FeatureID'] do
+  for Name in ['Name','NOM','nombre','NOMCOMAR','areaname','CITY_NAME','STATE_NAME','FeatureID'] do
   begin
     LabelField:=Table.Items.Find(Name);
     if LabelField<>nil then Break;
@@ -65,6 +65,7 @@ begin
     Series.Free;
     Exit;
   end;
+  TGeoChart.AddPointBackground(Chart);
   RealMode:=TBIChartMode.Geographic;
   Chart.View3D:=False;
   Chart.ShowHideAxesWalls(False);

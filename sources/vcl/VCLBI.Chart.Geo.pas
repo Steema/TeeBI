@@ -32,6 +32,7 @@ type
   private
     class function AreEntities(const Text:TDataItem; out AContext:TGeoContext):Boolean; static;
   public
+    class procedure AddPointBackground(const AChart:TBITChart); static;
     class function CanReuse(const AChart:TBITChart;
                             const AContext:TGeoContext):Boolean; static;
 
@@ -78,6 +79,89 @@ uses
 type
   TChartSeriesAccess=class(TChartSeries);
   TDataAccess=class(TDataItem);
+
+class procedure TGeoChart.AddPointBackground(const AChart:TBITChart);
+{$IF DECLARED(wmCataloniaComarques)}
+var Layer:TMapSeries;
+    I:Integer;
+    West,East,South,North:Double;
+
+  // Test in geographic coordinates, independently of chart size and zoom.
+  function ContainsPoint(const Map:TWorldSeries; const X,Y:Double):Boolean;
+  var Shape,I,J:Integer;
+      P:TPolygonSeries;
+  begin
+    result:=False;
+    for Shape:=0 to Map.Count-1 do
+    begin
+      P:=Map.Shapes[Shape].Points;
+      if (P.Count<3) or (X<P.XValues.MinValue) or (X>P.XValues.MaxValue) or
+         (Y<P.YValues.MinValue) or (Y>P.YValues.MaxValue) then Continue;
+      J:=P.Count-1;
+      for I:=0 to P.Count-1 do
+      begin
+        if (P.YValue[I]>Y)<>(P.YValue[J]>Y) then
+           if X<P.XValue[I]+(P.XValue[J]-P.XValue[I])*
+                (Y-P.YValue[I])/(P.YValue[J]-P.YValue[I]) then
+              result:=not result;
+        J:=I;
+      end;
+    end;
+  end;
+
+  function TryMap(const Kind:TWorldMap; const Left,Bottom,Right,Top:Double):Boolean;
+  var Map:TWorldSeries;
+      N:Integer;
+  begin
+    result:=False;
+    if (West<Left) or (East>Right) or (South<Bottom) or (North>Top) then Exit;
+    Map:=TWorldSeries.CreateMap(AChart,Kind);
+    try
+      for N:=0 to Layer.Count-1 do
+        with Layer.Shapes[N].Points do
+          if not ContainsPoint(Map,XValue[0],YValue[0]) then Exit;
+
+      Map.ShowInLegend:=False;
+      Map.Marks.Visible:=False;
+      Map.Pen.Color:={$IFDEF FMX}$FF9BAEBE{$ELSE}$BEAE9B{$ENDIF};
+      for N:=0 to Map.Count-1 do
+        Map.ValueColor[N]:={$IFDEF FMX}$FFE8EFF4{$ELSE}$F4EFE8{$ENDIF};
+      AChart.AddSeries(Map);
+      AChart.ExchangeSeries(Map,Layer);
+      result:=True;
+    finally
+      if not result then Map.Free;
+    end;
+  end;
+
+begin
+  if (AChart.SeriesCount<>1) or not (AChart[0] is TMapSeries) then Exit;
+  Layer:=TMapSeries(AChart[0]);
+  if Layer.Count=0 then Exit;
+  West:=180;
+  East:=-180;
+  South:=90;
+  North:=-90;
+  for I:=0 to Layer.Count-1 do
+    with Layer.Shapes[I].Points do
+    begin
+      if Count<>1 then Exit;
+      if XValue[0]<West then West:=XValue[0];
+      if XValue[0]>East then East:=XValue[0];
+      if YValue[0]<South then South:=YValue[0];
+      if YValue[0]>North then North:=YValue[0];
+    end;
+
+  // Coarse envelopes only skip irrelevant resources. All vertices must match.
+  if TryMap(wmCataloniaComarques,0,40,4,43) then Exit;
+  if TryMap(wmSpainRegions,-19,27,5,44) then Exit;
+  {$IF DECLARED(wmFranceRegions)}
+  TryMap(wmFranceRegions,-6,41,10,52);
+  {$IFEND}
+{$ELSE}
+begin
+{$IFEND}
+end;
 
 procedure FillPolygons(const ASeries:TWorldSeries; const AData,AEntity:TDataItem; const ByCode,IsMulti:Boolean);
 

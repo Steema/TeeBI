@@ -1,10 +1,10 @@
 program DrillChartTest;
 {$IFDEF TESTFMX}{$APPTYPE CONSOLE}{$ELSE}{$APPTYPE GUI}{$ENDIF}
-uses System.NetEncoding, System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Gridify, BI.Analyzer, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
+uses BI.GIS, System.NetEncoding, System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Gridify, BI.Analyzer, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
 {$IFDEF TESTFMX}
-  DrillHostFMX in 'DrillHostFMX.pas' {ComposerHost}, FMX.ListBox, FMXBI.Visualizer, FMXBI.Visualizer.Chart, FMX.Forms, FMXTee.Canvas.SVG, FMXTee.Engine, FMXTee.Series.Surface, FMXTee.Series, FMXBI.Chart.Plugin, FMXBI.Chart;
+  FMXTee.Series.World, DrillHostFMX in 'DrillHostFMX.pas' {ComposerHost}, FMX.ListBox, FMXBI.Visualizer, FMXBI.Visualizer.Chart, FMX.Forms, FMXTee.Canvas.SVG, FMXTee.Engine, FMXTee.Series.Surface, FMXTee.Series, FMXBI.Chart.Plugin, FMXBI.Chart;
 {$ELSE}
-  VCLTee.TeeSurfa, Vcl.StdCtrls, VCLBI.Visualizer, VCLBI.Visualizer.Chart, Winapi.Windows, Winapi.Messages, Vcl.Controls, DrillHost in 'DrillHost.pas' {ComposerHost}, DrillChartForm in 'DrillChartForm.pas' {DrillForm}, Vcl.Forms, VCLTee.TeeSVGCanvas, VCLTee.TeEngine, VCLTee.Series, VCLBI.Chart.Plugin, VCLBI.Chart;
+  VCLTee.TeeWorldSeries, VCLTee.TeeSurfa, Vcl.StdCtrls, VCLBI.Visualizer, VCLBI.Visualizer.Chart, Winapi.Windows, Winapi.Messages, Vcl.Controls, DrillHost in 'DrillHost.pas' {ComposerHost}, DrillChartForm in 'DrillChartForm.pas' {DrillForm}, Vcl.Forms, VCLTee.TeeSVGCanvas, VCLTee.TeEngine, VCLTee.Series, VCLBI.Chart.Plugin, VCLBI.Chart;
 {$ENDIF}
 
 type TTestChart=class(TBIChart);
@@ -498,6 +498,54 @@ begin
   end;
 end;
 
+procedure CheckPointMap;
+var C:TTestChart;
+    Host:TForm;
+    D:TDataItem;
+    Exporter:TSVGExportFormat;
+    Row:TInteger;
+
+  procedure Test(const Geo:string; Parts:Integer; Expected:TWorldMap=wmWorld);
+  begin
+    D:=TBIGeoJSON.ImportText(Geo);
+    try
+      C.Fill(D.Items.AsArray);
+      Check(C.Chart.SeriesCount=Parts,'GIS territory detection');
+      Check(C.PointToRow(C.Chart[Parts-1],0,Row) and (Row=0),'GIS point row');
+      if Parts=2 then
+      begin
+        Check(TWorldSeries(C.Chart[0]).Map=Expected,'GIS map selection');
+        Check(not C.PointToRow(C.Chart[0],0,Row),'GIS background row');
+      end;
+      Exporter.SVG.Free;
+    finally
+      D.Free;
+    end;
+  end;
+
+begin
+  Host:=TForm.CreateNew(nil);
+  Exporter:=TSVGExportFormat.Create;
+  try
+    C:=TTestChart.Create(Host);
+    C.Parent:=Host;
+    C.TrackRows:=True;
+    Exporter.Panel:=C.Chart;
+    Exporter.Width:=800;
+    Exporter.Height:=600;
+    Test('{"type":"Point","coordinates":[2.17,41.39]}',2,wmCataloniaComarques);
+    Test('{"type":"Point","coordinates":[3.5,40.5]}',1);
+    Test('{"type":"Point","coordinates":[-3.70,40.42]}',2,wmSpainRegions);
+    Test('{"type":"Point","coordinates":[2.35,48.86]}',2,wmFranceRegions);
+    Test('{"type":"MultiPoint","coordinates":[[2.17,41.39],[-3.70,40.42]]}',2,wmSpainRegions);
+    Test('{"type":"MultiPoint","coordinates":[[2.17,41.39],[2.35,48.86]]}',1);
+    Log('OK  GIS point backgrounds');
+  finally
+    Exporter.Free;
+    Host.Free;
+  end;
+end;
+
 procedure CheckAutoAxes;
 var C:TTestChart;
     Host:TForm;
@@ -789,6 +837,7 @@ begin
       Exit;
     end;
     {$ENDIF}
+    CheckPointMap;
     CheckAutoAxes;
     CheckAutoLegend;
     CheckPivotSeries(dkInt32);

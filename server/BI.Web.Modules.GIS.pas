@@ -27,6 +27,7 @@ begin
   result:=TJSONObject.Create;
   result.AddPair('ICGC '+#$B7+' Catalunya','https://geoserveis.icgc.cat/servei/catalunya/divisions-administratives/wfs');
   result.AddPair('Esri '+#$B7+' USA','https://sampleserver6.arcgisonline.com/arcgis/rest/services/USA/MapServer');
+  result.AddPair('Barcelona '+#$B7+' Transport','https://services.arcgis.com/fwF8e4aLR6TRWtqM/ArcGIS/rest/services/Barcelona/FeatureServer');
   result.AddPair('pygeoapi '+#$B7+' Demo','https://demo.pygeoapi.io/master/collections');
   Extra:=GetEnvironmentVariable('TEEBI_GIS_REPOSITORIES');
   if Extra='' then Exit;
