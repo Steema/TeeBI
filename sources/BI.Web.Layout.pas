@@ -2,7 +2,7 @@ unit BI.Web.Layout;
 
 interface
 
-uses BI.DataItem, BI.Summary, BI.Analyzer;
+uses BI.DataItem, BI.Summary, BI.Analyzer, BI.Drill;
 
 type
   TBIWebLayout=record
@@ -13,16 +13,17 @@ type
     class function Explore(const Source:TDataItem; const Folder:string;
       const Filter:string=''; const UserID:string=''):string; static;
     class function FromVisual(const Folder,UserID:string; const Plan:TBIVisual;
-      const Filter:TDataItem=nil):string; static;
+      const Filter:TDataItem=nil; const Drill:TBIDrill=nil):string; static;
     // Folder identifies the BIWeb table, including any |subtable suffix.
     class function Dashboard(const Folder,UserID:string; const Groups:TDataArray;
       const Measure:TDataItem; const Operation:TAggregate; const ByYear:Boolean=False; const Bins:Integer=0;
-      const SeriesField:TDataItem=nil; const Style:TBIVisualStyle=TBIVisualStyle.Automatic):string; static;
+      const SeriesField:TDataItem=nil; const Style:TBIVisualStyle=TBIVisualStyle.Automatic;
+      const Drill:TBIDrill=nil):string; static;
   end;
 
 implementation
 
-uses System.SysUtils, System.JSON, System.NetEncoding, BI.Arrays, BI.Drill;
+uses System.SysUtils, System.JSON, System.NetEncoding, BI.Arrays, BI.Expression;
 
 class function TBIWebLayout.PreviewURL(const Layout,Page:string):string;
 var Root:TJSONValue;
@@ -58,7 +59,7 @@ begin
 end;
 
 class function TBIWebLayout.FromVisual(const Folder,UserID:string; const Plan:TBIVisual;
-  const Filter:TDataItem):string;
+  const Filter:TDataItem; const Drill:TBIDrill):string;
 var Groups:TDataArray;
     Value,Field:TDataItem;
 begin
@@ -77,12 +78,15 @@ begin
       end;
   if Filter<>nil then Groups.Add(Filter);
   Groups.Add(Plan.Axis);
-  result:=Dashboard(Folder,UserID,Groups,Value,Plan.Aggregate,Plan.ByYear,0,Plan.Series,Plan.Style);
+  // The server reapplies the calendar path starting at the year.
+  result:=Dashboard(Folder,UserID,Groups,Value,Plan.Aggregate,
+    Plan.ByYear or ((Drill<>nil) and (Drill.Level>0) and
+      (Drill.Query.Dimensions[0].DatePart<>TDateTimePart.None)),0,Plan.Series,Plan.Style,Drill);
 end;
 
 class function TBIWebLayout.Dashboard(const Folder,UserID:string;
   const Groups:TDataArray; const Measure:TDataItem; const Operation:TAggregate; const ByYear:Boolean; const Bins:Integer;
-  const SeriesField:TDataItem; const Style:TBIVisualStyle):string;
+  const SeriesField:TDataItem; const Style:TBIVisualStyle; const Drill:TBIDrill):string;
 
   function Zone(const ID,Direction:string; Size:Integer; Parent:TJSONObject):TJSONObject;
   begin
@@ -104,6 +108,52 @@ class function TBIWebLayout.Dashboard(const Folder,UserID:string;
     else
       result.AddPair('path',TJSONArray.Create.Add(Measure.Parent.Name).Add(Field.Parent.Name).Add(Field.Name));
     result.AddPair('kind',Field.Kind.ToString);
+  end;
+
+  function DrillParameters:string;
+  var Filters:TJSONArray;
+      Key:TBIDrillKey;
+      Item:TJSONObject;
+      Calendar,Value:string;
+  begin
+    result:='';
+    if (Drill=nil) or (Drill.Level=0) then Exit;
+    Filters:=TJSONArray.Create;
+    try
+      for Key in Drill.SelectedKeys do
+      begin
+        if Key.Values.Missing[Key.Row] then
+          raise EArgumentException.Create('Cannot export a missing drill key');
+        if Key.Part<>TDateTimePart.None then
+        begin
+          if Key.Field<>Groups[High(Groups)] then
+            raise EArgumentException.Create('Unexpected calendar axis');
+          if Calendar<>'' then Calendar:=Calendar+'/';
+          Calendar:=Calendar+IntToStr(Key.Values.Int32Data[Key.Row]);
+        end
+        else
+        begin
+          case Key.Values.Kind of
+            dkText: Value:=Key.Values.TextData[Key.Row];
+            dkInt32: Value:=IntToStr(Key.Values.Int32Data[Key.Row]);
+            dkInt64: Value:=IntToStr(Key.Values.Int64Data[Key.Row]);
+          else
+            raise EArgumentException.Create('Unsupported drill key: '+Key.Field.Name);
+          end;
+          // BIWeb interprets a leading @ as a parameter reference.
+          if Value.StartsWith('@') then
+            raise EArgumentException.Create('Cannot export a parameter as a drill value');
+          Item:=FieldInfo(Key.Field,True);
+          Filters.AddElement(Item);
+          Item.AddPair('logic','and').AddPair('comparator','equal');
+          Item.AddPair('operandType','value').AddPair('operand',Value);
+        end;
+      end;
+      if Filters.Count>0 then result:='&filters='+TNetEncoding.URL.Encode(Filters.ToJSON);
+      if Calendar<>'' then result:=result+'&calendarpath='+Calendar;
+    finally
+      Filters.Free;
+    end;
   end;
 
   function Parameter(const Field:TDataItem; IsMeasure:Boolean; Split:TDataItem=nil; Grid:Boolean=False):string;
@@ -178,6 +228,7 @@ begin
     raise EArgumentException.Create('BIWeb histogram requires a numeric group and 1..1000 bins');
   URL:='/bi/?folder='+TNetEncoding.URL.Encode(Folder);
   if UserID<>'' then URL:=URL+'&user_id='+TNetEncoding.URL.Encode(UserID);
+  URL:=URL+DrillParameters;
   N:=High(Groups);
   Measures:='&measures='+Parameter(Measure,True);
   ChartURL:=URL;

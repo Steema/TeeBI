@@ -1,6 +1,6 @@
 program DrillChartTest;
 {$IFDEF TESTFMX}{$APPTYPE CONSOLE}{$ELSE}{$APPTYPE GUI}{$ENDIF}
-uses System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Gridify, BI.Analyzer, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
+uses System.NetEncoding, System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Gridify, BI.Analyzer, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
 {$IFDEF TESTFMX}
   DrillHostFMX in 'DrillHostFMX.pas' {ComposerHost}, FMX.ListBox, FMXBI.Visualizer, FMXBI.Visualizer.Chart, FMX.Forms, FMXTee.Engine, FMXTee.Series.Surface, FMXTee.Series, FMXBI.Chart.Plugin, FMXBI.Chart;
 {$ELSE}
@@ -129,6 +129,7 @@ var Sales,Counties,Towns:TDataItem;
   procedure CheckSales(const Name:string; Cells:Integer; Expected,Bikes:Double);
   var R:Integer;
       Total,Selected:Double;
+      Layout,Period,Category:string;
       D:TDataItem;
   begin
     Choose(Composer.TableBox,Name);
@@ -155,18 +156,26 @@ var Sales,Counties,Towns:TDataItem;
       {$ENDIF}
     end;
     Selected:=D.Items[2].NumberAt(0);
+    Period:=D.Items[0].DataToString(0);
+    Category:=D.Items[1].DataToString(0);
     Check(Composer.DrillDown,'Sales detail');
-    try
-      Composer.WebLayout('_sample_AdventureWorksDW');
-      Check(False,'Do not silently drop detail filters');
-    except
-      on E:EArgumentException do ;
-    end;
+    Layout:=TNetEncoding.URL.Decode(Composer.WebLayout('_sample_AdventureWorksDW'));
+    Check((Length(Layout.Split(['calendarpath='+Period+'&']))=3) and
+      (Length(Layout.Split(['EnglishProductCategoryName']))=5) and
+      (Length(Layout.Split([Category]))=3),'Chart and table keep year and category');
     D:=Composer.Data;
     Total:=0;
     for R:=0 to D.Count-1 do Total:=Total+D.Items[1].NumberAt(R);
     Check(Abs(Total-Selected)<0.0001,'Quarter total '+FloatToStr(Total));
-    Composer.DrillUp;
+    Period:=Period+'/'+IntToStr(D.Items[0].Int32Data[0]);
+    Check(Composer.DrillDown,'Month detail');
+    Check(Pos('calendarpath='+Period+'&',Composer.WebLayout('_sample_AdventureWorksDW'))>0,
+      'Keep year and quarter');
+    Check(Composer.DrillUp and
+      (TNetEncoding.URL.Decode(Composer.WebLayout('_sample_AdventureWorksDW'))=Layout),
+      'Restore quarter layout');
+    Check(Composer.DrillUp and (Pos('calendarpath=',Composer.WebLayout('_sample_AdventureWorksDW'))=0),
+      'Restore root layout');
     Choose(Composer.SeriesBox,'None');
     Check(Composer.Data.Items.Count=2,'Remove series');
   end;
@@ -427,6 +436,7 @@ begin
       {$ENDIF}
       Check(Composer.DrillDown,'Down again');
       Check(Composer.DrillDown and (Composer.DrillLevel=2),'Second level');
+      Check(Pos('&filters=',Composer.WebLayout('Sales'))>0,'Nested layout filters');
       Composer.DrillReset;
       Check((Composer.DrillLevel=0) and not Composer.DrillUp,'Reset');
       Total:=SummaryTotal;

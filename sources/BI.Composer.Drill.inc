@@ -217,22 +217,24 @@ begin
     FExploration.Query.Measures[0].Aggregate,FExploration.Query.Dimensions[0].DatePart=TDateTimePart.Year);
 end;
 
-// Export only the root: drill predicates are not yet part of the layout format.
 function TBIComposer.WebLayout(const Folder,UserID:string):string;
 var Plan:TBIVisual;
     Path:string;
     Choice:TBIMeasureChoice;
 begin
-  if (FExploration=nil) or (DrillLevel<>0) then
-    raise EArgumentException.Create('Explore a table and return to the root before exporting');
+  if FExploration=nil then
+    raise EArgumentException.Create('Explore a table before exporting');
   Choice:=FChoices[FMeasureBox.ItemIndex];
   if Choice.Formula<>'' then
     raise EArgumentException.Create('Calculated measures cannot be exported yet');
   Plan:=CurrentVisual;
-  if FSummaryPlot<>nil then Plan.Style:=FSummaryPlot.Style;
   Path:=Folder;
   if (FTableBox<>nil) or (Choice.Fact<>FExploreTable) then Path:=Path+'|'+Choice.Fact.Name;
-  result:=TBIWebLayout.FromVisual(Path,UserID,Plan);
+  if DrillLevel>0 then
+    Plan:=Analyzer.Visual(Plan.Axis,nil,Plan.Measure,Plan.Aggregate,Plan.ByYear);
+  if (FSummaryPlot<>nil) and (FSummaryPlot.Style in Plan.Available) then
+    Plan.Style:=FSummaryPlot.Style;
+  result:=TBIWebLayout.FromVisual(Path,UserID,Plan,nil,FExploration);
 end;
 
 procedure TBIComposer.LoadStyles;

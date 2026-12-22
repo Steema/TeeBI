@@ -5,6 +5,12 @@ interface
 uses BI.Arrays, BI.DataItem, BI.Query, BI.DataSource, BI.Expression;
 
 type
+  TBIDrillKey=record
+    Field,Values:TDataItem;
+    Row:TInteger;
+    Part:TDateTimePart;
+  end;
+
   // Source tables must remain alive and unchanged throughout the session.
   // The direct root is borrowed. The session owns all calculated views.
   TBIDrill=class
@@ -16,6 +22,7 @@ type
         Source:TDataItem;
         Rows:TCursorIndex;
         CalendarYear:Integer;
+        ParentRow:TInteger;
       end;
     var
       FLevels:array of TLevel;
@@ -65,6 +72,7 @@ type
                      const ANext:TDataItem):TDataItem;
     property SeriesField:TDataItem read FSeriesField;
     class procedure ApplyCalendarPath(const Q:TBIQuery; const Path:array of Integer); static;
+    function SelectedKeys:TArray<TBIDrillKey>;
     function NextDatePart:TDateTimePart;
     function Level:Integer;
     function CanUp:Boolean;
@@ -367,6 +375,31 @@ begin
     TDateTimePart.Month: result:=TDateTimePart.DayOfMonth;
   else
     result:=TDateTimePart.None;
+  end;
+end;
+
+// Borrow the original cells, including the series removed from the child query.
+function TBIDrill.SelectedKeys:TArray<TBIDrillKey>;
+var L,I,Col,N:Integer;
+    Q:TBIQuery;
+begin
+  result:=nil;
+  for L:=0 to Level-1 do
+  begin
+    Q:=FLevels[L].Query;
+    if Q=nil then raise EArgumentException.Create('Expected a query drill');
+    Col:=0;
+    for I:=0 to Q.Dimensions.Count-1 do
+      if Q.Dimensions[I].Enabled then
+      begin
+        N:=Length(result);
+        SetLength(result,N+1);
+        result[N].Field:=Q.Dimensions[I].Data;
+        result[N].Values:=FLevels[L].Data.Items[Col];
+        result[N].Row:=FLevels[L+1].ParentRow;
+        result[N].Part:=Q.Dimensions[I].DatePart;
+        Inc(Col);
+      end;
   end;
 end;
 
@@ -877,6 +910,7 @@ begin
        Year:=Data.Items[0].Int32Data[ARow];
     Push(Q);
     FLevels[Level].CalendarYear:=Year;
+    FLevels[Level].ParentRow:=ARow;
   except
     Q.Free;
     raise;
