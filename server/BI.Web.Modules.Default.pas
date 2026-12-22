@@ -1527,6 +1527,8 @@ class function TDataTree.AsJSON(const AData: TDataItem): String;
     result:=TJSONObject.Create;
     try
       result.AddPair('name',CleanName(Node.Name));
+      if TDataItemAccess(Node).HasMaster then
+         result.AddPair('master',TJSONTrue.Create);
 
       if Node.Items.Count>0 then
       begin
