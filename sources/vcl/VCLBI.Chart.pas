@@ -180,6 +180,7 @@ type
     procedure ChangeSeries2D(const AClass:TChartSeriesClass;
                              const AHorizontal,ALinePointer:Boolean);
 
+    procedure ApplyAutoLegend;
     procedure ApplyAutoColors(const Axis:TDataItem=nil);
 
     property Series2D:TChartSeriesClass read GetSeries2D write SetSeries2D;
@@ -2507,6 +2508,7 @@ begin
 
   InitAllSeries;
   ApplyAutoColors;
+  ApplyAutoLegend;
 
   FinishViewDimensions;
 end;

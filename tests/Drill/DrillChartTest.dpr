@@ -2,7 +2,7 @@ program DrillChartTest;
 {$IFDEF TESTFMX}{$APPTYPE CONSOLE}{$ELSE}{$APPTYPE GUI}{$ENDIF}
 uses System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Gridify, BI.Analyzer, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
 {$IFDEF TESTFMX}
-  DrillHostFMX in 'DrillHostFMX.pas' {ComposerHost}, FMX.ListBox, FMXBI.Visualizer, FMXBI.Visualizer.Chart, FMX.Forms, FMXTee.Engine, FMXTee.Series, FMXBI.Chart.Plugin, FMXBI.Chart;
+  DrillHostFMX in 'DrillHostFMX.pas' {ComposerHost}, FMX.ListBox, FMXBI.Visualizer, FMXBI.Visualizer.Chart, FMX.Forms, FMXTee.Engine, FMXTee.Series.Surface, FMXTee.Series, FMXBI.Chart.Plugin, FMXBI.Chart;
 {$ELSE}
   VCLTee.TeeSurfa, Vcl.StdCtrls, VCLBI.Visualizer, VCLBI.Visualizer.Chart, Winapi.Windows, Winapi.Messages, Vcl.Controls, DrillHost in 'DrillHost.pas' {ComposerHost}, DrillChartForm in 'DrillChartForm.pas' {DrillForm}, Vcl.Forms, VCLTee.TeEngine, VCLTee.Series, VCLBI.Chart.Plugin, VCLBI.Chart;
 {$ENDIF}
@@ -474,6 +474,41 @@ begin
   end;
 end;
 
+procedure CheckAutoLegend;
+var C:TTestChart;
+    Palette:TSurfaceSeries;
+    S:TChartSeries;
+    I:Integer;
+begin
+  C:=TTestChart.Create(nil);
+  try
+    S:=C.Chart.AddSeries(TLineSeries);
+    for I:=1 to 100 do S.Add(I);
+    C.Chart.Legend.Visible:=True;
+    C.Options.ApplyAutoLegend;
+    Check(C.Chart.Legend.Visible,'Legend at 100');
+    S.Add(101);
+    C.Options.ApplyAutoLegend;
+    Check(not C.Chart.Legend.Visible,'Legend above 100');
+    S.Active:=False;
+    Palette:=C.Chart.AddSeries(TSurfaceSeries) as TSurfaceSeries;
+    Palette.UsePalette:=True;
+    for I:=0 to 120 do Palette.AddXYZ(I mod 11,I,I div 11);
+    Palette.CreateDefaultPalette(8);
+    Check((Palette.CountLegendItems>0) and (Palette.CountLegendItems<100),'Small palette');
+    C.Chart.Legend.Visible:=True;
+    C.Options.ApplyAutoLegend;
+    Check(C.Chart.Legend.Visible,'Keep short palette for dense surface');
+    S.Active:=True;
+    C.Options.Legend:=TBIChartLegend.Show;
+    C.Options.ApplyAutoLegend;
+    Check(C.Chart.Legend.Visible,'Explicit legend');
+  finally
+    C.Free;
+  end;
+  Log('OK  automatic legend');
+end;
+
 procedure CheckPivotSeries(const Kind:TDataKind);
 var Source,Pivot,Measure:TDataItem;
     Items:TChartSeriesArray;
@@ -666,6 +701,7 @@ begin
       Exit;
     end;
     {$ENDIF}
+    CheckAutoLegend;
     CheckPivotSeries(dkInt32);
     CheckPivotSeries(dkText);
     CheckPivotSeries(dkDateTime);

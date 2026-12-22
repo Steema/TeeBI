@@ -8,6 +8,22 @@ begin
      Series.ValueColor[Point]:=Round(Value){$IFDEF FMX} or $FF000000{$ENDIF};
 end;
 
+procedure TBIChartOptions.ApplyAutoLegend;
+const MaxItems=100;
+var Series:TChartSeries;
+begin
+  if (FLegend<>TBIChartLegend.Automatic) or not IChart.Chart.Legend.Visible then Exit;
+
+  for Series in IChart.Chart.SeriesList do
+      if Series.Active and Series.CanShowInLegend and (Series.Count>MaxItems) and
+         (Series.CountLegendItems>MaxItems) then
+      begin
+        // Palette series can describe many points with just a few entries.
+        IChart.Chart.Legend.Hide;
+        Exit;
+      end;
+end;
+
 // Only style ordinary bars and points. Other series own their color semantics.
 procedure TBIChartOptions.ApplyAutoColors(const Axis:TDataItem);
 
