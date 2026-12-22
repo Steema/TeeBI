@@ -116,7 +116,7 @@ uses
   {$ENDIF}
 
   BI.Languages.English, BI.Info, BI.UI, BI.Query,
-  BI.Persist, BI.Expressions, BI.SQL, BI.Html, BI.Web.Html, BI.Web.Drill, BI.Web.Dimensions;
+  BI.Persist, BI.Expressions, BI.SQL, BI.Html, BI.Web.Html, BI.Web.Drill, BI.Web.Dimensions, BI.Drill;
 
 { TDefaultModule }
 
@@ -814,6 +814,16 @@ var T1 : TStopwatch;
 
         tmpBI.RemoveMissing.Rows:=Params.Values['filters']<>'';
         tmpBI.RemoveMissing.Columns:=Params.Values['filters']<>'';
+
+        if Params.Values['calendarpath']<>'' then
+        begin
+          var Parts:=Params.Values['calendarpath'].Split(['/']);
+          if Length(Parts)>3 then raise EArgumentException.Create('Invalid calendar path');
+          var Calendar:TArray<Integer>;
+          SetLength(Calendar,Length(Parts));
+          for var I:=0 to High(Parts) do Calendar[I]:=StrToInt(Parts[I]);
+          TBIDrill.ApplyCalendarPath(tmpBI,Calendar);
+        end;
 
         if (Format<>'') and (SameText(Format,'.auto') or SameText(Format,'.svg') or
            (Params.Values['dimpath']<>'') or (Params.Values['dimpick']<>'')) and

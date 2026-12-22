@@ -64,6 +64,7 @@ type
     function Preview(const ADimension:TDataItem; const ARow:TInteger;
                      const ANext:TDataItem):TDataItem;
     property SeriesField:TDataItem read FSeriesField;
+    class procedure ApplyCalendarPath(const Q:TBIQuery; const Path:array of Integer); static;
     function NextDatePart:TDateTimePart;
     function Level:Integer;
     function CanUp:Boolean;
@@ -732,6 +733,49 @@ begin
     TLogicalOperand.&And,
     TLogicalExpression.Create(TDataItemExpression.Create(Field),
       TLogicalOperand.Lower,TDateTimeExpression.Create(Limit)));
+end;
+
+// Keep the series dimension when drilling a calendar pivot. The deepest
+// period defines the complete half-open range, including its parent year.
+class procedure TBIDrill.ApplyCalendarPath(const Q:TBIQuery; const Path:array of Integer);
+var Part:TDateTimePart;
+    Selected,Key:TExpression;
+begin
+  if Length(Path)=0 then Exit;
+  if (Length(Path)>3) or (Q.Dimensions.Count=0) or
+     (Q.Dimensions[0].DatePart<>TDateTimePart.Year) or
+     (Path[0]<1) or (Path[0]>9998) then
+    raise EArgumentException.Create('Invalid calendar path');
+
+  Part:=TDateTimePart.Year;
+  if Length(Path)>1 then
+  begin
+    if (Path[1]<1) or (Path[1]>4) then
+      raise EArgumentException.Create('Invalid quarter');
+    Part:=FinerPart(Part);
+  end;
+  if Length(Path)>2 then
+  begin
+    if (Path[2]<1) or (Path[2]>12) or ((Path[2]-1) div 3+1<>Path[1]) then
+      raise EArgumentException.Create('Invalid month');
+    Part:=FinerPart(Part);
+  end;
+
+  Selected:=Q.Filter.Filter;
+  try
+    Key:=PeriodFilter(Q.Dimensions[0].Data,Part,Path[0],Path[High(Path)]);
+    if Selected=nil then Selected:=Key
+    else Selected:=TLogicalExpression.Create(Selected,TLogicalOperand.&And,Key);
+    Q.Filter.Clear;
+    Q.Filter.Enabled:=True;
+    TFilterAccess(Q.Filter).ICustom:=Selected;
+    Selected:=nil;
+    Q.Dimensions[0].DatePart:=FinerPart(Part);
+    Q.RemoveMissing.Rows:=True;
+    Q.RemoveMissing.Columns:=True;
+  finally
+    Selected.Free;
+  end;
 end;
 
 function TBIDrill.NextQuery(const ADimension:TDataItem; const ARow:TInteger;

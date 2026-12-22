@@ -633,7 +633,11 @@ procedure TBIJSONExport.EmitRow(const AIndex:TInteger; const Items:TDataArray; c
        result:=AsBoolean(AItem)
     else
     begin
-      result:=DataToString(AItem,AIndex);
+      // Calendar captions such as Q1 are display text, not JSON numbers.
+      if AItem.Kind=dkInt32 then
+         result:=IntToStr(AItem.Int32Data[AIndex])
+      else
+         result:=DataToString(AItem,AIndex);
 
       if AItem.Kind=TDataKind.dkText then
          result:=Escape(result);
