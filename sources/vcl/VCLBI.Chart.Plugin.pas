@@ -184,7 +184,7 @@ type
 implementation
 
 uses
-  System.SysUtils,
+  BI.Gridify, System.SysUtils,
 
   {$IFDEF TEEPRO}
   {$IFDEF FMX}
@@ -742,8 +742,48 @@ var
     raise EBIException.Create('Error: Cannot determine Series class from DataItem');
   end;
 
+  procedure FillPivotSeries(const S:TChartSeries; const Axis,Values:TDataItem);
+  var Row:TInteger;
+  begin
+    S.Title:=Values.Name;
+    if Axis.Kind=dkText then
+    begin
+      AddNullsText(S,Axis.TextData);
+      InitNotMandatory(S,Axis.Count);
+    end
+    else
+    begin
+      CopyData(S.NotMandatoryValueList,Axis);
+      S.NotMandatoryValueList.DateTime:=Axis.Kind=dkDateTime;
+    end;
+    CopyData(S.MandatoryValueList,Values);
+    for Row:=0 to Axis.Count-1 do
+        if Axis.Missing[Row] or Values.Missing[Row] then S.SetNull(Row,True)
+        else if Axis.Kind=dkText then S.SetNull(Row,False);
+  end;
+
 var tmp : TChartSeries;
+    Columns:TDataArray;
+    I:Integer;
 begin
+  Columns:=TGridify.PivotColumns(AData);
+  if Columns<>nil then
+  begin
+    if MaxSeries=1 then SetLength(result,1)
+    else SetLength(result,Columns.Count);
+    try
+      for I:=0 to High(result) do
+      begin
+        result[I]:=DoCreateSeries(2);
+        FillPivotSeries(result[I],AData[0],Columns[I]);
+      end;
+    except
+      for I:=0 to High(result) do result[I].Free;
+      raise;
+    end;
+    Exit;
+  end;
+
   tmpNum:=NumericItemsOf(AData);
 
   tmp:=DoCreateSeries(tmpNum);

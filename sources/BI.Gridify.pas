@@ -68,6 +68,10 @@ type
      ACol / ACols = Fields that will be used at top side (horizontal direction)
     }
 
+    // Borrow numeric leaf columns aligned with a single pivot row axis.
+    // Returns nil for flat tables and unrelated nested datasets.
+    class function PivotColumns(const Fields:TDataArray):TDataArray; static;
+
     // ADest is the target TDataItem that will contain the "gridify" output
     class procedure Calculate(const ADest:TDataItem;
                               const AValue:TDataItem;
@@ -90,6 +94,41 @@ uses
   BI.Arrays, BI.Summary;
 
 { TDataGrid }
+
+class function TGridify.PivotColumns(const Fields:TDataArray):TDataArray;
+var Axis:TDataItem;
+    Columns:TDataArray;
+
+  function Collect(const Item:TDataItem):Boolean;
+  var I:Integer;
+  begin
+    result:=Item.Count=Axis.Count;
+    if not result then Exit;
+
+    if Item.AsTable then
+    begin
+      if Item.Items.Count=0 then Exit(False);
+      for I:=0 to Item.Items.Count-1 do
+          if not Collect(Item.Items[I]) then Exit(False);
+    end
+    else
+    begin
+      result:=Item.Kind.IsNumeric;
+      if result then Columns.Add(Item);
+    end;
+  end;
+
+var I:Integer;
+begin
+  result:=nil;
+  if Fields.Count<2 then Exit;
+  Axis:=Fields[0];
+  if not (Axis.Kind.IsNumeric or (Axis.Kind in [dkDateTime,dkText])) then Exit;
+  Columns:=nil;
+  for I:=1 to Fields.Count-1 do
+      if not Fields[I].AsTable or not Collect(Fields[I]) then Exit;
+  result:=Columns;
+end;
 
 class procedure TGridify.Calculate(const ADest:TDataItem;
                                    const AValue:TDataItem;

@@ -1,6 +1,6 @@
 program DrillChartTest;
 {$IFDEF TESTFMX}{$APPTYPE CONSOLE}{$ELSE}{$APPTYPE GUI}{$ENDIF}
-uses System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Analyzer, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
+uses System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Gridify, BI.Analyzer, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
 {$IFDEF TESTFMX}
   DrillHostFMX in 'DrillHostFMX.pas' {ComposerHost}, FMX.ListBox, FMXBI.Visualizer, FMXBI.Visualizer.Chart, FMX.Forms, FMXTee.Engine, FMXTee.Series, FMXBI.Chart.Plugin, FMXBI.Chart;
 {$ELSE}
@@ -474,6 +474,75 @@ begin
   end;
 end;
 
+procedure CheckPivotSeries(const Kind:TDataKind);
+var Source,Pivot,Measure:TDataItem;
+    Items:TChartSeriesArray;
+    First:TChartSeries;
+    I:Integer;
+
+  procedure AddPoint(const Year:Word; const Person:String; const Amount:Integer);
+  begin
+    case Kind of
+      dkText: Source.Append([IntToStr(Year),Person,Amount]);
+      dkDateTime: Source.Append([EncodeDate(Year,1,1),Person,Amount]);
+    else Source.Append([Integer(Year),Person,Amount]);
+    end;
+  end;
+
+begin
+  Source:=TDataItem.Create(True);
+  try
+    Source.Items.Add('Period',Kind);
+    Source.Items.Add('Person',dkText);
+    Source.Items.Add('Amount',dkInt32);
+    AddPoint(2023,'Angela',10);
+    AddPoint(2023,'Mike',30);
+    AddPoint(2024,'Angela',20);
+    AddPoint(2024,'Claire',40);
+    AddPoint(2024,'Mike',60);
+    Pivot:=TGridify.From(Source,'Amount','Period','Person');
+    try
+      Measure:=Pivot.Items[1];
+      Items:=TChartData.From(Pivot,TLineSeries,nil);
+      try
+        Check(Length(Items)=3,'#19 one series per pivot column');
+        for I:=0 to High(Items) do
+        begin
+          Check(Items[I] is TLineSeries,'#19 series class');
+          Check((Items[I].Count=2) and not Items[I].IsNull(1),'#19 second point');
+          case Kind of
+            dkText: Check((Items[I].Labels[0]='2023') and (Items[I].Labels[1]='2024'),'#19 labels');
+            dkDateTime: Check(Items[I].XValues.DateTime and
+                              (Items[I].XValue[0]=EncodeDate(2023,1,1)) and
+                              (Items[I].XValue[1]=EncodeDate(2024,1,1)),'#19 dates');
+          else Check((Items[I].XValue[0]=2023) and (Items[I].XValue[1]=2024),'#19 years');
+          end;
+          if Items[I].Title='Claire' then
+             Check(Items[I].IsNull(0) and (Items[I].YValue[1]=40),'#19 missing cell')
+          else if Items[I].Title='Angela' then
+             Check(Items[I].YValue[0]=10,'#19 Angela')
+          else Check((Items[I].Title='Mike') and (Items[I].YValue[1]=60),'#19 Mike');
+        end;
+
+        First:=TChartData.From(Pivot,TComponent(nil),TLineSeries);
+        try
+          Check((First.Title=Items[0].Title) and (First.XValue[1]=Items[0].XValue[1]),'#19 single series');
+        finally
+          First.Free;
+        end;
+        Check((Pivot.Items.Count=2) and (Pivot.Items[1]=Measure) and
+              (Measure.Items[0].Items.Count=3),'#19 pivot structure preserved');
+      finally
+        for I:=0 to High(Items) do Items[I].Free;
+      end;
+    finally
+      Pivot.Free;
+    end;
+  finally
+    Source.Free;
+  end;
+end;
+
 procedure Test;
 var D,L,V,G,Dates,Years,Colors:TDataItem;
     C:TTestChart;
@@ -597,6 +666,10 @@ begin
       Exit;
     end;
     {$ENDIF}
+    CheckPivotSeries(dkInt32);
+    CheckPivotSeries(dkText);
+    CheckPivotSeries(dkDateTime);
+    Log('OK  #19 nested pivot series');
     Test;
     CheckComposer;
     {$IFNDEF TESTFMX}
