@@ -41,6 +41,8 @@ type
     tmpCurrent : TInteger;
 
     PendingGuess : Boolean;
+    PaddingDelimiter : Char;
+    PaddingColumns : Integer;
 
     Data : TDataItem;
     Start : TInteger;
@@ -692,7 +694,36 @@ procedure TBICSV.RowByRow(const AString:String; var ARow:TInteger);
     end;
   end;
 
+var Leading:Integer;
 begin
+  // Spreadsheet exports can start with empty rows and columns. Only infer
+  // padding in automatic mode, before the first populated record.
+  if not Header.Detected and (Header.Headers=TTextHeaders.Auto) and
+     (Header.DefaultCount=1) and (Delimiter=AutomaticDelimiter) and
+     (AString<>'') and CharInSet(AString[1],[',',';']) then
+  begin
+    Leading:=1;
+    while (Leading<Length(AString)) and (AString[Leading+1]=AString[1]) do
+      Inc(Leading);
+    if Leading=Length(AString) then
+    begin
+      ARow:=-1;
+      PaddingDelimiter:=AString[1];
+      PaddingColumns:=Length(AString);
+      Exit;
+    end;
+  end;
+
+  // Keep an untitled column if any subsequent row contains a value in it.
+  if PaddingColumns>0 then
+  begin
+    Leading:=0;
+    while (Leading<PaddingColumns) and (Leading<Length(AString)) and
+          (AString[Leading+1]=PaddingDelimiter) do
+      Inc(Leading);
+    PaddingColumns:=Leading;
+  end;
+
   if Header.Detected then
      DoImportLine
   else
@@ -704,7 +735,7 @@ begin
     end
     else
     begin
-      if Header.Count=tmpCurrent+1 then
+      if (PaddingDelimiter<>#0) or (Header.Count=tmpCurrent+1) then
          Header.Detected:=GuessHeaders(AString);
     end;
 
@@ -743,6 +774,8 @@ begin
 
   DecimalDetected:=False;
   Header.Detected:=False;
+  PaddingDelimiter:=#0;
+  PaddingColumns:=0;
 
   Header.DefaultCount:=Header.Count;
 
@@ -752,8 +785,17 @@ begin
 end;
 
 function TBICSV.FinishRowByRow(const ACount:TInteger):TDataArray;
+var Col:TDataItem;
 begin
   Data.Resize(ACount);
+  if PaddingDelimiter=Delimiter then
+    while (PaddingColumns>0) and (FItems.Count>1) do
+    begin
+      Col:=FItems[0];
+      FItems.Delete(Col);
+      Col.Free;
+      Dec(PaddingColumns);
+    end;
   Data.History.Times.LoadingData:=t1.ElapsedMilliseconds;
 
   SetLength(result,1);

@@ -1,6 +1,6 @@
 program DrillChartTest;
 {$IFDEF TESTFMX}{$APPTYPE CONSOLE}{$ELSE}{$APPTYPE GUI}{$ENDIF}
-uses BI.GIS, System.NetEncoding, System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Gridify, BI.Analyzer, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
+uses System.Zip, BI.Excel.XLSX, BI.CSV, BI.GIS, System.NetEncoding, System.SysUtils, System.Classes, DrillGeo, DrillSamples, BI.Web.Layout, BI.Gridify, BI.Analyzer, BI.Arrays, BI.DataItem, BI.DataSource, BI.DataSet, BI.Summary, BI.Expression,
 {$IFDEF TESTFMX}
   FMXTee.Series.World, DrillHostFMX in 'DrillHostFMX.pas' {ComposerHost}, FMX.ListBox, FMXBI.Visualizer, FMXBI.Visualizer.Chart, FMX.Forms, FMXTee.Canvas.SVG, FMXTee.Engine, FMXTee.Series.Surface, FMXTee.Series, FMXBI.Chart.Plugin, FMXBI.Chart;
 {$ELSE}
@@ -498,6 +498,109 @@ begin
   end;
 end;
 
+procedure CheckWorkbook;
+var Stream:TMemoryStream;
+    Zip:TZipFile;
+    Reader:TBIExcelXLSX;
+    D:TDataItem;
+
+  procedure Part(const Path,Text:string);
+  var Bytes:TBytesStream;
+  begin
+    Bytes:=TBytesStream.Create(TEncoding.UTF8.GetBytes(Text));
+    try
+      Zip.Add(Bytes,'xl/'+Path);
+    finally
+      Bytes.Free;
+    end;
+  end;
+
+begin
+  Stream:=TMemoryStream.Create;
+  try
+    Zip:=TZipFile.Create;
+    try
+      Zip.Open(Stream,zmWrite);
+      Part('workbook.xml','<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'+
+        '<sheets><sheet name="Blocks" r:id="r2"/><sheet name="Sales" r:id="r1"/></sheets></workbook>');
+      Part('_rels/workbook.xml.rels','<Relationships>'+
+        '<Relationship Id="r1" Type="test/worksheet" Target="/xl/worksheets/sales.xml"/>'+
+        '<Relationship Id="r2" Type="test/worksheet" Target="worksheets/blocks.xml"/></Relationships>');
+      Part('sharedStrings.xml','<sst><si><r><t>Pr</t></r><r><t>ice</t></r></si></sst>');
+      Part('styles.xml','<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>');
+      Part('worksheets/blocks.xml','<worksheet><sheetData>'+
+        '<row r="3"><c r="B3" t="s"><v>0</v></c><c r="C3" s="1"/><c r="D3" t="inlineStr"><is><t>Flag</t></is></c></row>'+
+        '<row r="4"><c r="B4"><v>123</v></c><c r="D4" t="b"><v>1</v></c></row>'+
+        '<row r="19"><c r="A19"><v>23</v></c></row></sheetData></worksheet>');
+      Part('worksheets/sales.xml','<worksheet><sheetData>'+
+        '<row r="3"><c r="A3" t="inlineStr"><is><t>Day</t></is></c></row>'+
+        '<row r="4"><c r="A4" s="1"><f>TODAY()</f><v>46378</v></c></row></sheetData></worksheet>');
+      Zip.Close;
+    finally
+      Zip.Free;
+    end;
+    Stream.Position:=0;
+    Reader:=TBIExcelXLSX.Create;
+    try
+      D:=Reader.ImportStream('test.xlsx',Stream).ToItem;
+      try
+        Check((D.Items.Count=2) and (D.Items[0].Name='Blocks'),'XLSX sheet order');
+        Check(D['Blocks'].Items.Count=3,'XLSX separate tables');
+        Check(D['Blocks']['B3']['Price'].DoubleData[0]=123,'XLSX shared strings');
+        Check(D['Blocks']['D3']['Flag'].BooleanData[0],'XLSX Boolean');
+        Check(D['Blocks']['A19']['A'].DoubleData[0]=23,'XLSX numeric first row');
+        Check(D['Sales']['Day'].DateTimeData[0]=46378,'XLSX cached date');
+      finally
+        D.Free;
+      end;
+    finally
+      Reader.Free;
+    end;
+  finally
+    Stream.Free;
+  end;
+  Log('OK  XLSX workbook');
+end;
+
+procedure CheckSheetCSV;
+var CSV:TBICSV;
+    D:TDataItem;
+    C:TTestChart;
+begin
+  CSV:=TBICSV.Create;
+  try
+    D:=CSV.ImportText(',,'#10',,'#10',Name,Value'#10',One,123'#10',Two,456');
+    try
+      Check((D.Count=2) and (D.Items.Count=2),'CSV sheet margins');
+      Check((D['Name'].TextData[0]='One') and (D['Value'].DataToString(1)='456'),'CSV sheet values');
+      C:=TTestChart.Create(nil);
+      try
+        C.Fill(D.Items.AsArray);
+        Check((C.Chart.SeriesCount=1) and (C.Chart[0].Count=2),'CSV sheet chart');
+      finally
+        C.Free;
+      end;
+    finally
+      D.Free;
+    end;
+  finally
+    CSV.Free;
+  end;
+
+  CSV:=TBICSV.Create;
+  try
+    D:=CSV.ImportText(',,'#10',Name,Value'#10',One,123'#10'X,Two,456');
+    try
+      Check((D.Items.Count=3) and (D.Items[0].DataToString(1)='X'),'Keep untitled CSV column');
+    finally
+      D.Free;
+    end;
+  finally
+    CSV.Free;
+  end;
+  Log('OK  CSV sheet');
+end;
+
 procedure CheckPointMap;
 var C:TTestChart;
     Host:TForm;
@@ -837,6 +940,8 @@ begin
       Exit;
     end;
     {$ENDIF}
+    CheckWorkbook;
+    CheckSheetCSV;
     CheckPointMap;
     CheckAutoAxes;
     CheckAutoLegend;

@@ -32,6 +32,7 @@ uses
   System.IOUtils,
   BI.UI,
   BI.CSV,
+  BI.Excel.XLSX,
   BI.Markdown,
   BI.Html,
   BI.JSON,

@@ -602,8 +602,11 @@ begin
   result:=S;
 
   for t:=1 to Length(result) do
-      if Ord(result[t])<$1F then
+      if Ord(result[t])<=$1F then
          result[t]:=' ';
+
+  result:=StringReplace(result,'\','\\',[rfReplaceAll]);
+  result:=StringReplace(result,'"','\"',[rfReplaceAll]);
 end;
 
 class function TBIJSONExport.FileFilter: TFileFilters;
@@ -656,6 +659,8 @@ procedure TBIJSONExport.EmitRow(const AIndex:TInteger; const Items:TDataArray; c
 
   procedure EmitTable(const AItem:TDataItem);
   var tmpData : TDataArray;
+      Row:TLoopInteger;
+      Field:TDataItem;
   begin
     if AItem is TDetailData then
     begin
@@ -667,6 +672,20 @@ procedure TBIJSONExport.EmitRow(const AIndex:TInteger; const Items:TDataArray; c
     else
     if TDataAccess(AItem).HasMaster then
        EmitDetail(AItem,TDataAccess(AItem).IMaster.GetIndex(AItem,AIndex),AItems,Indent+Tab)
+    else if (AItem.Parent<>nil) and not AItem.Parent.AsTable then
+    begin
+      // Independent tables outside the cursor can still have deferred columns.
+      AItem.Load;
+      for Field in AItem.Items.AsArray do
+        if Field.Kind<>dkUnknown then Field.Load;
+      AItems.Add(Indent+Tab+'[');
+      for Row:=0 to AItem.Count-1 do
+      begin
+        if Row>0 then AItems.Add(Indent+Tab+Tab+',');
+        EmitRow(Row,AItem.Items.AsArray,AItems,Indent+Tab+Tab);
+      end;
+      AItems.Add(Indent+Tab+']');
+    end
     else
        EmitRow(AIndex,AItem.Items.AsArray,AItems,Indent+Tab);
   end;
@@ -698,11 +717,9 @@ begin
     else
     if Col.Kind=TDataKind.dkUnknown then
     begin
-      //AItems.Add(tmpName+' [');
-
+      AItems.Add(tmpName);
       EmitItems(Col);
-
-      //AItems.Add(Indent+Tab+'],');
+      if t<H then AItems.Add(Indent+Tab+',');
     end
     else
     begin
@@ -751,7 +768,11 @@ begin
     IItems[IItems.Count-1]:=tmpLast+',';
   end;
 
-  EmitRow(AIndex,Items,IItems,Tab);
+  if (Items.Count=1) and (Items[0].Name='') and (Items[0].Kind=dkUnknown) and
+     not Items[0].AsTable then
+    EmitRow(AIndex,Items[0].Items.AsArray,IItems,Tab)
+  else
+    EmitRow(AIndex,Items,IItems,Tab);
 end;
 
 class function TBIJSONExport.AsString(const AData: TDataItem;

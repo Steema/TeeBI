@@ -20,7 +20,10 @@ uses
 type
   EExcelException=class(EBIException);
 
-  TBIExcelXLSX=class(TBITextSource)
+  TBIExcelXLSX=class(TBIFileSource)
+  protected
+    function DoImportFile(const FileName:string):TDataArray; override;
+    function DoImportStream(const AExtension:string; const AStream:TStream):TDataArray; override;
   public
     class function FileFilter: TFileFilters; override;
     class function Supports(const Extension:String):Boolean; override;
@@ -36,30 +39,7 @@ implementation
 
 uses
   System.Zip, System.Generics.Collections,
-  System.RegularExpressions, System.Math;
-
-function ConvertGoogleSheetUrlToXlsx(const AUrl: string): string;
-var
-  Match: TMatch;
-  DocId, Gid: string;
-begin
-  // Extracts the document ID from standard Google Sheets links:
-  // https://docs.google.com/spreadsheets/d/{ID}/edit...
-  Match := TRegEx.Match(AUrl, 'spreadsheets/d/([a-zA-Z0-9-_]+)');
-  if not Match.Success then
-    Exit(AUrl); // Assume it is already a direct .xlsx URL
-
-  DocId := Match.Groups[1].Value;
-  Result := Format('https://docs.google.com/spreadsheets/d/%s/export?format=xlsx', [DocId]);
-
-  // Preserve specific tab gid if present in the URL
-  Match := TRegEx.Match(AUrl, '[#&?]gid=([0-9]+)');
-  if Match.Success then
-  begin
-    Gid := Match.Groups[1].Value;
-    Result := Result + '&gid=' + Gid;
-  end;
-end;
+  System.RegularExpressions, System.Math, System.DateUtils;
 
 function ColNameToIndex(const ACellRef: string): Integer;
 var
@@ -71,7 +51,10 @@ begin
   begin
     Ch := UpCase(ACellRef[I]);
     if CharInSet(Ch, ['A'..'Z']) then
-      Result := Result * 26 + (Ord(Ch) - Ord('A') + 1)
+    begin
+      Result := Result * 26 + (Ord(Ch) - Ord('A') + 1);
+      if Result>16384 then Exit(-1);
+    end
     else
       Break;
   end;
@@ -94,6 +77,7 @@ begin
   begin
     AZip.Read(Index, Bytes);
     Result := TEncoding.UTF8.GetString(Bytes);
+    if (Result<>'') and (Result[1]=#$FEFF) then Delete(Result,1,1);
   end;
 end;
 
@@ -107,191 +91,6 @@ class function TBIExcelXLSX.Supports(const Extension:String):Boolean;
 begin
   result:=SameText(Extension,'.XLSX');
 end;
-
-(*
-function ParseSharedStrings(const AXmlText: string): TArray<string>;
-var
-  Doc: IXMLDocument;
-  Root, SiNode, TNode: IXMLNode;
-  I, J: Integer;
-  List: TList<string>;
-  Combined: string;
-begin
-  if AXmlText = '' then
-    Exit(nil);
-
-  List := TList<string>.Create;
-  try
-    Doc := LoadXMLData(AXmlText);
-    Root := Doc.DocumentElement;
-    for I := 0 to Root.ChildNodes.Count - 1 do
-    begin
-      SiNode := Root.ChildNodes[I];
-      if SiNode.LocalName = 'si' then
-      begin
-        Combined := '';
-        for J := 0 to SiNode.ChildNodes.Count - 1 do
-        begin
-          TNode := SiNode.ChildNodes[J];
-          if TNode.LocalName = 't' then
-            Combined := Combined + TNode.Text
-          else if (TNode.LocalName = 'r') and (TNode.ChildNodes.FindNode('t') <> nil) then
-            Combined := Combined + TNode.ChildNodes.FindNode('t').Text;
-        end;
-        List.Add(Combined);
-      end;
-    end;
-    Result := List.ToArray;
-  finally
-    List.Free;
-  end;
-end;
-
-function GetCellText(ACellNode: IXMLNode; const ASharedStrings: TArray<string>; out AIsString: Boolean): string;
-var
-  CellType: string;
-  VNode, IsNode, TNode: IXMLNode;
-  Idx: Integer;
-begin
-  Result := '';
-  AIsString := False;
-  CellType := VarToStr(ACellNode.Attributes['t']);
-
-  if CellType = 'inlineStr' then
-  begin
-    AIsString := True;
-    IsNode := ACellNode.ChildNodes.FindNode('is');
-    if IsNode <> nil then
-    begin
-      TNode := IsNode.ChildNodes.FindNode('t');
-      if TNode <> nil then
-        Result := TNode.Text;
-    end;
-  end
-  else
-  begin
-    VNode := ACellNode.ChildNodes.FindNode('v');
-    if VNode = nil then
-      Exit('');
-
-    if CellType = 's' then
-    begin
-      AIsString := True;
-      Idx := StrToIntDef(VNode.Text, -1);
-      if (Idx >= 0) and (Idx < Length(ASharedStrings)) then
-        Result := ASharedStrings[Idx];
-    end
-    else if CellType = 'str' then
-    begin
-      AIsString := True;
-      Result := VNode.Text;
-    end
-    else
-      Result := VNode.Text; // Numeric value
-  end;
-end;
-
-procedure ImportXlsxStream(AStream: TStream);
-var
-  Zip: TZipFile;
-  SharedStrings: TArray<string>;
-  SheetXml: string;
-  Doc: IXMLDocument;
-  SheetData, RowNode, CellNode: IXMLNode;
-  R, C, RowNum, ColIdx, SeriesIdx: Integer;
-  CellRef, CellVal, XLabel: string;
-  IsStr, HasXNum: Boolean;
-  XVal, YVal: Double;
-  FS: TFormatSettings;
-  SeriesMap: TDictionary<Integer, TChartSeries>;
-  Series: TChartSeries;
-begin
-  FS := TFormatSettings.Invariant;
-
-  Zip := TZipFile.Create;
-  SeriesMap := TDictionary<Integer, TChartSeries>.Create;
-  try
-    Zip.Open(AStream, zmRead);
-    SharedStrings := ParseSharedStrings(ReadZipEntryText(Zip, 'xl/sharedStrings.xml'));
-    SheetXml := ReadZipEntryText(Zip, 'xl/worksheets/sheet1.xml');
-    if SheetXml = '' then
-      raise Exception.Create('xl/worksheets/sheet1.xml not found in XLSX archive.');
-
-    Doc := LoadXMLData(SheetXml);
-    SheetData := Doc.DocumentElement.ChildNodes.FindNode('sheetData');
-    if SheetData = nil then
-      Exit;
-
-    for R := 0 to SheetData.ChildNodes.Count - 1 do
-    begin
-      RowNode := SheetData.ChildNodes[R];
-      if RowNode.LocalName <> 'row' then
-        Continue;
-
-      RowNum := StrToIntDef(VarToStr(RowNode.Attributes['r']), R + 1);
-
-      // Row 1: Create series and set titles from columns B..N
-      if RowNum = 1 then
-      begin
-        for C := 0 to RowNode.ChildNodes.Count - 1 do
-        begin
-          CellNode := RowNode.ChildNodes[C];
-          CellRef := VarToStr(CellNode.Attributes['r']);
-          ColIdx := ColNameToIndex(CellRef);
-          if ColIdx >= 1 then // Skip Col A (0)
-          begin
-            CellVal := GetCellText(CellNode, SharedStrings, IsStr);
-            Series := ASeriesClass.Create(AChart);
-            Series.Title := CellVal;
-            AChart.AddSeries(Series);
-            SeriesMap.Add(ColIdx, Series);
-          end;
-        end;
-        Continue;
-      end;
-
-      // Rows 2..N: Extract X (Col A) first, then Y values (Cols B..N)
-      HasXNum := False;
-      XVal := RowNum - 2;
-      XLabel := '';
-
-      for C := 0 to RowNode.ChildNodes.Count - 1 do
-      begin
-        CellNode := RowNode.ChildNodes[C];
-        ColIdx := ColNameToIndex(VarToStr(CellNode.Attributes['r']));
-        if ColIdx = 0 then
-        begin
-          CellVal := GetCellText(CellNode, SharedStrings, IsStr);
-          if not IsStr and TryStrToFloat(CellVal, XVal, FS) then
-            HasXNum := True
-          else
-            XLabel := CellVal;
-          Break;
-        end;
-      end;
-
-      for C := 0 to RowNode.ChildNodes.Count - 1 do
-      begin
-        CellNode := RowNode.ChildNodes[C];
-        ColIdx := ColNameToIndex(VarToStr(CellNode.Attributes['r']));
-        if (ColIdx >= 1) and SeriesMap.TryGetValue(ColIdx, Series) then
-        begin
-          CellVal := GetCellText(CellNode, SharedStrings, IsStr);
-          if (CellVal <> '') and TryStrToFloat(CellVal, YVal, FS) then
-          begin
-            if HasXNum then
-              Series.AddXY(XVal, YVal, XLabel)
-            else
-              Series.Add(YVal, XLabel);
-          end;
-        end;
-      end;
-    end;
-  finally
-    Zip.Free;
-  end;
-end;
-*)
 
 function EscapeXml(const S: String): String;
 begin
@@ -313,6 +112,472 @@ begin
     Modulo := (Dividend - 1) mod 26;
     Result := Chr(65 + Modulo) + Result;
     Dividend := (Dividend - Modulo) div 26;
+  end;
+end;
+
+type
+  TSheetCellKind=(scText,scNumber,scBoolean,scDate);
+  TSheetCell=record
+    Row,Col:Integer;
+    Text:string;
+    Kind:TSheetCellKind;
+    Number:Double;
+  end;
+  TSheetBlocks=TArray<TArray<TSheetCell>>;
+
+  TXlsxReader=class
+  private
+    Zip:TZipFile;
+    Strings:TList<string>;
+    Dates:TList<Boolean>;
+    Date1904:Boolean;
+    Remaining:Int64;
+    function Parse(const Path:string):TXmlEngine;
+    procedure ReadStrings;
+    procedure ReadStyles;
+    function ReadSheet(const Path:string):TSheetBlocks;
+    function ReadCell(XML:TXmlEngine; var Cell:TSheetCell):Boolean;
+  public
+    constructor Create(Stream:TStream);
+    destructor Destroy; override;
+    procedure Read(const OnSheet:TProc<string,TSheetBlocks>);
+  end;
+
+constructor TXlsxReader.Create(Stream:TStream);
+begin
+  inherited Create;
+  Remaining:=128*1024*1024;
+  Strings:=TList<string>.Create;
+  Dates:=TList<Boolean>.Create;
+  Zip:=TZipFile.Create;
+  Zip.Open(Stream,zmRead);
+end;
+
+destructor TXlsxReader.Destroy;
+begin
+  Zip.Free;
+  Dates.Free;
+  Strings.Free;
+  inherited;
+end;
+
+function TXlsxReader.Parse(const Path:string):TXmlEngine;
+var I:Integer;
+    S:string;
+begin
+  I:=Zip.IndexOf(Path);
+  if I<0 then raise EExcelException.Create('Missing XLSX part: '+Path);
+  if (Zip.FileInfo[I].UncompressedSize>64*1024*1024) or
+     (Zip.FileInfo[I].UncompressedSize>Remaining) then
+    raise EExcelException.Create('XLSX part too large');
+  Dec(Remaining,Zip.FileInfo[I].UncompressedSize);
+  S:=ReadZipEntryText(Zip,Path);
+  if S.Contains('<!DOCTYPE') or S.Contains(#0) then
+    raise EExcelException.Create('Invalid XLSX XML');
+  result:=TBIXML.CreateParser;
+  try
+    result.FromString(S);
+    if not result.IsValid then raise EExcelException.Create('Invalid XLSX part: '+Path);
+  except
+    result.Free;
+    raise;
+  end;
+end;
+
+function RichText(XML:TXmlEngine; const Runs:Boolean=True):string;
+var I:Integer;
+begin
+  result:='';
+  for I:=0 to XML.Count-1 do
+  begin
+    XML.Item(I);
+    if XML.LocalName='t' then result:=result+XML.Text
+    else if Runs and (XML.LocalName='r') then result:=result+RichText(XML,False);
+    XML.Parent;
+  end;
+end;
+
+procedure TXlsxReader.ReadStrings;
+var XML:TXmlEngine;
+    I:Integer;
+begin
+  if Zip.IndexOf('xl/sharedStrings.xml')<0 then Exit;
+  XML:=Parse('xl/sharedStrings.xml');
+  try
+    for I:=0 to XML.Count-1 do
+    begin
+      XML.Item(I);
+      if XML.LocalName='si' then Strings.Add(RichText(XML));
+      XML.Parent;
+    end;
+  finally
+    XML.Free;
+  end;
+end;
+
+procedure TXlsxReader.ReadStyles;
+var XML:TXmlEngine;
+    Formats:TList<Integer>;
+    I,J,ID:Integer;
+    Tag,Code:string;
+begin
+  if Zip.IndexOf('xl/styles.xml')<0 then Exit;
+  XML:=Parse('xl/styles.xml');
+  Formats:=TList<Integer>.Create;
+  try
+    for I:=0 to XML.Count-1 do
+    begin
+      XML.Item(I);
+      Tag:=XML.LocalName;
+      if (Tag='numFmts') or (Tag='cellXfs') then
+        for J:=0 to XML.Count-1 do
+        begin
+          XML.Item(J);
+          ID:=StrToIntDef(XML.GetAttribute('numFmtId'),0);
+          if XML.LocalName='numFmt' then
+          begin
+            Code:=TRegEx.Replace(XML.GetAttribute('formatCode'),'"[^"]*"|\[[^\]]*\]|\\.','');
+            if TRegEx.IsMatch(Code,'[ydhs]',[roIgnoreCase]) then Formats.Add(ID);
+          end
+          else if XML.LocalName='xf' then
+            Dates.Add(((ID>=14) and (ID<=22)) or ((ID>=45) and (ID<=47)) or Formats.Contains(ID));
+          XML.Parent;
+        end;
+      XML.Parent;
+    end;
+  finally
+    Formats.Free;
+    XML.Free;
+  end;
+end;
+
+function TXlsxReader.ReadCell(XML:TXmlEngine; var Cell:TSheetCell):Boolean;
+var I,Index:Integer;
+    Stamp:TDateTime;
+    T:string;
+begin
+  T:=XML.GetAttribute('t');
+  Cell.Kind:=scText;
+  Cell.Text:='';
+  Cell.Number:=0;
+  for I:=0 to XML.Count-1 do
+  begin
+    XML.Item(I);
+    if XML.LocalName='v' then Cell.Text:=XML.Text
+    else if XML.LocalName='is' then Cell.Text:=RichText(XML);
+    XML.Parent;
+  end;
+  if Cell.Text='' then Exit(False);
+  if T='s' then
+    Cell.Text:=Strings[StrToInt(Cell.Text)]
+  else if T='b' then
+  begin
+    Cell.Kind:=scBoolean;
+    Cell.Number:=Ord((Cell.Text='1') or SameText(Cell.Text,'true'));
+  end
+  else if T='d' then
+  begin
+    if TryISO8601ToDate(Cell.Text,Stamp,False) then
+    begin
+      Cell.Number:=Stamp;
+      Cell.Kind:=scDate;
+    end;
+  end
+  else if ((T='') or (T='n')) and TryStrToFloat(Cell.Text,Cell.Number,TFormatSettings.Invariant) then
+  begin
+    Index:=StrToIntDef(XML.GetAttribute('s'),0);
+    if (Index>=0) and (Index<Dates.Count) and Dates[Index] then
+    begin
+      Cell.Kind:=scDate;
+      if Date1904 then Cell.Number:=Cell.Number+1462
+      else if (Cell.Number>=1) and (Cell.Number<60) then Cell.Number:=Cell.Number+1;
+    end
+    else Cell.Kind:=scNumber;
+  end;
+  result:=Cell.Text<>'';
+end;
+
+// Separate horizontal bands first, then split each band at empty columns.
+// Only populated cells are stored, even for heavily formatted worksheets.
+function SplitBlocks(const Cells:TList<TSheetCell>):TSheetBlocks;
+var Blocks:TList<TArray<TSheetCell>>;
+    Band:TObjectList<TList<TSheetCell>>;
+    Used:TArray<Integer>;
+    A,B,I,J,Last:Integer;
+    Part:TList<TSheetCell>;
+begin
+  Blocks:=TList<TArray<TSheetCell>>.Create;
+  Band:=TObjectList<TList<TSheetCell>>.Create;
+  try
+    A:=0;
+    while A<Cells.Count do
+    begin
+      B:=A+1;
+      Last:=Cells[A].Col;
+      while (B<Cells.Count) and (Cells[B].Row<=Cells[B-1].Row+1) do
+      begin
+        Last:=Max(Last,Cells[B].Col);
+        Inc(B);
+      end;
+      SetLength(Used,Last+1);
+      FillChar(Used[0],Length(Used)*SizeOf(Integer),0);
+      for I:=A to B-1 do Used[Cells[I].Col]:=1;
+      Band.Clear;
+      for J:=1 to Last do
+        if Used[J]<>0 then
+        begin
+          if Used[J-1]=0 then Band.Add(TList<TSheetCell>.Create);
+          Used[J]:=Band.Count;
+        end;
+      for I:=A to B-1 do
+        Band[Used[Cells[I].Col]-1].Add(Cells[I]);
+      for Part in Band do Blocks.Add(Part.ToArray);
+      A:=B;
+    end;
+    result:=Blocks.ToArray;
+  finally
+    Band.Free;
+    Blocks.Free;
+  end;
+end;
+
+function TXlsxReader.ReadSheet(const Path:string):TSheetBlocks;
+var XML:TXmlEngine;
+    Cells:TList<TSheetCell>;
+    Cell:TSheetCell;
+    I,J,K:Integer;
+    Ref:string;
+begin
+  XML:=Parse(Path);
+  Cells:=TList<TSheetCell>.Create;
+  try
+    Cell.Row:=0;
+    for I:=0 to XML.Count-1 do
+    begin
+      XML.Item(I);
+      if XML.LocalName='sheetData' then
+        for J:=0 to XML.Count-1 do
+        begin
+          XML.Item(J);
+          if XML.LocalName='row' then
+          begin
+            Cell.Row:=StrToIntDef(XML.GetAttribute('r'),Cell.Row+1);
+            Cell.Col:=0;
+            for K:=0 to XML.Count-1 do
+            begin
+              XML.Item(K);
+              if XML.LocalName='c' then
+              begin
+                Ref:=XML.GetAttribute('r');
+                if Length(Ref)>10 then raise EExcelException.Create('Invalid XLSX cell reference');
+                if Ref='' then Inc(Cell.Col)
+                else Cell.Col:=ColNameToIndex(Ref)+1;
+                if (Cell.Col<1) or (Cell.Col>16384) or
+                   (Cell.Row<1) or (Cell.Row>1048576) then
+                  raise EExcelException.Create('Invalid XLSX cell reference');
+                if ReadCell(XML,Cell) then Cells.Add(Cell);
+              end;
+              XML.Parent;
+            end;
+          end;
+          XML.Parent;
+        end;
+      XML.Parent;
+    end;
+    result:=SplitBlocks(Cells);
+  finally
+    Cells.Free;
+    XML.Free;
+  end;
+end;
+
+procedure TXlsxReader.Read(const OnSheet:TProc<string,TSheetBlocks>);
+var Links:TDictionary<string,string>;
+    XML:TXmlEngine;
+    I,J:Integer;
+    Path,ID:string;
+begin
+  ReadStrings;
+  ReadStyles;
+  Links:=TDictionary<string,string>.Create;
+  try
+    XML:=Parse('xl/_rels/workbook.xml.rels');
+    try
+      for I:=0 to XML.Count-1 do
+      begin
+        XML.Item(I);
+        if (XML.LocalName='Relationship') and XML.GetAttribute('Type').EndsWith('/worksheet') and
+           not SameText(XML.GetAttribute('TargetMode'),'External') then
+        begin
+          Path:=XML.GetAttribute('Target');
+          if Path.StartsWith('/') then Delete(Path,1,1) else Path:='xl/'+Path;
+          Links.Add(XML.GetAttribute('Id'),Path);
+        end;
+        XML.Parent;
+      end;
+    finally
+      XML.Free;
+    end;
+
+    XML:=Parse('xl/workbook.xml');
+    try
+      for I:=0 to XML.Count-1 do
+      begin
+        XML.Item(I);
+        if XML.LocalName='workbookPr' then
+          Date1904:=(XML.GetAttribute('date1904')='1') or SameText(XML.GetAttribute('date1904'),'true')
+        else if XML.LocalName='sheets' then
+          for J:=0 to XML.Count-1 do
+          begin
+            XML.Item(J);
+            if XML.LocalName='sheet' then
+            begin
+              ID:=XML.GetAttribute('r:id');
+              if Links.TryGetValue(ID,Path) then
+                OnSheet(XML.GetAttribute('name'),ReadSheet(Path));
+            end;
+            XML.Parent;
+          end;
+        XML.Parent;
+      end;
+    finally
+      XML.Free;
+    end;
+  finally
+    Links.Free;
+  end;
+end;
+
+function MakeTable(const Cells:TArray<TSheetCell>; const AName:string):TDataItem;
+var First,Last,Left,Right,I,J,R,Width:Integer;
+    Cell:TSheetCell;
+    Header:Boolean;
+    Names:TArray<string>;
+    Kinds:TArray<TDataKind>;
+    Kind:TDataKind;
+    Field:TDataItem;
+begin
+  First:=Cells[0].Row;
+  Last:=First;
+  Left:=Cells[0].Col;
+  Right:=Left;
+  Header:=True;
+  for Cell in Cells do
+  begin
+    Last:=Max(Last,Cell.Row);
+    Left:=Min(Left,Cell.Col);
+    Right:=Max(Right,Cell.Col);
+    if (Cell.Row=First) and (Cell.Kind<>scText) then Header:=False;
+  end;
+  Header:=Header and (First<Last);
+  Width:=Right-Left+1;
+  if Int64(Width)*(Last-First+1)>5000000 then
+    raise EExcelException.Create('Spreadsheet table too large');
+  SetLength(Names,Width);
+  SetLength(Kinds,Width);
+  for J:=0 to Width-1 do Kinds[J]:=dkUnknown;
+  for Cell in Cells do
+  begin
+    J:=Cell.Col-Left;
+    if Header and (Cell.Row=First) then
+      Names[J]:=Cell.Text
+    else
+    begin
+      case Cell.Kind of
+        scNumber: Kind:=dkDouble;
+        scBoolean: Kind:=dkBoolean;
+        scDate: Kind:=dkDateTime;
+      else
+        Kind:=dkText;
+      end;
+      if Kinds[J]=dkUnknown then Kinds[J]:=Kind
+      else if Kinds[J]<>Kind then Kinds[J]:=dkText;
+    end;
+  end;
+  if Header then Inc(First);
+  result:=TDataItem.Create(True);
+  try
+    result.Name:=AName;
+    for J:=0 to Width-1 do
+    begin
+      if Names[J].Trim='' then Names[J]:=ColIndexToName(J+Left);
+      if Kinds[J]=dkUnknown then Kinds[J]:=dkText;
+      result.Items.Add(result.Items.UniqueName(Names[J]),Kinds[J]);
+    end;
+    result.Resize(Last-First+1);
+    for J:=0 to Width-1 do
+    begin
+      Field:=result.Items[J];
+      for I:=0 to Field.Count-1 do Field.Missing[I]:=True;
+    end;
+    for Cell in Cells do
+    begin
+      R:=Cell.Row-First;
+      if R<0 then Continue;
+      Field:=result.Items[Cell.Col-Left];
+      Field.Missing[R]:=False;
+      case Field.Kind of
+        dkDouble: Field.DoubleData[R]:=Cell.Number;
+        dkBoolean: Field.BooleanData[R]:=Cell.Number<>0;
+        dkDateTime: Field.DateTimeData[R]:=Cell.Number;
+      else
+        Field.TextData[R]:=Cell.Text;
+      end;
+    end;
+  except
+    result.Free;
+    raise;
+  end;
+end;
+
+function BuildSheet(const Name:string; const Blocks:TSheetBlocks):TDataItem;
+var Block:TArray<TSheetCell>;
+    Child:TDataItem;
+begin
+  if Length(Blocks)=1 then Exit(MakeTable(Blocks[0],Name));
+  result:=TDataItem.Create(False);
+  try
+    result.Name:=Name;
+    for Block in Blocks do
+    begin
+      Child:=MakeTable(Block,ColIndexToName(Block[0].Col)+IntToStr(Block[0].Row));
+      result.Items.Add(Child);
+    end;
+  except
+    result.Free;
+    raise;
+  end;
+end;
+
+function TBIExcelXLSX.DoImportStream(const AExtension:string; const AStream:TStream):TDataArray;
+var Reader:TXlsxReader;
+    Sheets:TObjectList<TDataItem>;
+begin
+  Reader:=TXlsxReader.Create(AStream);
+  Sheets:=TObjectList<TDataItem>.Create;
+  try
+    Reader.Read(
+      procedure(Name:string; Blocks:TSheetBlocks)
+      begin
+        if Length(Blocks)>0 then Sheets.Add(BuildSheet(Name,Blocks));
+      end);
+    if Sheets.Count=0 then raise EExcelException.Create('No worksheet data');
+    result:=TDataArray(Sheets.ToArray);
+    Sheets.OwnsObjects:=False;
+  finally
+    Sheets.Free;
+    Reader.Free;
+  end;
+end;
+
+function TBIExcelXLSX.DoImportFile(const FileName:string):TDataArray;
+var Stream:TFileStream;
+begin
+  Stream:=TFileStream.Create(FileName,fmOpenRead or fmShareDenyWrite);
+  try
+    result:=DoImportStream('.xlsx',Stream);
+  finally
+    Stream.Free;
   end;
 end;
 
@@ -741,7 +1006,10 @@ end;
 
 initialization
   TBIExcelExport.Engine:=TBIXLSXEngine;
+  // Extension lookup uses the first match. Keep the legacy handler for .xls.
+  TBIFileImporters.UnRegisterClass(TBIExcel);
   TBIFileImporters.RegisterClass(TBIExcelXLSX);
+  TBIFileImporters.RegisterClass(TBIExcel);
 finalization
   TBIExcelExport.Engine:=TBIExcelEngine;
   TBIFileImporters.UnRegisterClass(TBIExcelXLSX);
