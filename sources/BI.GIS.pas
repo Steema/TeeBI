@@ -2,6 +2,8 @@ unit BI.GIS;
 
 interface
 
+{$IF CompilerVersion>=30}
+
 uses
   System.Classes, System.JSON, BI.Arrays, BI.DataItem, BI.DataSource;
 
@@ -19,8 +21,11 @@ type
     class procedure RemoveEmptyMetadata(const Data:TDataItem); static;
     function Import(const Strings:TStrings):TDataArray; overload; override;
   end;
+{$ENDIF}
 
 implementation
+
+{$IF CompilerVersion>=30}
 
 uses
   System.SysUtils, System.Generics.Collections;
@@ -349,4 +354,6 @@ initialization
   TBIFileImporters.RegisterClass(TBIGeoJSON);
 finalization
   TBIFileImporters.UnRegisterClass(TBIGeoJSON);
+{$ENDIF}
+
 end.

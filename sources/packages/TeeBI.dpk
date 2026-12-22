@@ -72,10 +72,8 @@ contains
   BI.Info in '..\BI.Info.pas',
   BI.Html in '..\BI.Html.pas',
   BI.JSON in '..\BI.JSON.pas',
-  {$IF CompilerVersion>=30}
   BI.GIS in '..\BI.GIS.pas',
   BI.GIS.Repository in '..\BI.GIS.Repository.pas',
-  {$ENDIF}
   BI.Excel in '..\BI.Excel.pas',
   BI.Merge in '..\BI.Merge.pas',
   BI.Rank in '..\BI.Rank.pas',

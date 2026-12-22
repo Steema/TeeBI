@@ -2,6 +2,8 @@ unit BI.GIS.Repository;
 
 interface
 
+{$IF CompilerVersion>=30}
+
 uses System.SysUtils, BI.Arrays, BI.DataItem;
 
 type
@@ -30,8 +32,11 @@ type
     property URL:String read FURL;
     property Kind:TGISServiceKind read FKind;
   end;
+{$ENDIF}
 
 implementation
+
+{$IF CompilerVersion>=30}
 
 uses System.Classes, System.JSON, System.Net.HttpClient, System.Net.URLClient,
      System.NetEncoding, System.Generics.Collections,
@@ -476,5 +481,6 @@ begin
     Seen.Free;
   end;
 end;
+{$ENDIF}
 
 end.
