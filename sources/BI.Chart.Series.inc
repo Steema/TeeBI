@@ -33,6 +33,9 @@ begin
   Clear;
   Series:=TMapSeries.Create(Chart);
   Chart.AddSeries(Series);
+  Series.Pointer.SizeUnits:=TPointerSizeUnits.suPixels;
+  Series.Pointer.SizeFloat:=3;
+  Series.Pointer.Brush.Color:={$IFDEF FMX}$FF2563AD{$ELSE}$AD6325{$ENDIF};
   Rows:=StartRows(Series);
   if Index=nil then N:=G.Count else N:=Length(Index);
   Series.BeginUpdate;
@@ -45,6 +48,8 @@ begin
       TTeeGeoJSONSource.LoadFromText(Series,G.TextData[Row]);
       while J<Series.Count do
       begin
+        if Series.Shapes[J].Points.Count=1 then
+          Series.ValueColor[J]:=Series.Pointer.Brush.Color;
         if Rows<>nil then Rows.Add(Row);
         if (LabelField<>nil) and not LabelField.Missing[Row] then
           Series.Labels[J]:=LabelField.DataToString(Row);
