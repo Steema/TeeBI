@@ -635,11 +635,11 @@ var C:TTestChart;
     D:=TBIGeoJSON.ImportText(Geo);
     try
       C.Fill(D.Items.AsArray);
-      Check(C.Chart.SeriesCount=Parts,'GIS territory detection');
+      Check(C.Chart.SeriesCount=Parts,'GIS territory detection '+Geo);
       Check(C.PointToRow(C.Chart[Parts-1],0,Row) and (Row=0),'GIS point row');
       if Parts=2 then
       begin
-        Check(TWorldSeries(C.Chart[0]).Map=Expected,'GIS map selection');
+        Check(TWorldSeries(C.Chart[0]).Map=Expected,'GIS map selection '+Geo);
         Check(not C.PointToRow(C.Chart[0],0,Row),'GIS background row');
       end;
       Exporter.SVG.Free;
@@ -664,6 +664,15 @@ begin
     Test('{"type":"Point","coordinates":[2.35,48.86]}',2,wmFranceRegions);
     Test('{"type":"MultiPoint","coordinates":[[2.17,41.39],[-3.70,40.42]]}',2,wmSpainRegions);
     Test('{"type":"MultiPoint","coordinates":[[2.17,41.39],[2.35,48.86]]}',1);
+    Test('{"type":"Point","coordinates":[12.49,41.89]}',2,wmItalyRegions);
+    Test('{"type":"Point","coordinates":[-46.63,-23.55]}',2,wmBrazilStates);
+    Test('{"type":"Point","coordinates":[-73.98,40.75]}',2,wmUSA);
+    Test('{"type":"Point","coordinates":[-87.63,41.88]}',2,wmUSA);
+    Test('{"type":"Point","coordinates":[-0.12,51.51]}',2,wmUKNUTS);
+    Test('{"type":"Point","coordinates":[116.40,39.90]}',2,wmChinaProvinces);
+    Test('{"type":"Point","coordinates":[144.96,-37.81]}',2,wmAustraliaStates);
+    Test('{"type":"Point","coordinates":[-152.004,63.084]}',2,wmUSA);
+    Test('{"type":"Point","coordinates":[-157.85,21.32]}',2,wmUSA);
     Log('OK  GIS point backgrounds');
   finally
     Exporter.Free;

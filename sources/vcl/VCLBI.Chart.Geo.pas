@@ -48,7 +48,7 @@ implementation
 
 uses
   BI.Arrays, BI.Persist, BI.Geographic, BI.Compare, BI.Expressions,
-  System.SysUtils,
+  System.SysUtils, System.Classes,
 
   {$IFDEF FMX}
   System.UITypes,
@@ -62,13 +62,13 @@ uses
   {$ENDIF}
 
   FMXTee.Constants, FMXTee.Engine, FMXTee.Chart, FMXTee.Canvas,
-  FMXTee.Series.Map, FMXTee.Editor.Series.WorldMap
+  FMXTee.Import.ShapeFile, FMXTee.Series.Map, FMXTee.Editor.Series.WorldMap
   {$ELSE}
 
   VCL.Graphics,
 
   VCLTee.TeeConst, VCLTee.TeEngine, VCLTee.Chart,
-  VCLTee.TeeMapSeries, VCLTee.TeeWorldSeriesEditor
+  VCLTee.TeCanvas, VCLTee.TeeSHP, VCLTee.TeeMapSeries, VCLTee.TeeWorldSeriesEditor
   {$ENDIF}
   ;
 
@@ -80,9 +80,83 @@ type
   TChartSeriesAccess=class(TChartSeries);
   TDataAccess=class(TDataItem);
 
+{$IF DECLARED(TDetailMap)}
+type
+  TBackgroundMap=record
+    Kind:TWorldMap;
+    West,South,East,North,Area:Double;
+  end;
+
+var BackgroundMaps:TArray<TBackgroundMap>;
+
+function MapCatalog:TArray<TBackgroundMap>;
+var Added:TStringList;
+    Kind:TWorldMap;
+    Info:TRegionalMapInfo;
+    Resource:string;
+
+  procedure IncludeMap(const Map:TWorldMap; const Base:string);
+  var Stream:TResourceStream;
+      Header:TSHPHeader;
+      Item:TBackgroundMap;
+      I:Integer;
+  begin
+    // SHX holds the same bounds as SHP without loading the polygons.
+    Stream:=TeeResourceStream(Base+'SHX');
+    if Stream=nil then Exit;
+    try
+      if Stream.Size<SizeOf(Header) then Exit;
+      Stream.ReadBuffer(Header,SizeOf(Header));
+    finally
+      Stream.Free;
+    end;
+    Item.Kind:=Map;
+    Item.West:=Header.XMin;
+    Item.South:=Header.YMin;
+    Item.East:=Header.XMax;
+    Item.North:=Header.YMax;
+    Item.Area:=(Item.East-Item.West)*(Item.North-Item.South);
+    if Item.Area<=0 then Exit;
+    I:=Length(result);
+    SetLength(result,I+1);
+    while (I>0) and (result[I-1].Area>Item.Area) do
+    begin
+      result[I]:=result[I-1];
+      Dec(I);
+    end;
+    result[I]:=Item;
+  end;
+
+begin
+  result:=nil;
+  Added:=TStringList.Create;
+  try
+    // Use the first published level per territory, avoiding municipal detail.
+    for Kind:=Low(TWorldMap) to High(TWorldMap) do
+      if Kind in RegionalMapSet then
+      begin
+        Info:=RegionalInfo(Kind);
+        if Added.IndexOf(Info.Country)>=0 then Continue;
+        Resource:='TEE'+UpperCase(StringReplace(Info.Country+Info.Level,' ','',[rfReplaceAll]));
+        if Kind=wmUnitedArabEmirates then Resource:='TEEUNITEDARABEMIRATES';
+        IncludeMap(Kind,Resource);
+        Added.Add(Info.Country);
+      end;
+    IncludeMap(wmUSA,'TEEUSASTATES');
+    IncludeMap(wmAustraliaStates,'TEEAUSTRALIASTATES');
+    IncludeMap(wmChinaProvinces,'TEECHINAPROV');
+  finally
+    Added.Free;
+  end;
+end;
+{$IFEND}
+
 class procedure TGeoChart.AddPointBackground(const AChart:TBITChart);
 {$IF DECLARED(wmCataloniaComarques)}
 var Layer:TMapSeries;
+    {$IF DECLARED(TDetailMap)}
+    Candidate:TBackgroundMap;
+    {$IFEND}
     I:Integer;
     West,East,South,North:Double;
 
@@ -109,6 +183,53 @@ var Layer:TMapSeries;
     end;
   end;
 
+  // Keep the connected parts of the background around the data. A small
+  // sea gap should not separate nearby islands from the mainland.
+  procedure FitBackground(const Map:TWorldSeries);
+  const Gap=2.0; // degrees
+  var L,B,R,T:Double;
+      Keep:TArray<Boolean>;
+      P:TPolygonSeries;
+      I:Integer;
+      Changed:Boolean;
+  begin
+    L:=West;
+    B:=South;
+    R:=East;
+    T:=North;
+    SetLength(Keep,Map.Count);
+    repeat
+      Changed:=False;
+      for I:=0 to Map.Count-1 do
+        if not Keep[I] then
+        begin
+          P:=Map.Shapes[I].Points;
+          if (P.XValues.MinValue>R+Gap) or (P.XValues.MaxValue<L-Gap) or
+             (P.YValues.MinValue>T+Gap) or (P.YValues.MaxValue<B-Gap) then Continue;
+          Keep[I]:=True;
+          Changed:=True;
+          if P.XValues.MinValue<L then L:=P.XValues.MinValue;
+          if P.XValues.MaxValue>R then R:=P.XValues.MaxValue;
+          if P.YValues.MinValue<B then B:=P.YValues.MinValue;
+          if P.YValues.MaxValue>T then T:=P.YValues.MaxValue;
+        end;
+    until not Changed;
+    for I:=Map.Count-1 downto 0 do
+      if not Keep[I] then Map.Delete(I);
+  end;
+
+  function CoversLayer(const Map:TWorldSeries):Boolean;
+  var N:Integer;
+      Point:TPolygonSeries;
+  begin
+    for N:=0 to Layer.Count-1 do
+    begin
+      Point:=Layer.Shapes[N].Points;
+      if not ContainsPoint(Map,Point.XValue[0],Point.YValue[0]) then Exit(False);
+    end;
+    result:=True;
+  end;
+
   function TryMap(const Kind:TWorldMap; const Left,Bottom,Right,Top:Double):Boolean;
   var Map:TWorldSeries;
       N:Integer;
@@ -117,10 +238,15 @@ var Layer:TMapSeries;
     if (West<Left) or (East>Right) or (South<Bottom) or (North>Top) then Exit;
     Map:=TWorldSeries.CreateMap(AChart,Kind);
     try
-      for N:=0 to Layer.Count-1 do
-        with Layer.Shapes[N].Points do
-          if not ContainsPoint(Map,XValue[0],YValue[0]) then Exit;
-
+      if not CoversLayer(Map) then
+      begin
+        // The conventional US map omits Alaska and Hawaii. The original
+        // resource keeps them at their actual coordinates, without insets.
+        if Kind<>wmUSA then Exit;
+        TWorldSeries.LoadMapFromResource(Map,'TEEUSASTATESSHP','TEEUSASTATESSHX');
+        if not CoversLayer(Map) then Exit;
+      end;
+      FitBackground(Map);
       Map.ShowInLegend:=False;
       Map.Marks.Visible:=False;
       Map.Pen.Color:={$IFDEF FMX}$FF9BAEBE{$ELSE}$BEAE9B{$ENDIF};
@@ -152,11 +278,16 @@ begin
       if YValue[0]>North then North:=YValue[0];
     end;
 
-  // Coarse envelopes only skip irrelevant resources. All vertices must match.
+  // Test smaller territories first. The bounds alone never establish a match.
+  {$IF DECLARED(TDetailMap)}
+  for Candidate in BackgroundMaps do
+    if TryMap(Candidate.Kind,Candidate.West,Candidate.South,Candidate.East,Candidate.North) then Exit;
+  {$ELSE}
   if TryMap(wmCataloniaComarques,0,40,4,43) then Exit;
   if TryMap(wmSpainRegions,-19,27,5,44) then Exit;
   {$IF DECLARED(wmFranceRegions)}
   TryMap(wmFranceRegions,-6,41,10,52);
+  {$IFEND}
   {$IFEND}
 {$ELSE}
 begin
@@ -864,4 +995,8 @@ begin
   result:=False;
 end;
 
+{$IF DECLARED(TDetailMap)}
+initialization
+  BackgroundMaps:=MapCatalog;
+{$IFEND}
 end.
