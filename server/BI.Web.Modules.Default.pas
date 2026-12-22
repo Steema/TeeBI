@@ -116,7 +116,7 @@ uses
   {$ENDIF}
 
   BI.Languages.English, BI.Info, BI.UI, BI.Query,
-  BI.Persist, BI.Expressions, BI.SQL, BI.Html, BI.Web.Html;
+  BI.Persist, BI.Expressions, BI.SQL, BI.Html, BI.Web.Html, BI.Web.Drill, BI.Web.Dimensions;
 
 { TDefaultModule }
 
@@ -737,6 +737,31 @@ var T1 : TStopwatch;
       end;
     end;
 
+    procedure ReturnDimensions(const Q:TBIQuery);
+    var Cursor:TDimensionCursor;
+        I:Integer;
+    begin
+      Cursor:=TDimensionCursor.Create(nil);
+      try
+        if Cursor.PrepareDrill(Q,Params,AContext) then
+        begin
+          if Params.Values['dimpath']='' then
+            for I:=0 to High(Rows) do
+              if Rows[I].Title<>'' then Cursor.Data.Items[I].Name:=Rows[I].Title;
+          for I:=0 to High(Measures) do
+            if (Measures[I].Title<>'') and (Length(Rows)+I<Cursor.Data.Items.Count) then
+              Cursor.Data.Items[Length(Rows)+I].Name:=Measures[I].Title;
+          PrepareCursor(Cursor,Cursor.Data,Params);
+          if SameText(Format,'info') then ReturnDataInfo(AContext,Cursor.Data)
+          else if SameText(Format,'values') then ReturnFieldValues(AContext,Cursor.Data)
+          else ReturnCursor(AContext,Params,TDataCursor(Cursor),Format);
+        end;
+        AddHistory('queryEx',SQL,True);
+      finally
+        Cursor.Free;
+      end;
+    end;
+
   var tmpBI : TBIQuery;
       tmpData : TDataItem;
   begin
@@ -790,7 +815,12 @@ var T1 : TStopwatch;
         tmpBI.RemoveMissing.Rows:=Params.Values['filters']<>'';
         tmpBI.RemoveMissing.Columns:=Params.Values['filters']<>'';
 
-        AddHistory('queryEx',SQL,ReturnNormal(AContext,Params,Format,CalculateWithTitles(tmpBI),'queryEx',SQL));
+        if (Format<>'') and (SameText(Format,'.auto') or SameText(Format,'.svg') or
+           (Params.Values['dimpath']<>'') or (Params.Values['dimpick']<>'')) and
+           TDimensionCursor.Supports(tmpBI,Params) then
+           ReturnDimensions(tmpBI)
+        else
+          AddHistory('queryEx',SQL,ReturnNormal(AContext,Params,Format,CalculateWithTitles(tmpBI),'queryEx',SQL));
       finally
         tmpBI.Free;
       end;
@@ -803,6 +833,8 @@ var Summary,
     Tree : String;
 begin
   T1:=TStopwatch.StartNew;
+
+  if TWebDrill.Respond(AData,Params,AContext) then Exit;
 
   Summary:=Params.Values['summary'];
 

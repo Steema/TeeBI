@@ -141,13 +141,140 @@ uses
   {$ENDIF}
   {$ENDIF}
 
-  BI.Persist, BI.Arrays, System.JSON, System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
+  BI.Persist, BI.Arrays, BI.Web.Drill, BI.Web.Dimensions, System.JSON, System.SysUtils, System.StrUtils, SyncObjs, BI.Html;
 
 type
-  TChartAccess=class(TBIChart);
+  TChartAccess=class(TBIChart)
+  private
+    FCountedSource : TDataItem;
+    FNodeURL : String;
+    FCountBars : TChartSeries;
+    FDrill : TWebDrill;
+    FDimensions : TDimensionCursor;
+    function RowOf(const Series:TChartSeries; const Point:Integer; out Row:TInteger):Boolean;
+    procedure PrepareCounts(const Cursor:TDataCursor; const Params:TStrings);
+    procedure PrepareLinks(const Source:TDataItem; const Params:TStrings);
+    function PointLink(Series:TChartSeries; Index:Integer):String;
+  protected
+    procedure AddItemsCount(const AMain:TDataItem); override;
+  public
+    destructor Destroy; override;
+  end;
   TStackAccess=class(TCustomStackSeries);
   TChartSeriesAccess=class(TChartSeries);
   TChartSeriesAccessClass=class of TChartSeriesAccess;
+
+procedure TChartAccess.AddItemsCount(const AMain:TDataItem);
+begin
+  inherited;
+  FCountedSource:=AMain;
+end;
+
+destructor TChartAccess.Destroy;
+begin
+  FDrill.Free;
+  inherited;
+end;
+
+procedure TChartAccess.PrepareCounts(const Cursor:TDataCursor; const Params:TStrings);
+var Detail,Labels:TDataItem;
+    Values:TNativeIntArray;
+    I:TInteger;
+begin
+  if (FDrill=nil) or (Options.Items.Y<>nil) or (RealMode<>TBIChartMode.XY) or
+     (Params.Values['series']<>'') or (Params.Values['charty']<>'') or
+     (Params.Values['items']<>'') or (Params.Values['filter']<>'') or
+     (Params.Values['search']<>'') or (Params.Values['sort']<>'') or
+     (Cursor.Index<>nil) or not FDrill.Counts(Detail,Labels,Values) then Exit;
+
+  Clear;
+  FCountBars:=Chart.NewSeries(TBarSeries);
+  FCountBars.Title:=Detail.Name;
+  FCountBars.ColorEachPoint:=True;
+  Chart.Legend.Hide;
+  Chart.Title.Caption:=Detail.Name+' / '+Cursor.Data.Name;
+  for I:=0 to High(Values) do
+    FCountBars.Add(Values[I],Labels.DataToString(I));
+end;
+
+function TChartAccess.RowOf(const Series:TChartSeries; const Point:Integer; out Row:TInteger):Boolean;
+begin
+  if Series=FCountBars then
+  begin
+    Row:=Point;
+    Exit(True);
+  end;
+  result:=(Series is TCustomBarSeries) and PointToRow(Series,Point,Row);
+end;
+
+procedure TChartAccess.PrepareLinks(const Source:TDataItem; const Params:TStrings);
+var Folder,UserID,Node : String;
+    I,J : Integer;
+    Row : TInteger;
+    Field : TDataItem;
+begin
+  if (FDrill<>nil) or (FDimensions<>nil) then
+  begin
+    if FCountBars=nil then
+    begin
+      // Histograms and other calculated series do not identify source rows.
+      if (RealMode<>TBIChartMode.XY) or (Options.Items.Y=nil) then Exit;
+      for Field in Options.Items.Y do
+        if Field.Parent<>Source then Exit;
+    end;
+    for I:=0 to Chart.SeriesCount-1 do
+      for J:=0 to Chart[I].Count-1 do
+        if RowOf(Chart[I],J,Row) then
+        begin
+          if FDimensions<>nil then
+             FNodeURL:=FDimensions.Link(Row)
+          else if Length(FDrill.Candidates(Row))>0 then
+             FNodeURL:=TWebDrill.RowURL(Params);
+          if FNodeURL<>'' then Exit;
+        end;
+    Exit;
+  end;
+
+  // Only a count series built directly from this node has child indices.
+  if (Source=nil) or (Source<>FCountedSource) or (Chart.SeriesCount<>1) or
+     (Chart[0].Count<>Source.Items.Count) then Exit;
+
+  Folder:=Params.Values['folder'];
+  if Folder='' then Exit;
+
+  for I:=0 to Source.Items.Count-1 do
+      if Chart[0].Labels[I]<>Source.Items[I].Name then Exit;
+
+  FNodeURL:='?folder='+TNetEncoding.URL.Encode(Folder);
+  UserID:=Params.Values['user_id'];
+  if UserID<>'' then
+     FNodeURL:=FNodeURL+'&user_id='+TNetEncoding.URL.Encode(UserID);
+
+  FNodeURL:=FNodeURL+'&node=';
+  Node:=Params.Values['node'];
+  if Node<>'' then
+     FNodeURL:=FNodeURL+TNetEncoding.URL.Encode(Node)+'.';
+end;
+
+function TChartAccess.PointLink(Series:TChartSeries; Index:Integer):String;
+var Row:TInteger;
+begin
+  if FDimensions<>nil then
+  begin
+    if RowOf(Series,Index,Row) then Exit(FDimensions.Link(Row));
+    Exit('');
+  end;
+  if FDrill<>nil then
+  begin
+    if RowOf(Series,Index,Row) and (Length(FDrill.Candidates(Row))>0) then
+       Exit(FNodeURL+IntToStr(Row));
+    Exit('');
+  end;
+  if (Series=Chart[0]) and (Index>=0) and (Index<FCountedSource.Items.Count) then
+     result:=FNodeURL+IntToStr(Index)
+  else
+     result:='';
+end;
 
 {$IFDEF TEEPRO}
 function FindThemeClass(const S:String):TChartThemeClass;
@@ -500,7 +627,21 @@ var SeriesClass : TChartSeriesClass;
   var Name : String;
   begin
     result:=False;
-    if (Params.Values['charty']='') or (ACursor.Count=0) then Exit;
+    if ACursor.Count=0 then Exit;
+    if (ACursor is TDimensionCursor) and (Params.Values['charty']='') and
+       (ACursor.Data.Items.Count=2) and (Params.Values['mode']='') and
+       ((Params.Values['series']='') or (SeriesClass=TBarSeries) or (SeriesClass=THorizBarSeries)) and
+       (Params.Values['items']='') and ACursor.Data.Items[1].Kind.IsNumeric then
+    begin
+      X:=nil;
+      Z:=nil;
+      Group:=nil;
+      Colors:=nil;
+      Labels:=ACursor.Data.Items[0];
+      Y.Add(ACursor.Data.Items[1]);
+      Exit(True);
+    end;
+    if Params.Values['charty']='' then Exit;
     Fields:=ACursor.DataItems;
     if Fields=nil then Fields:=ACursor.Data.Items.AsArray;
     X:=FindField(Params.Values['chartx']);
@@ -534,7 +675,7 @@ var SeriesClass : TChartSeriesClass;
   end;
 
 begin
-  result:=TBIChart.Create(nil);
+  result:=TChartAccess.Create(nil);
   try
 
     result.Chart.BufferedDisplay:=True;
@@ -614,6 +755,13 @@ begin
          result.Options.Others:=TBIChartOthers.No;
     end;
 
+    {$IFDEF TEEPRO}
+    TChartAccess(result).FDrill:=TWebDrill.Open(ACursor.Data,Params);
+    if ACursor is TDimensionCursor then
+      TChartAccess(result).FDimensions:=TDimensionCursor(ACursor);
+    result.TrackRows:=(TChartAccess(result).FDrill<>nil) or (ACursor is TDimensionCursor);
+    {$ENDIF}
+
     if MapFields then
     begin
       if (Group<>nil) and (result.Options.Mode=TBIChartMode.Automatic) then
@@ -637,7 +785,10 @@ begin
 
     end
     else
-       result.Fill(ACursor,nil);
+    begin
+      result.Fill(ACursor,nil);
+      TChartAccess(result).PrepareCounts(ACursor,Params);
+    end;
 
     if Length(result.OtherRows)>0 then
     begin
@@ -667,7 +818,12 @@ begin
     end;
     {$ENDIF}
     SetDataTitles(result);
+    if (ACursor is TDimensionCursor) and (TDimensionCursor(ACursor).Trail<>'') then
+       result.Chart.SubTitle.Caption:=TDimensionCursor(ACursor).Trail;
     ApplyChartFormat(result.Chart,Params);
+    {$IFDEF TEEPRO}
+    TChartAccess(result).PrepareLinks(ACursor.Data,Params);
+    {$ENDIF}
   except
     result.Free;
     raise;
@@ -887,19 +1043,23 @@ begin
 end;
 
 {$IFDEF TEEPRO}
-procedure ReturnSVG(const AChart:TChart; const AContext:TWebContext);
+procedure ReturnSVG(const AChart:TChart; const AContext:TWebContext; const DataChart:TChartAccess=nil);
 var tmpSVG : TSVGExportFormat;
     Lines : TStringList;
 begin
   tmpSVG:=TSVGExportFormat.Create;
   try
     tmpSVG.Panel:=AChart;
+    if (DataChart<>nil) and (DataChart.FNodeURL<>'') then
+       tmpSVG.OnGetPointLink:=DataChart.PointLink;
 
     tmpSVG.Headless:=True;
     tmpSVG.Compact:=True;
 
     Lines:=tmpSVG.SVG;
     try
+      if (DataChart<>nil) and (DataChart.FDimensions<>nil) then
+         DataChart.FDimensions.AddUpButton(Lines);
       AContext.ContentText:=Lines.Text;
     finally
       Lines.Free;
@@ -925,14 +1085,18 @@ begin
     try
       SetChartStyleHeader(Context,tmpChart.Chart,tmpChart,Params);
       if SameText(AExtension,'.auto') then
-         AExtension:=AutoChartFormat(tmpChart.Chart);
+         if (TChartAccess(tmpChart).FNodeURL<>'') or
+            ((Cursor is TDimensionCursor) and (TDimensionCursor(Cursor).UpURL<>'')) then
+            AExtension:='.svg'
+         else
+            AExtension:=AutoChartFormat(tmpChart.Chart);
 
       {$IFDEF TEEPRO}
       if SameText(AExtension,'.svg') then
       begin
         tmpChart.Chart.Color:=clNone;
         tmpChart.Chart.View3DOptions.FontZoom:=StrToIntDef(Params.Values['fontzoom'],100);
-        ReturnSVG(tmpChart.Chart,Context);
+        ReturnSVG(tmpChart.Chart,Context,TChartAccess(tmpChart));
         Exit;
       end;
       {$ENDIF}

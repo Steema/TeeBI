@@ -223,7 +223,6 @@ type
     function StartRows(const Series:TChartSeries):TList<TInteger>;
 
     function TryOthers(const Items:TBIChartItems):Boolean;
-    procedure AddItemsCount(const AMain:TDataItem);
     procedure AddXY(const AItems:TBIChartItems);
 
     procedure ApplyData(const AData:TDataItem);
@@ -248,6 +247,7 @@ type
     procedure ExchangeXZ;
 
     procedure Notification(AComponent:TComponent; Operation:TOperation); override;
+    procedure AddItemsCount(const AMain:TDataItem); virtual;
     procedure DirectRefresh;
     procedure Loaded; override;
 
@@ -266,6 +266,10 @@ type
 
     procedure Assign(Source:TPersistent); override;
 
+    {$IFDEF TEEPRO}
+    procedure FillGridXYZ(const X,Y,Z:TDataItem; const SeriesClass:TChartSeriesClass);
+    {$ENDIF}
+    procedure FillBySeries(const Axis,Split,Measure:TDataItem);
     // Enable before filling. Refill after manually changing the series order.
     property TrackRows:Boolean read FTrackRows write SetTrackRows;
     function PointToRow(const ASeries:TChartSeries; const AValueIndex:Integer;
@@ -783,6 +787,8 @@ begin
      ARow:=Rows[AValueIndex];
   result:=ARow>=0;
 end;
+
+{$I ..\BI.Chart.Series.inc}
 
 procedure TBIChart.Clear;
 begin
@@ -1526,6 +1532,7 @@ var tmpS : TChartSeries;
     tmp : TDataItem;
 begin
   tmpS:=Chart.NewSeries(THorizBarSeries);
+  tmpS.ColorEachPoint:=True;
   tmpS.Title:=AMain.FullName;
   tmpS.Marks.Style:=smsValue;
 
@@ -2462,7 +2469,8 @@ const
       if tmp is TCustomSeries then
       begin
         {$IFDEF TEEPRO}
-        TCustomStackSeriesAccess(tmp).Stacked:=CustomSeriesStack;
+        if tmp is TCustomStackSeries then
+           TCustomStackSeriesAccess(tmp).Stacked:=CustomSeriesStack;
 
         if (tmp is TAreaSeries) and
            (TCustomStackSeriesAccess(tmp).Stacked<>cssStack) and
@@ -2478,6 +2486,10 @@ const
       if tmp is TCustomBarSeries then
       begin
         TCustomBarSeries(tmp).MultiBar:=CustomBarStack;
+
+        if ((tmp.ClassType=TBarSeries) or (tmp.ClassType=THorizBarSeries)) and
+           (IChart.Chart.SeriesCount=1) and (FItems.Colors=nil) and (FItems.Group=nil) then
+           tmp.ColorEachPoint:=True;
 
         if (FMarks=TBIChartMarks.Automatic) and
            (tmp.Count>MaxAutomaticBarMarks) then

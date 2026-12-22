@@ -215,6 +215,8 @@
         <DCCReference Include="..\BI.Info.pas"/>
         <DCCReference Include="..\BI.Html.pas"/>
         <DCCReference Include="..\BI.JSON.pas"/>
+        <DCCReference Include="..\BI.GIS.pas"/>
+        <DCCReference Include="..\BI.GIS.Repository.pas"/>
         <DCCReference Include="..\BI.Excel.pas"/>
         <DCCReference Include="..\BI.Merge.pas"/>
         <DCCReference Include="..\BI.Rank.pas"/>
