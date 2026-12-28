@@ -2,7 +2,7 @@
 
 TeeBI is an in-memory analytics library for Delphi and Free Pascal. Load data, run queries and summaries, and display the results in charts, grids, and pivot tables.
 
-[Install TeeBI](install/readme.md) · [Run the starter demo](demos/start_here/readme.md) · [Read the documentation](docs/readme.md)
+[Install TeeBI](install/readme.md) · [Run the starter demo](demos/start_here/readme.md) · [Read the documentation](docs/readme.md) · [Connect an AI agent via MCP](mcp/)
 
 > <a href="https://berneda.com/"><img src="docs/img/teebi-server-beta.png" alt="Beta" width="40" height="40" align="middle"> <strong>Try the live TeeBI server</strong></a>
 >
