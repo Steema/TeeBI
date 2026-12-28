@@ -201,10 +201,16 @@ begin
     begin
       Col := AData.Items[C];
       case Col.Kind of
-        dkInt32, dkInt64:
+        dkInt32:
+          RowObj.AddPair(Col.Name, TJSONNumber.Create(Col.Int32Data[R]));
+        dkInt64:
           RowObj.AddPair(Col.Name, TJSONNumber.Create(Col.Int64Data[R]));
-        dkSingle, dkDouble, dkExtended:
+        dkSingle:
+          RowObj.AddPair(Col.Name, TJSONNumber.Create(Col.SingleData[R]));
+        dkDouble:
           RowObj.AddPair(Col.Name, TJSONNumber.Create(Col.DoubleData[R]));
+        dkExtended:
+          RowObj.AddPair(Col.Name, TJSONNumber.Create(Col.ExtendedData[R]));
         dkBoolean:
           RowObj.AddPair(Col.Name, TJSONBool.Create(Col.BooleanData[R]));
         dkUnknown:
@@ -670,8 +676,11 @@ var
 begin
   if ACol = nil then Exit(0);
   case ACol.Kind of
-    dkInt32, dkInt64: result := ACol.Int64Data[Index];
-    dkSingle, dkDouble, dkExtended: result := ACol.DoubleData[Index];
+    dkInt32: result := ACol.Int32Data[Index];
+    dkInt64: result := ACol.Int64Data[Index];
+    dkSingle: result := ACol.SingleData[Index];
+    dkDouble: result := ACol.DoubleData[Index];
+    dkExtended: result := ACol.ExtendedData[Index];
     else
     begin
       Inv := TFormatSettings.Invariant;
