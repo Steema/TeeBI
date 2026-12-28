@@ -1087,6 +1087,12 @@ end;
 
 {$ENDIF}
 
+procedure ApplyImageFontZoom(const AChart:TChart; const AParams:TStrings);
+begin
+  if AParams.Values['fontzoom']='' then
+     AChart.View3DOptions.FontZoom:=125;
+end;
+
 procedure TBIWebCommonChart.DoExport(AExtension:String);
 var w,h : Integer;
     tmp : TStream;
@@ -1098,6 +1104,7 @@ begin
   try
     tmpChart:=ChartFromCursor(Cursor,Params,w,h);
     try
+      ApplyImageFontZoom(tmpChart.Chart,Params);
       SetChartStyleHeader(Context,tmpChart.Chart,tmpChart,Params);
       if SameText(AExtension,'.auto') then
          if (TChartAccess(tmpChart).FNodeURL<>'') or
@@ -1110,7 +1117,6 @@ begin
       if SameText(AExtension,'.svg') then
       begin
         tmpChart.Chart.Color:=clNone;
-        tmpChart.Chart.View3DOptions.FontZoom:=StrToIntDef(Params.Values['fontzoom'],100);
         ReturnSVG(tmpChart.Chart,Context,TChartAccess(tmpChart));
         Exit;
       end;
@@ -1340,6 +1346,9 @@ begin
   ApplyChartFormat(AChart,AParams);
   SetChartStyleHeader(AContext,AChart);
   if SameText(AFormat,'.auto') then AFormat:=AutoChartFormat(AChart);
+  if SameText(AFormat,'.PNG') or SameText(AFormat,'.JPG') or SameText(AFormat,'.JPEG') or
+     SameText(AFormat,'.SVG') or SameText(AFormat,'opengl') then
+     ApplyImageFontZoom(AChart,AParams);
 
   result:=True;
 
