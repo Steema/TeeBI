@@ -95,6 +95,7 @@ implementation
 uses
   {$IFDEF FMX}
   FMX.Graphics, FMX.Surfaces, FMXTee.Editor.Export, FMXBI.Chart.Plugin,
+  {$IFDEF TEEGL_EGL}FMXTee.TeeOpenGL,{$ENDIF}
 
   {$IFDEF TEEPRO}
   FMXBI.Chart.Geo, FMXTee.Functions.Stats,
@@ -833,8 +834,22 @@ end;
 {$IFDEF FMX}
 function ChartToImage(const AChart:TChart; const AFormat:String):TStream;
 var tmpB : TBitmap;
+    {$IFDEF TEEGL_EGL}
+    GL : TTeeOpenGL;
+    {$ENDIF}
     tmpSurface : TBitmapSurface;
+    ImageFormat : String;
 begin
+  ImageFormat:=AFormat;
+  {$IFDEF TEEGL_EGL}
+  if SameText(AFormat,'opengl') then
+  begin
+    GL:=TTeeOpenGL.Create(AChart);
+    GL.TeePanel:=AChart;
+    GL.Active:=True;
+    ImageFormat:='.png';
+  end;
+  {$ENDIF}
   tmpB:=AChart.TeeCreateBitmap(TAlphaColors.Null,AChart.GetRectangle);
   try
     tmpSurface:=TBitmapSurface.Create;
@@ -846,7 +861,7 @@ begin
       //XE6: AV if png is used for first time (jpg is ok, then png is ok too)
       //possible workaround: if not TBitmapCodecManager.CodecExists()...
 
-      TBitmapCodecManager.SaveToStream(result, tmpSurface, AFormat, nil {SaveParams});
+      TBitmapCodecManager.SaveToStream(result, tmpSurface, ImageFormat, nil {SaveParams});
     finally
       tmpSurface.Free;
     end;
@@ -1266,6 +1281,10 @@ begin
   else
   if SameText(AFormat,'.PNG') then
      DoExport('.png')
+  {$IFDEF TEEGL_EGL}
+  else if SameText(AFormat,'opengl') and SameText(Params.Values['format'],'opengl') then
+     DoExport('opengl')
+  {$ENDIF}
   else
   if SameText(AFormat,'.JPG') or SameText(AFormat,'.JPEG') then
      DoExport('.jpg')
@@ -1326,6 +1345,10 @@ begin
 
   if SameText(AFormat,'.PNG') then
      ReturnPNG
+  {$IFDEF TEEGL_EGL}
+  else if SameText(AFormat,'opengl') and SameText(AParams.Values['format'],'opengl') then
+     ReturnPNG
+  {$ENDIF}
   else
   if SameText(AFormat,'.JPG') or SameText(AFormat,'.JPEG') then
      {$IFDEF FMX}
