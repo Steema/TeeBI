@@ -1,0 +1,18 @@
+sql,exit,result_or_error
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); ALTER TABLE t ADD COLUMN v DOUBLE; ALTER TABLE t RENAME TO u; DELETE FROM u WHERE id=2; SELECT * FROM u;",0,1|x|<NULL>
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE INDEX ix ON t(id); SELECT id FROM t WHERE id=1;",0,1
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); BEGIN;",1,Unsupported statement BEGIN
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); COMMIT;",1,Unsupported statement COMMIT
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); ROLLBACK;",1,Unsupported statement ROLLBACK
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); DROP TABLE t;",1,Unsupported statement DROP
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE VIEW v AS SELECT * FROM t;",1,"Expected TABLE, found VIEW"
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); WITH v AS (SELECT * FROM t) SELECT * FROM v;",1,Unsupported statement WITH
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE INDEX ix ON t(s);",1,Expected an integer index column
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE INDEX ix ON t(id,s);",1,"Expected ), found ,"
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE TABLE k(id INTEGER PRIMARY KEY); INSERT INTO k VALUES(NULL);",1,Expected explicit primary key
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE TABLE u(x BLOB);",1,Unsupported column type BLOB
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE TABLE u(x DATE);",1,Unsupported column type DATE
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE TABLE u(x BOOLEAN);",1,Unsupported column type BOOLEAN
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE TABLE u(x NUMERIC);",1,Unsupported column type NUMERIC
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE TABLE u(x DECIMAL);",1,Unsupported column type DECIMAL
+"CREATE TABLE t(id INT,s TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE TABLE u(x VARCHAR);",1,Unsupported column type VARCHAR

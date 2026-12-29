@@ -1,0 +1,2177 @@
+﻿case,category,status,sqlite_ms,teebi_ms,expected,actual_or_error,query
+select3-1.0,select3,match,14.53,111.22,"0
+1
+2
+3
+4
+5
+","0
+1
+2
+3
+4
+5
+",SELECT DISTINCT log FROM t1 ORDER BY log;
+select3-1.1,select3,match,14.56,21.43,"31
+","31
+",SELECT count(*) FROM t1;
+select3-1.2,select3,match,14.74,22.57,"1|0|31|5|496|124|16.0|4.0
+","1|0|31|5|496|124|16|4
+","SELECT min(n),min(log),max(n),max(log),sum(n),sum(log),avg(n),avg(log) FROM t1;"
+select3-1.3,select3,match,14.46,21.07,"1.9375|1.25
+","1.9375|1.25
+","SELECT max(n)/avg(n), max(log)/avg(log) FROM t1;"
+select3-2.1,select3,match,13.26,20.5,"0|1
+1|1
+2|2
+3|4
+4|8
+5|15
+","0|1
+1|1
+2|2
+3|4
+4|8
+5|15
+","SELECT log, count(*) FROM t1 GROUP BY log ORDER BY log;"
+select3-2.2,select3,match,13.33,20.19,"0|1
+1|2
+2|3
+3|5
+4|9
+5|17
+","0|1
+1|2
+2|3
+3|5
+4|9
+5|17
+","SELECT log, min(n) FROM t1 GROUP BY log ORDER BY log;"
+select3-2.3.1,select3,match,12.57,18.27,"0|1.0
+1|2.0
+2|3.5
+3|6.5
+4|12.5
+5|24.0
+","0|1
+1|2
+2|3.5
+3|6.5
+4|12.5
+5|24
+","SELECT log, avg(n) FROM t1 GROUP BY log ORDER BY log;"
+select3-2.3.2,select3,match,12.32,25.08,"0|2.0
+1|3.0
+2|4.5
+3|7.5
+4|13.5
+5|25.0
+","0|2
+1|3
+2|4.5
+3|7.5
+4|13.5
+5|25
+","SELECT log, avg(n)+1 FROM t1 GROUP BY log ORDER BY log;"
+select3-2.4,select3,match,13.77,20.78,"0|0.0
+1|0.0
+2|0.5
+3|1.5
+4|3.5
+5|7.0
+","0|0
+1|0
+2|0.5
+3|1.5
+4|3.5
+5|7
+","SELECT log, avg(n)-min(n) FROM t1 GROUP BY log ORDER BY log;"
+select3-2.5,select3,match,13.78,18.13,"1|0.0
+3|0.0
+5|0.5
+7|1.5
+9|3.5
+11|7.0
+","1|0
+3|0
+5|0.5
+7|1.5
+9|3.5
+11|7
+","SELECT log*2+1, avg(n)-min(n) FROM t1 GROUP BY log ORDER BY log;"
+select3-2.6,select3,match,12.77,19.47,"1|1
+3|1
+5|2
+7|4
+9|8
+11|15
+","1|1
+3|1
+5|2
+7|4
+9|8
+11|15
+","SELECT log*2+1 as x, count(*) FROM t1 GROUP BY x ORDER BY x;"
+select3-2.7,select3,match,12.61,18.9,"1|1
+3|1
+5|2
+7|4
+9|8
+11|15
+","1|1
+3|1
+5|2
+7|4
+9|8
+11|15
+","SELECT log*2+1 AS x, count(*) AS y FROM t1 GROUP BY x ORDER BY y, x;"
+select3-2.8,select3,match,13.96,20.75,"11|15
+9|8
+7|4
+5|2
+3|1
+1|1
+","11|15
+9|8
+7|4
+5|2
+3|1
+1|1
+","SELECT log*2+1 AS x, count(*) AS y FROM t1 GROUP BY x ORDER BY 10-(x+y);"
+select3-2.12,select3,match,11.69,17.64,"0|1
+1|1
+2|2
+3|4
+4|8
+5|15
+","0|1
+1|1
+2|2
+3|4
+4|8
+5|15
+","SELECT log, count(*) FROM t1 GROUP BY 1 ORDER BY log;"
+select3-3.1,select3,match,13.59,20.65,,,"SELECT log, count(*) FROM t1 HAVING log>=4;"
+select3-3.2,select3,match,12.89,21.53,,,SELECT count(*) FROM t1 HAVING log>=4;
+select3-3.3,select3,match,14.14,23.81,"31
+","31
+",SELECT count(*) FROM t1 HAVING log!=400;
+select3-4.1,select3,match,14.99,21.78,"4|8
+5|15
+","4|8
+5|15
+","SELECT log, count(*) FROM t1 GROUP BY log HAVING log>=4 ORDER BY log;"
+select3-4.2,select3,match,12.44,21.3,"3|4
+4|8
+5|15
+","3|4
+4|8
+5|15
+","SELECT log, count(*) FROM t1 GROUP BY log HAVING count(*)>=4 ORDER BY log;"
+distinct2-400,DISTINCT,match,11.64,16.57,"0|1|2
+","0|1|2
+","SELECT DISTINCT a,b,c FROM t4 WHERE a=0 AND b=1;"
+distinct2-410,DISTINCT,match,11.93,17.28,"0|1|2|3
+","0|1|2|3
+","SELECT DISTINCT a,b,c,d FROM t4 WHERE a=0 AND b=1;"
+distinct2-411,DISTINCT,match,11.8,16.29,"3|0|1|2
+","3|0|1|2
+","SELECT DISTINCT d,a,b,c FROM t4 WHERE a=0 AND b=1;"
+distinct2-420,DISTINCT,match,11.26,16.14,"0|1|2|3|4
+","0|1|2|3|4
+","SELECT DISTINCT a,b,c,d,e FROM t4 WHERE a=0 AND b=1;"
+local-distinct-desc,DISTINCT,match,12.51,16.17,"5
+4
+3
+2
+1
+0
+","5
+4
+3
+2
+1
+0
+",SELECT DISTINCT log FROM t1 ORDER BY log DESC;
+local-distinct-page,DISTINCT,match,11.12,17.0,"1
+2
+3
+","1
+2
+3
+",SELECT DISTINCT log FROM t1 ORDER BY log LIMIT 3 OFFSET 1;
+limit-1.1,LIMIT,match,11.56,17.1,"32
+","32
+",SELECT count(*) FROM pages LIMIT 5;
+limit-1.2.1,LIMIT,match,11.6,17.42,"0
+1
+2
+3
+4
+","0
+1
+2
+3
+4
+",SELECT x FROM pages ORDER BY x LIMIT 5;
+limit-6.5,LIMIT,match,11.7,20.89,"1
+2
+3
+4
+","1
+2
+3
+4
+",SELECT * FROM t6 ORDER BY a LIMIT -1;
+limit-6.7,LIMIT,match,11.23,16.62,,,SELECT * FROM t6 ORDER BY a LIMIT 0;
+local-limit-desc,LIMIT,match,11.73,17.91,"31
+30
+29
+","31
+30
+29
+",SELECT x FROM pages ORDER BY x DESC LIMIT 3;
+local-limit-large,LIMIT,match,11.41,17.73,"0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+","0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+",SELECT x FROM pages ORDER BY x LIMIT 100;
+limit-1.2.2,OFFSET,match,12.44,16.08,"2
+3
+4
+5
+6
+","2
+3
+4
+5
+6
+",SELECT x FROM pages ORDER BY x LIMIT 5 OFFSET 2;
+limit-1.2.3,OFFSET,match,11.6,16.49,"0
+1
+2
+3
+4
+","0
+1
+2
+3
+4
+",SELECT x FROM pages ORDER BY x+1 LIMIT 5 OFFSET -2;
+limit-1.2.7,OFFSET,match,11.1,16.28,"2
+3
+4
+5
+6
+","2
+3
+4
+5
+6
+","SELECT x FROM pages ORDER BY x LIMIT 2, 5;"
+limit-1.3,OFFSET,match,11.17,16.69,"5
+6
+7
+8
+9
+","5
+6
+7
+8
+9
+",SELECT x FROM pages ORDER BY x LIMIT 5 OFFSET 5;
+limit-1.4.1,OFFSET,match,11.19,17.17,"30
+31
+","30
+31
+",SELECT x FROM pages ORDER BY x LIMIT 50 OFFSET 30;
+limit-1.5,OFFSET,match,11.36,16.6,,,SELECT x FROM pages ORDER BY x LIMIT 50 OFFSET 50;
+in-1.1,BETWEEN,match,11.23,17.21,"4
+5
+","4
+5
+",SELECT a FROM powers WHERE b BETWEEN 10 AND 50 ORDER BY a;
+in-1.2,BETWEEN,match,11.09,16.55,"1
+2
+3
+6
+7
+8
+9
+10
+","1
+2
+3
+6
+7
+8
+9
+10
+",SELECT a FROM powers WHERE b NOT BETWEEN 10 AND 50 ORDER BY a;
+in-1.3,BETWEEN,match,11.1,16.13,"1
+2
+3
+4
+","1
+2
+3
+4
+",SELECT a FROM powers WHERE b BETWEEN a AND a*5 ORDER BY a;
+in-1.4,BETWEEN,match,11.39,16.29,"5
+6
+7
+8
+9
+10
+","5
+6
+7
+8
+9
+10
+",SELECT a FROM powers WHERE b NOT BETWEEN a AND a*5 ORDER BY a;
+in-1.6,BETWEEN,match,11.25,18.36,"1
+2
+3
+4
+9
+","1
+2
+3
+4
+9
+",SELECT a FROM powers WHERE b BETWEEN a AND a*5 OR b=512 ORDER BY a;
+in-1.7,BETWEEN,match,12.87,16.53,"101
+102
+103
+4
+5
+6
+7
+8
+9
+10
+","101
+102
+103
+4
+5
+6
+7
+8
+9
+10
+",SELECT a+ 100*(a BETWEEN 1 and 3) FROM powers ORDER BY b;
+in-2.1,IN,match,11.31,26.72,"3
+4
+5
+","3
+4
+5
+","SELECT a FROM powers WHERE b IN (8,12,16,24,32) ORDER BY a;"
+in-2.2,IN,match,11.5,15.73,"1
+2
+6
+7
+8
+9
+10
+","1
+2
+6
+7
+8
+9
+10
+","SELECT a FROM powers WHERE b NOT IN (8,12,16,24,32) ORDER BY a;"
+in-2.3,IN,match,11.04,22.63,"3
+4
+5
+9
+","3
+4
+5
+9
+","SELECT a FROM powers WHERE b IN (8,12,16,24,32) OR b=512 ORDER BY a;"
+in-2.4,IN,match,11.19,16.66,"1
+2
+6
+7
+8
+9
+10
+","1
+2
+6
+7
+8
+9
+10
+","SELECT a FROM powers WHERE b NOT IN (8,12,16,24,32) OR b=512 ORDER BY a;"
+in-2.6,IN,match,11.25,16.01,"6
+","6
+","SELECT a FROM powers WHERE b IN (b+8,64);"
+in-2.8,IN,match,10.85,16.41,"4
+5
+","4
+5
+","SELECT a FROM powers WHERE b IN (8*2,64/2) ORDER BY b;"
+like-1.1,LIKE,match,11.18,15.96,"3
+10
+","3
+10
+",SELECT id FROM words WHERE x LIKE 'abc' ORDER BY id;
+like-1.3,LIKE,match,15.54,16.54,"3
+10
+","3
+10
+",SELECT id FROM words WHERE x LIKE 'ABC' ORDER BY id;
+like-3.5,LIKE,match,11.38,16.42,"3
+10
+","3
+10
+",SELECT id FROM words WHERE x LIKE 'a_c' ORDER BY id;
+like-3.7,LIKE,match,11.64,16.44,"4
+6
+","4
+6
+",SELECT id FROM words WHERE x LIKE 'ab%d' ORDER BY id;
+like-3.9,LIKE,match,14.17,23.79,"3
+4
+10
+12
+","3
+4
+10
+12
+",SELECT id FROM words WHERE x LIKE 'a_c%' ORDER BY id;
+like-3.11,LIKE,match,11.85,15.8,"4
+8
+","4
+8
+",SELECT id FROM words WHERE x LIKE '%bcd' ORDER BY id;
+null-1.0,NULL,match,11.1,15.82,"1|0|0
+2|0|1
+3|1|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+","1|0|0
+2|0|1
+3|1|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+",SELECT * FROM nullable ORDER BY a;
+null-1.1,NULL,match,11.14,19.18,"1|1
+2|2
+3|4
+4|5
+5|99
+6|99
+7|99
+","1|1
+2|2
+3|4
+4|5
+5|99
+6|99
+7|99
+","SELECT a, IFNULL(a+b,99) FROM nullable ORDER BY a;"
+null-1.2,NULL,match,19.36,18.79,"1|0
+2|0
+3|0
+4|1
+5|99
+6|99
+7|99
+","1|0
+2|0
+3|0
+4|1
+5|99
+6|99
+7|99
+","SELECT a, IFNULL(b*c,99) FROM nullable ORDER BY a;"
+local-null-literal,NULL,match,13.08,18.16,"1|<NULL>
+2|<NULL>
+3|<NULL>
+4|<NULL>
+5|<NULL>
+6|<NULL>
+7|<NULL>
+","1|<NULL>
+2|<NULL>
+3|<NULL>
+4|<NULL>
+5|<NULL>
+6|<NULL>
+7|<NULL>
+","SELECT a, NULL AS missingValue FROM nullable ORDER BY a;"
+local-is-null,NULL,match,12.19,18.32,"5
+6
+7
+","5
+6
+7
+",SELECT a FROM nullable WHERE b IS NULL ORDER BY a;
+local-is-not-null,NULL,match,12.24,22.28,"1
+2
+3
+4
+5
+6
+","1
+2
+3
+4
+5
+6
+",SELECT a FROM nullable WHERE c IS NOT NULL ORDER BY a;
+local-null-filter,NULL,match,15.29,20.1,"5
+6
+","5
+6
+",SELECT a FROM nullable WHERE b IS NULL AND c IS NOT NULL ORDER BY a;
+local-null-project,NULL,match,11.96,17.29,"1|0|1
+2|0|1
+3|0|1
+4|0|1
+5|1|1
+6|1|1
+7|1|0
+","1|0|1
+2|0|1
+3|0|1
+4|0|1
+5|1|1
+6|1|1
+7|1|0
+","SELECT a, b IS NULL, c IS NOT NULL FROM nullable ORDER BY a;"
+local-null-expression,NULL,match,11.51,16.78,"5
+6
+7
+","5
+6
+7
+",SELECT a FROM nullable WHERE (b+c) IS NULL ORDER BY a;
+local-coalesce,NULL,match,11.19,20.99,"1|0
+2|0
+3|1
+4|1
+5|0
+6|1
+7|42
+","1|0
+2|0
+3|1
+4|1
+5|0
+6|1
+7|42
+","SELECT a, COALESCE(b,c,42) FROM nullable ORDER BY a;"
+local-coalesce-literal,NULL,match,11.44,16.23,"1|0
+2|0
+3|1
+4|1
+5|0
+6|1
+7|<NULL>
+","1|0
+2|0
+3|1
+4|1
+5|0
+6|1
+7|<NULL>
+","SELECT a, COALESCE(NULL,b,c) FROM nullable ORDER BY a;"
+local-nullif,NULL,match,13.06,16.09,"1|<NULL>
+2|0
+3|1
+4|<NULL>
+5|<NULL>
+6|<NULL>
+7|<NULL>
+","1|<NULL>
+2|0
+3|1
+4|<NULL>
+5|<NULL>
+6|<NULL>
+7|<NULL>
+","SELECT a, NULLIF(b,c) FROM nullable ORDER BY a;"
+func-6.1,NULL,match,11.15,19.67,"1|1
+2|xyz
+3|345
+4|xyz
+5|67890
+6|
+7|  AbC  
+","1|1
+2|xyz
+3|345
+4|xyz
+5|67890
+6|
+7|  AbC  
+","SELECT id, COALESCE(a,'xyz') FROM strings ORDER BY id;"
+func-6.2,NULL,match,11.3,20.19,"1|1
+2|nil
+3|345
+4|nil
+5|67890
+6|
+7|  ABC  
+","1|1
+2|nil
+3|345
+4|nil
+5|67890
+6|
+7|  ABC  
+","SELECT id, COALESCE(UPPER(a),'nil') FROM strings ORDER BY id;"
+func-1.4,TEXT,match,11.43,30.46,"1|1
+2|-1
+3|3
+4|-1
+5|5
+6|0
+7|7
+","1|1
+2|-1
+3|3
+4|-1
+5|5
+6|0
+7|7
+","SELECT id, COALESCE(LENGTH(a),-1) FROM strings ORDER BY id;"
+func-5.2,TEXT,match,11.31,19.74,"1|1
+2|<NULL>
+3|345
+4|<NULL>
+5|67890
+6|
+7|  abc  
+","1|1
+2|<NULL>
+3|345
+4|<NULL>
+5|67890
+6|
+7|  abc  
+","SELECT id, LOWER(UPPER(a)) FROM strings ORDER BY id;"
+func-5.3,TEXT,match,11.85,23.01,"1|1|1
+2|<NULL>|<NULL>
+3|345|345
+4|<NULL>|<NULL>
+5|67890|67890
+6||
+7|  ABC  |  abc  
+","1|1|1
+2|<NULL>|<NULL>
+3|345|345
+4|<NULL>|<NULL>
+5|67890|67890
+6||
+7|  ABC  |  abc  
+","SELECT id, UPPER(a), LOWER(a) FROM strings ORDER BY id;"
+local-trim,TEXT,match,12.02,26.22,"1|1|1|1
+2|<NULL>|<NULL>|<NULL>
+3|345|345|345
+4|<NULL>|<NULL>|<NULL>
+5|67890|67890|67890
+6|||
+7|AbC|AbC  |  AbC
+","1|1|1|1
+2|<NULL>|<NULL>|<NULL>
+3|345|345|345
+4|<NULL>|<NULL>|<NULL>
+5|67890|67890|67890
+6|||
+7|AbC|AbC  |  AbC
+","SELECT id, TRIM(a), LTRIM(a), RTRIM(a) FROM strings ORDER BY id;"
+local-length,TEXT,match,11.04,21.67,"1|1
+2|<NULL>
+3|3
+4|<NULL>
+5|5
+6|0
+7|3
+","1|1
+2|<NULL>
+3|3
+4|<NULL>
+5|5
+6|0
+7|3
+","SELECT id, LENGTH(TRIM(a)) FROM strings ORDER BY id;"
+local-abs,MATH,match,11.43,19.53,"1|1
+2|1
+3|0
+4|0
+5|<NULL>
+6|<NULL>
+7|<NULL>
+","1|1
+2|1
+3|0
+4|0
+5|<NULL>
+6|<NULL>
+7|<NULL>
+","SELECT a, ABS(b-1) FROM nullable ORDER BY a;"
+local-sign,MATH,match,11.41,20.24,"1|-1
+2|-1
+3|-1
+4|0
+5|1
+6|1
+7|1
+","1|-1
+2|-1
+3|-1
+4|0
+5|1
+6|1
+7|1
+","SELECT a, SIGN(a-4) FROM nullable ORDER BY a;"
+local-round,MATH,match,11.54,25.67,"1|0.0
+2|1.0
+3|1.0
+4|1.0
+5|1.0
+6|2.0
+7|2.0
+","1|0
+2|1
+3|1
+4|1
+5|1
+6|2
+7|2
+","SELECT a, ROUND(a*0.25) FROM nullable ORDER BY a;"
+local-power,MATH,match,11.03,19.64,"1|0.0
+2|0.0
+3|1.0
+4|1.0
+5|<NULL>
+6|<NULL>
+7|<NULL>
+","1|0
+2|0
+3|1
+4|1
+5|<NULL>
+6|<NULL>
+7|<NULL>
+","SELECT a, POWER(b,2) FROM nullable ORDER BY a;"
+local-sqrt,MATH,match,10.98,21.64,"1|1.0
+2|2.0
+3|3.0
+4|4.0
+5|5.0
+6|6.0
+7|7.0
+","1|1
+2|2
+3|3
+4|4
+5|5
+6|6
+7|7
+","SELECT a, SQRT(a*a) FROM nullable ORDER BY a;"
+local-floor,MATH,match,11.82,31.62,"1|0.0|1.0
+2|0.0|1.0
+3|0.0|1.0
+4|1.0|1.0
+5|1.0|2.0
+6|1.0|2.0
+7|1.0|2.0
+","1|0|1
+2|0|1
+3|0|1
+4|1|1
+5|1|2
+6|1|2
+7|1|2
+","SELECT a, FLOOR(a*0.25), CEILING(a*0.25) FROM nullable ORDER BY a;"
+local-round-negative,MATH,match,11.02,31.09,"1|-2.0|0.13
+2|-1.0|0.25
+3|-1.0|0.38
+4|0.0|0.5
+5|1.0|0.63
+6|1.0|0.75
+7|2.0|0.88
+","1|-2|0.13
+2|-1|0.25
+3|-1|0.38
+4|0|0.5
+5|1|0.63
+6|1|0.75
+7|2|0.88
+","SELECT a, ROUND((a-4)*0.5), ROUND(a*0.125,2) FROM nullable ORDER BY a;"
+local-null-sum,NULL,match,11.91,19.54,"2
+","2
+","SELECT SUM(COALESCE(b,0)) FROM nullable;"
+local-null-where,NULL,match,11.06,15.8,"3
+4
+","3
+4
+","SELECT a FROM nullable WHERE IFNULL(b,0)>0 ORDER BY a;"
+local-null-alias,NULL,match,11.71,16.36,"1|0
+2|0
+3|0
+4|0
+5|1
+6|1
+7|1
+","1|0
+2|0
+3|0
+4|0
+5|1
+6|1
+7|1
+","SELECT a, b IS NULL AS missingValue FROM nullable ORDER BY a;"
+local-null-fraction,NULL,match,11.02,24.33,"1|0
+2|0
+3|1
+4|1
+5|0.25
+6|0.25
+7|0.25
+","1|0
+2|0
+3|1
+4|1
+5|0.25
+6|0.25
+7|0.25
+","SELECT a, COALESCE(b,0.25) FROM nullable ORDER BY a;"
+func-2.0,SUBSTR,match,12.51,17.51,"1|1
+2|<NULL>
+3|34
+4|<NULL>
+5|67
+6|
+7|  
+","1|1
+2|<NULL>
+3|34
+4|<NULL>
+5|67
+6|
+7|  
+","SELECT id, SUBSTR(a,1,2) FROM strings ORDER BY id;"
+func-2.1,SUBSTR,match,11.28,16.37,"1|
+2|<NULL>
+3|4
+4|<NULL>
+5|7
+6|
+7| 
+","1|
+2|<NULL>
+3|4
+4|<NULL>
+5|7
+6|
+7| 
+","SELECT id, SUBSTR(a,2,1) FROM strings ORDER BY id;"
+func-2.3,SUBSTR,match,11.31,16.69,"1|1
+2|<NULL>
+3|5
+4|<NULL>
+5|0
+6|
+7| 
+","1|1
+2|<NULL>
+3|5
+4|<NULL>
+5|0
+6|
+7| 
+","SELECT id, SUBSTR(a,-1,1) FROM strings ORDER BY id;"
+func-2.7,SUBSTR,match,11.2,16.32,"1|
+2|<NULL>
+3|3
+4|<NULL>
+5|78
+6|
+7|bC
+","1|
+2|<NULL>
+3|3
+4|<NULL>
+5|78
+6|
+7|bC
+","SELECT id, SUBSTR(a,-4,2) FROM strings ORDER BY id;"
+local-substr-zero,SUBSTR,match,11.24,17.35,"1|1
+2|<NULL>
+3|34
+4|<NULL>
+5|67
+6|
+7|  
+","1|1
+2|<NULL>
+3|34
+4|<NULL>
+5|67
+6|
+7|  
+","SELECT id, SUBSTR(a,0,3) FROM strings ORDER BY id;"
+local-substr-back,SUBSTR,match,11.92,16.15,"1|
+2|<NULL>
+3|45
+4|<NULL>
+5|78
+6|
+7| A
+","1|
+2|<NULL>
+3|45
+4|<NULL>
+5|78
+6|
+7| A
+","SELECT id, SUBSTR(a,4,-2) FROM strings ORDER BY id;"
+local-substr-tail,SUBSTR,match,11.82,20.19,"1|1
+2|<NULL>
+3|345
+4|<NULL>
+5|890
+6|
+7|C  
+","1|1
+2|<NULL>
+3|345
+4|<NULL>
+5|890
+6|
+7|C  
+","SELECT id, SUBSTR(a,-3) FROM strings ORDER BY id;"
+local-replace-case,REPLACE,match,13.33,17.98,"1|xy
+2|xyb
+3|xybc
+4|xybcd
+5|xycd
+6|xybd
+7|bc
+8|bcd
+9|xyz
+10|ABC
+11|CDE
+12|ABC xybc xyz
+","1|xy
+2|xyb
+3|xybc
+4|xybcd
+5|xycd
+6|xybd
+7|bc
+8|bcd
+9|xyz
+10|ABC
+11|CDE
+12|ABC xybc xyz
+","SELECT id, REPLACE(x,'a','xy') FROM words ORDER BY id;"
+local-replace-empty,REPLACE,match,11.65,16.98,"1|1
+2|<NULL>
+3|345
+4|<NULL>
+5|67890
+6|
+7|  AbC  
+","1|1
+2|<NULL>
+3|345
+4|<NULL>
+5|67890
+6|
+7|  AbC  
+","SELECT id, REPLACE(a,'','abc') FROM strings ORDER BY id;"
+local-replace-delete,REPLACE,match,12.04,16.86,"1|1
+2|<NULL>
+3|345
+4|<NULL>
+5|67890
+6|
+7|AbC
+","1|1
+2|<NULL>
+3|345
+4|<NULL>
+5|67890
+6|
+7|AbC
+","SELECT id, REPLACE(a,' ','') FROM strings ORDER BY id;"
+local-replace-nested,REPLACE,match,11.31,17.43,"1|A
+2|x
+3|xC
+4|xCD
+5|ACD
+6|xD
+7|BC
+8|BCD
+9|XYZ
+10|xC
+11|CDE
+12|xC xC XYZ
+","1|A
+2|x
+3|xC
+4|xCD
+5|ACD
+6|xD
+7|BC
+8|BCD
+9|XYZ
+10|xC
+11|CDE
+12|xC xC XYZ
+","SELECT id, REPLACE(UPPER(x),'AB','x') FROM words ORDER BY id;"
+local-instr-position,INSTR,match,12.28,19.55,"1|0
+2|0
+3|2
+4|2
+5|0
+6|0
+7|1
+8|1
+9|0
+10|0
+11|0
+12|6
+","1|0
+2|0
+3|2
+4|2
+5|0
+6|0
+7|1
+8|1
+9|0
+10|0
+11|0
+12|6
+","SELECT id, INSTR(x,'bc') FROM words ORDER BY id;"
+local-instr-empty,INSTR,match,12.3,21.43,"1|1
+2|<NULL>
+3|1
+4|<NULL>
+5|1
+6|1
+7|1
+","1|1
+2|<NULL>
+3|1
+4|<NULL>
+5|1
+6|1
+7|1
+","SELECT id, INSTR(a,'') FROM strings ORDER BY id;"
+local-instr-filter,INSTR,match,13.44,17.93,"1
+2
+3
+4
+5
+6
+12
+","1
+2
+3
+4
+5
+6
+12
+","SELECT id FROM words WHERE INSTR(x,'a')>0 ORDER BY id;"
+local-instr-nested,INSTR,match,12.71,17.63,"1|0
+2|1
+3|1
+4|1
+5|0
+6|1
+7|0
+8|0
+9|0
+10|1
+11|0
+12|1
+","1|0
+2|1
+3|1
+4|1
+5|0
+6|1
+7|0
+8|0
+9|0
+10|1
+11|0
+12|1
+","SELECT id, INSTR(LOWER(x),'ab') FROM words ORDER BY id;"
+local-concat-null,CONCAT,match,12.23,17.35,"1|prefix-1
+2|<NULL>
+3|prefix-345
+4|<NULL>
+5|prefix-67890
+6|prefix-
+7|prefix-  AbC  
+","1|prefix-1
+2|<NULL>
+3|prefix-345
+4|<NULL>
+5|prefix-67890
+6|prefix-
+7|prefix-  AbC  
+","SELECT id, 'prefix-' || a FROM strings ORDER BY id;"
+local-concat-chain,CONCAT,match,11.42,17.24,"1|a-1
+2|ab-2
+3|abc-3
+4|abcd-4
+5|acd-5
+6|abd-6
+7|bc-7
+8|bcd-8
+9|xyz-9
+10|ABC-10
+11|CDE-11
+12|ABC abc xyz-12
+","1|a-1
+2|ab-2
+3|abc-3
+4|abcd-4
+5|acd-5
+6|abd-6
+7|bc-7
+8|bcd-8
+9|xyz-9
+10|ABC-10
+11|CDE-11
+12|ABC abc xyz-12
+","SELECT id, x || '-' || id FROM words ORDER BY id;"
+local-concat-nested,CONCAT,match,11.24,16.27,"1|AX
+2|ABX
+3|ABX
+4|ABX
+5|ACX
+6|ABX
+7|BCX
+8|BCX
+9|XYX
+10|ABX
+11|CDX
+12|ABX
+","1|AX
+2|ABX
+3|ABX
+4|ABX
+5|ACX
+6|ABX
+7|BCX
+8|BCX
+9|XYX
+10|ABX
+11|CDX
+12|ABX
+","SELECT id, UPPER(SUBSTR(x,1,2) || 'x') FROM words ORDER BY id;"
+local-concat-filter,CONCAT,match,11.09,16.89,"3
+","3
+",SELECT id FROM words WHERE x || '!' = 'abc!' ORDER BY id;
+local-cast-int,CAST,match,12.23,18.03,"1|123
+2|-12
+3|1
+4|0
+5|<NULL>
+6|4
+7|0
+","1|123
+2|-12
+3|1
+4|0
+5|<NULL>
+6|4
+7|0
+","SELECT id, CAST(s AS INTEGER) FROM conversions ORDER BY id;"
+local-cast-real,CAST,match,11.95,17.07,"1|123.0
+2|-12.75
+3|125.0
+4|0.0
+5|<NULL>
+6|4.5
+7|0.0
+","1|123
+2|-12.75
+3|125
+4|0
+5|<NULL>
+6|4.5
+7|0
+","SELECT id, CAST(s AS REAL) FROM conversions ORDER BY id;"
+local-cast-numeric,CAST,match,12.52,17.35,"1|123
+2|-12.75
+3|125
+4|0
+5|<NULL>
+6|4.5
+7|0
+","1|123
+2|-12.75
+3|125
+4|0
+5|<NULL>
+6|4.5
+7|0
+","SELECT id, CAST(s AS NUMERIC) FROM conversions ORDER BY id;"
+local-cast-text,CAST,match,11.77,17.46,"1|id=1
+2|id=2
+3|id=3
+4|id=4
+5|id=5
+6|id=6
+7|id=7
+","1|id=1
+2|id=2
+3|id=3
+4|id=4
+5|id=5
+6|id=6
+7|id=7
+","SELECT id, 'id=' || CAST(id AS TEXT) FROM conversions ORDER BY id;"
+local-cast-truncate,CAST,match,11.28,16.37,"1|-4
+2|-3
+3|-1
+4|0
+5|1
+6|3
+7|4
+","1|-4
+2|-3
+3|-1
+4|0
+5|1
+6|3
+7|4
+","SELECT id, CAST((id-4)*1.5 AS INT) FROM conversions ORDER BY id;"
+local-cast-nested,CAST,match,11.17,15.96,"1|123
+2|0
+3|1
+4|0
+5|<NULL>
+6|4
+7|0
+","1|123
+2|0
+3|1
+4|0
+5|<NULL>
+6|4
+7|0
+","SELECT id, CAST(SUBSTR(s,1,3) AS INTEGER) AS n FROM conversions ORDER BY id;"
+local-cast-real-text,CAST,match,10.99,16.59,"1|v=123.0
+2|v=-12.75
+3|v=125.0
+4|v=0.0
+5|<NULL>
+6|v=4.5
+7|v=0.0
+","1|v=123.0
+2|v=-12.75
+3|v=125.0
+4|v=0.0
+5|<NULL>
+6|v=4.5
+7|v=0.0
+","SELECT id, 'v=' || CAST(CAST(s AS REAL) AS TEXT) FROM conversions ORDER BY id;"
+local-cast-sum,CAST,match,10.97,16.2,"116
+","116
+",SELECT SUM(CAST(s AS INTEGER)) FROM conversions;
+local-cast-count,CAST,match,10.96,16.19,"6
+","6
+",SELECT COUNT(CAST(s AS INTEGER)) FROM conversions;
+local-cast-minmax,CAST,match,11.56,16.95,"-12|123
+","-12|123
+","SELECT MIN(CAST(s AS INTEGER)), MAX(CAST(s AS INTEGER)) FROM conversions;"
+local-cast-filter,CAST,match,10.66,15.88,"1
+3
+","1
+3
+",SELECT id FROM conversions WHERE CAST(s AS REAL)>10 ORDER BY id;
+null-2.1,CASE,match,11.07,16.25,"1|0
+2|0
+3|1
+4|1
+5|0
+6|0
+7|0
+","1|0
+2|0
+3|1
+4|1
+5|0
+6|0
+7|0
+","SELECT a, ifnull(case when b<>0 then 1 else 0 end, 99) FROM nullable ORDER BY a;"
+null-2.2,CASE,match,11.8,15.99,"1|1
+2|1
+3|0
+4|0
+5|0
+6|0
+7|0
+","1|1
+2|1
+3|0
+4|0
+5|0
+6|0
+7|0
+","SELECT a, ifnull(case when not b<>0 then 1 else 0 end, 99) FROM nullable ORDER BY a;"
+null-2.3,CASE,match,11.31,16.14,"1|0
+2|0
+3|0
+4|1
+5|0
+6|0
+7|0
+","1|0
+2|0
+3|0
+4|1
+5|0
+6|0
+7|0
+","SELECT a, ifnull(case when b<>0 and c<>0 then 1 else 0 end, 99) FROM nullable ORDER BY a;"
+null-2.4,CASE,match,11.2,15.81,"1|1
+2|1
+3|1
+4|0
+5|1
+6|0
+7|0
+","1|1
+2|1
+3|1
+4|0
+5|1
+6|0
+7|0
+","SELECT a, ifnull(case when not (b<>0 and c<>0) then 1 else 0 end, 99) FROM nullable ORDER BY a;"
+null-2.5,CASE,match,11.34,16.97,"1|0
+2|1
+3|1
+4|1
+5|0
+6|1
+7|0
+","1|0
+2|1
+3|1
+4|1
+5|0
+6|1
+7|0
+","SELECT a, ifnull(case when b<>0 or c<>0 then 1 else 0 end, 99) FROM nullable ORDER BY a;"
+null-2.6,CASE,match,11.59,16.1,"1|1
+2|0
+3|0
+4|0
+5|0
+6|0
+7|0
+","1|1
+2|0
+3|0
+4|0
+5|0
+6|0
+7|0
+","SELECT a, ifnull(case when not (b<>0 or c<>0) then 1 else 0 end, 99) FROM nullable ORDER BY a;"
+null-2.7,CASE,match,11.01,19.06,"1|1
+2|0
+3|0
+4|1
+5|0
+6|0
+7|0
+","1|1
+2|0
+3|0
+4|1
+5|0
+6|0
+7|0
+","SELECT a, ifnull(case b when c then 1 else 0 end, 99) FROM nullable ORDER BY a;"
+null-2.8,CASE,match,12.03,16.54,"1|1
+2|0
+3|0
+4|1
+5|0
+6|0
+7|0
+","1|1
+2|0
+3|0
+4|1
+5|0
+6|0
+7|0
+","SELECT a, ifnull(case c when b then 1 else 0 end, 99) FROM nullable ORDER BY a;"
+local-case-simple,CASE,match,11.63,17.22,"zero
+zero
+one
+one
+other
+other
+other
+","zero
+zero
+one
+one
+other
+other
+other
+",SELECT CASE b WHEN 0 THEN 'zero' WHEN 1 THEN 'one' ELSE 'other' END FROM nullable ORDER BY a;
+local-case-missing,CASE,match,10.98,17.01,"<NULL>
+<NULL>
+<NULL>
+<NULL>
+5
+6
+7
+","<NULL>
+<NULL>
+<NULL>
+<NULL>
+5
+6
+7
+",SELECT CASE WHEN a>4 THEN a END FROM nullable ORDER BY a;
+local-case-null,CASE,match,11.24,16.45,"1
+1
+1
+1
+1
+1
+1
+","1
+1
+1
+1
+1
+1
+1
+",SELECT CASE b WHEN NULL THEN 0 ELSE 1 END FROM nullable ORDER BY a;
+local-case-nested,CASE,match,11.32,16.22,"0
+0
+1
+1
+10
+20
+20
+","0
+0
+1
+1
+10
+20
+20
+",SELECT CASE WHEN b IS NULL THEN CASE c WHEN 0 THEN 10 ELSE 20 END ELSE b END FROM nullable ORDER BY a;
+local-case-lazy,CASE,match,11.49,16.48,"1
+2
+3
+4
+5
+6
+7
+","1
+2
+3
+4
+5
+6
+7
+",SELECT CASE WHEN a>0 THEN a ELSE 1/0 END FROM nullable ORDER BY a;
+local-case-literal,CASE,match,11.35,16.98,"CASE WHEN THEN END
+ELSE
+ELSE
+ELSE
+ELSE
+ELSE
+ELSE
+","CASE WHEN THEN END
+ELSE
+ELSE
+ELSE
+ELSE
+ELSE
+ELSE
+",SELECT CASE WHEN a=1 THEN 'CASE WHEN THEN END' ELSE 'ELSE' END FROM nullable ORDER BY a;
+local-case-first,CASE,match,11.84,25.73,"1
+1
+1
+2
+2
+3
+3
+","1
+1
+1
+2
+2
+3
+3
+",SELECT CASE WHEN a<4 THEN 1 WHEN a<6 THEN 2 ELSE 3 END FROM nullable ORDER BY a;
+local-case-sum,CASE,match,11.97,17.05,"7
+","7
+",SELECT SUM(CASE WHEN b=1 THEN a ELSE 0 END) FROM nullable;
+local-case-count,CASE,match,12.02,16.4,"2
+","2
+",SELECT COUNT(CASE WHEN b=0 THEN 1 END) FROM nullable;
+local-case-avg,CASE,match,11.43,16.04,"2.5
+","2.5
+",SELECT AVG(CASE WHEN b IS NOT NULL THEN a END) FROM nullable;
+local-case-filter,CASE,match,10.97,18.28,"3
+4
+","3
+4
+",SELECT a FROM nullable WHERE CASE WHEN b=1 THEN 1 ELSE 0 END=1 ORDER BY a;
+local-case-group,CASE,match,12.61,18.83,"0|3
+1|4
+","0|3
+1|4
+","SELECT CASE WHEN a>3 THEN 1 ELSE 0 END AS bucket, COUNT(*) FROM nullable GROUP BY bucket ORDER BY bucket;"
+local-case-order,CASE,match,12.69,18.57,"4
+5
+6
+7
+1
+2
+3
+","4
+5
+6
+7
+1
+2
+3
+","SELECT a FROM nullable ORDER BY CASE WHEN a>3 THEN 0 ELSE 1 END, a;"
+local-case-having,CASE,match,12.62,20.35,"0|9
+1|12
+","0|9
+1|12
+","SELECT c, SUM(a) FROM nullable GROUP BY c HAVING CASE WHEN SUM(a)>8 THEN 1 ELSE 0 END=1 ORDER BY c;"
+local-case-total,CASE,match,13.79,18.5,"7
+","7
+",SELECT CASE WHEN SUM(a)>20 THEN MAX(a) ELSE MIN(a) END FROM nullable;
+local-case-real,CASE,match,12.48,19.94,"1
+2
+1.5
+1.5
+1.5
+1.5
+1.5
+","1
+2
+1.5
+1.5
+1.5
+1.5
+1.5
+",SELECT CASE WHEN a<3 THEN a ELSE 1.5 END FROM nullable ORDER BY a;
+local-case-between,CASE,match,12.95,20.49,"0
+1
+1
+1
+0
+0
+0
+","0
+1
+1
+1
+0
+0
+0
+",SELECT CASE WHEN a BETWEEN 2 AND 4 THEN 1 ELSE 0 END FROM nullable ORDER BY a;
+update-3.5,UPDATE,match,13.54,17.97,"1|6
+2|12
+3|24
+4|48
+5|96
+6|192
+7|384
+8|768
+9|1536
+10|3072
+","1|6
+2|12
+3|24
+4|48
+5|96
+6|192
+7|384
+8|768
+9|1536
+10|3072
+","CREATE TABLE test1(f1 INT,f2 INT);
+INSERT INTO test1 VALUES (1,2),(2,4),(3,8),(4,16),(5,32),(6,64),(7,128),(8,256),(9,512),(10,1024);
+UPDATE test1 SET f2=f2*3;
+SELECT f1,f2 FROM test1 ORDER BY f1;"
+update-3.7,UPDATE,match,14.09,18.79,"1|2
+2|4
+3|8
+4|16
+5|32
+6|192
+7|384
+8|768
+9|1536
+10|3072
+","1|2
+2|4
+3|8
+4|16
+5|32
+6|192
+7|384
+8|768
+9|1536
+10|3072
+","CREATE TABLE test1(f1 INT,f2 INT);
+INSERT INTO test1 VALUES (1,2),(2,4),(3,8),(4,16),(5,32),(6,64),(7,128),(8,256),(9,512),(10,1024);
+UPDATE test1 SET f2=f2*3;
+UPDATE test1 SET f2=f2/3 WHERE f1<=5;
+SELECT f1,f2 FROM test1 ORDER BY f1;"
+update-3.9,UPDATE,match,14.28,19.78,"1|2
+2|4
+3|8
+4|16
+5|32
+6|64
+7|128
+8|256
+9|512
+10|1024
+","1|2
+2|4
+3|8
+4|16
+5|32
+6|64
+7|128
+8|256
+9|512
+10|1024
+","CREATE TABLE test1(f1 INT,f2 INT);
+INSERT INTO test1 VALUES (1,2),(2,4),(3,8),(4,16),(5,32),(6,64),(7,128),(8,256),(9,512),(10,1024);
+UPDATE test1 SET f2=f2*3;
+UPDATE test1 SET f2=f2/3 WHERE f1<=5;
+UPDATE test1 SET f2=f2/3 WHERE f1>5;
+SELECT f1,f2 FROM test1 ORDER BY f1;"
+update-3.11,UPDATE,match,13.79,18.42,"2|1
+4|2
+8|3
+16|4
+32|5
+64|6
+128|7
+256|8
+512|9
+1024|10
+","2|1
+4|2
+8|3
+16|4
+32|5
+64|6
+128|7
+256|8
+512|9
+1024|10
+","CREATE TABLE test1(f1 INT,f2 INT);
+INSERT INTO test1 VALUES (1,2),(2,4),(3,8),(4,16),(5,32),(6,64),(7,128),(8,256),(9,512),(10,1024);
+UPDATE test1 SET f2=f2*3;
+UPDATE test1 SET f2=f2/3 WHERE f1<=5;
+UPDATE test1 SET f2=f2/3 WHERE f1>5;
+UPDATE test1 SET F2=f1, F1=f2;
+SELECT f1,f2 FROM test1 ORDER BY f1;"
+update-3.13,UPDATE,match,12.46,18.81,"1|2
+2|4
+3|8
+4|16
+5|32
+6|64
+7|128
+8|256
+9|512
+10|1024
+","1|2
+2|4
+3|8
+4|16
+5|32
+6|64
+7|128
+8|256
+9|512
+10|1024
+","CREATE TABLE test1(f1 INT,f2 INT);
+INSERT INTO test1 VALUES (1,2),(2,4),(3,8),(4,16),(5,32),(6,64),(7,128),(8,256),(9,512),(10,1024);
+UPDATE test1 SET f2=f2*3;
+UPDATE test1 SET f2=f2/3 WHERE f1<=5;
+UPDATE test1 SET f2=f2/3 WHERE f1>5;
+UPDATE test1 SET F2=f1, F1=f2;
+UPDATE test1 SET F2=f1, F1=f2;
+SELECT f1,f2 FROM test1 ORDER BY f1;"
+local-update-none,UPDATE,match,12.29,17.69,"1|0|0
+2|0|1
+3|1|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+","1|0|0
+2|0|1
+3|1|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+","UPDATE nullable SET b=9 WHERE a>10;
+SELECT a,b,c FROM nullable ORDER BY a;"
+local-update-null,UPDATE,match,12.14,17.13,"1|<NULL>|0
+2|0|1
+3|1|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+","1|<NULL>|0
+2|0|1
+3|1|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+","UPDATE nullable SET b=NULL WHERE a=1;
+SELECT a,b,c FROM nullable ORDER BY a;"
+local-update-fill,UPDATE,match,11.79,17.79,"1|0|0
+2|0|1
+3|1|0
+4|1|1
+5|9|0
+6|9|1
+7|9|<NULL>
+","1|0|0
+2|0|1
+3|1|0
+4|1|1
+5|9|0
+6|9|1
+7|9|<NULL>
+","UPDATE nullable SET b=9 WHERE b IS NULL;
+SELECT a,b,c FROM nullable ORDER BY a;"
+local-update-swap,UPDATE,match,12.99,18.28,"1|0|0
+2|1|0
+3|0|1
+4|1|1
+5|0|<NULL>
+6|1|<NULL>
+7|<NULL>|<NULL>
+","1|0|0
+2|1|0
+3|0|1
+4|1|1
+5|0|<NULL>
+6|1|<NULL>
+7|<NULL>|<NULL>
+","UPDATE nullable SET b=c,c=b;
+SELECT a,b,c FROM nullable ORDER BY a;"
+local-update-case,UPDATE,match,12.22,17.63,"1|0|0
+2|10|1
+3|20|0
+4|20|1
+5|20|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+","1|0|0
+2|10|1
+3|20|0
+4|20|1
+5|20|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+","UPDATE nullable SET b=CASE WHEN a<3 THEN 10 ELSE 20 END WHERE a BETWEEN 2 AND 5;
+SELECT a,b,c FROM nullable ORDER BY a;"
+local-update-list,UPDATE,match,12.11,17.3,"1|2|0
+2|0|1
+3|6|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|14|<NULL>
+","1|2|0
+2|0|1
+3|6|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|14|<NULL>
+","UPDATE nullable SET b=a*2 WHERE a IN (1,3,7);
+SELECT a,b,c FROM nullable ORDER BY a;"
+local-update-function,UPDATE,match,11.84,17.17,"1|0|0
+2|1|1
+3|0|0
+4|1|1
+5|0|0
+6|1|1
+7|5|<NULL>
+","1|0|0
+2|1|1
+3|0|0
+4|1|1
+5|0|0
+6|1|1
+7|5|<NULL>
+","UPDATE nullable SET b=ifnull(c,5);
+SELECT a,b,c FROM nullable ORDER BY a;"
+local-update-math,UPDATE,match,12.82,17.24,"1|7|0
+2|8|1
+3|9|0
+4|10|1
+5|11|0
+6|12|1
+7|13|<NULL>
+","1|7|0
+2|8|1
+3|9|0
+4|10|1
+5|11|0
+6|12|1
+7|13|<NULL>
+","UPDATE nullable SET b=a+2*3;
+SELECT a,b,c FROM nullable ORDER BY a;"
+local-update-chain,UPDATE,match,11.91,30.18,"1|0|0
+3|1|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+","1|0|0
+3|1|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+","UPDATE nullable SET b=a WHERE a=2; UPDATE nullable SET c=b+1 WHERE b=2; DELETE FROM nullable WHERE c=3;
+SELECT a,b,c FROM nullable ORDER BY a;"
+local-update-comment,UPDATE,match,19.1,18.58,"1|0|0
+2|0|1
+3|4|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+","1|0|0
+2|0|1
+3|4|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+","UPDATE nullable SET b /* comment */ = a+1, c=0 WHERE a=3;
+SELECT a,b,c FROM nullable ORDER BY a;"
+local-update-text,UPDATE,match,13.37,19.51,"1|WHERE, it's; ok|2.5
+2|def|4.0
+","1|WHERE, it's; ok|2.5
+2|def|4
+","CREATE TABLE edits(id INT,s TEXT,v REAL);
+INSERT INTO edits VALUES (1,'abc',2.5),(2,'def',4.0);
+UPDATE edits SET s='WHERE, it''s; ok' WHERE id=1;
+SELECT * FROM edits ORDER BY id;"
+local-update-concat,UPDATE,match,12.3,17.04,"1|abc!|2.5
+2|def!|4.0
+","1|abc!|2.5
+2|def!|4
+","CREATE TABLE edits(id INT,s TEXT,v REAL);
+INSERT INTO edits VALUES (1,'abc',2.5),(2,'def',4.0);
+UPDATE edits SET s=s||'!';
+SELECT * FROM edits ORDER BY id;"
+local-update-real,UPDATE,match,10.94,16.56,"1|abc|3.75
+2|def|6.0
+","1|abc|3.75
+2|def|6
+","CREATE TABLE edits(id INT,s TEXT,v REAL);
+INSERT INTO edits VALUES (1,'abc',2.5),(2,'def',4.0);
+UPDATE edits SET v=v*1.5;
+SELECT * FROM edits ORDER BY id;"
+local-update-like,UPDATE,match,11.44,16.24,"1|ab|2.5
+2|def|4.0
+","1|ab|2.5
+2|def|4
+","CREATE TABLE edits(id INT,s TEXT,v REAL);
+INSERT INTO edits VALUES (1,'abc',2.5),(2,'def',4.0);
+UPDATE edits SET s=substr(s,1,2) WHERE s LIKE 'a%';
+SELECT * FROM edits ORDER BY id;"
+local-update-alter,UPDATE,match,11.05,15.71,"1|<NULL>|2.5|2
+2|<NULL>|4.0|4
+","1|<NULL>|2.5|2
+2|<NULL>|4|4
+","CREATE TABLE edits(id INT,s TEXT,v REAL);
+INSERT INTO edits VALUES (1,'abc',2.5),(2,'def',4.0);
+UPDATE edits SET s=NULL; ALTER TABLE edits ADD n INT; UPDATE edits SET n=id*2;
+SELECT * FROM edits ORDER BY id;"
+insert-1.6,INSERT,match,12.12,16.34,"1|2|<NULL>
+","1|2|<NULL>
+","CREATE TABLE test1(one INT,two INT,three INT);
+INSERT INTO test1(one,two) VALUES(1,2);
+SELECT * FROM test1 ORDER BY one;"
+insert-1.6b,INSERT,match,11.48,17.37,"<NULL>|5|6
+1|2|<NULL>
+","<NULL>|5|6
+1|2|<NULL>
+","CREATE TABLE test1(one INT,two INT,three INT);
+INSERT INTO test1(one,two) VALUES(1,2);
+INSERT INTO test1(two,three) VALUES(5,6);
+SELECT * FROM test1 ORDER BY one;"
+insert-1.6c,INSERT,match,11.54,16.26,"<NULL>|5|6
+1|2|<NULL>
+8|<NULL>|7
+","<NULL>|5|6
+1|2|<NULL>
+8|<NULL>|7
+","CREATE TABLE test1(one INT,two INT,three INT);
+INSERT INTO test1(one,two) VALUES(1,2);
+INSERT INTO test1(two,three) VALUES(5,6);
+INSERT INTO test1(three,one) VALUES(7,8);
+SELECT * FROM test1 ORDER BY one;"
+local-insert-multiple,INSERT,match,11.08,17.36,"1|<NULL>|2.5
+2|<NULL>|<NULL>
+3|<NULL>|-3.5
+","1|<NULL>|2.5
+2|<NULL>|<NULL>
+3|<NULL>|-3.5
+","CREATE TABLE edits(id INT,s TEXT,v REAL);
+INSERT INTO edits(V,ID) VALUES(2.5,1),(NULL,2),(-3.5,3);
+SELECT * FROM edits ORDER BY id;"
+local-insert-update,INSERT,match,11.58,16.04,"1|a|1.5
+2|b|3.0
+3|c|4.5
+","1|a|1.5
+2|b|3
+3|c|4.5
+","CREATE TABLE edits(id INT,s TEXT,v REAL);
+INSERT INTO edits(s,id) VALUES('a',1),(NULL,2),('c',3);
+UPDATE edits SET v=id*1.5,s=ifnull(s,'b');
+SELECT * FROM edits ORDER BY id;"
+local-gc-default,GROUP_CONCAT,match,11.04,15.63,"1,2,3,4,5,6,7
+","1,2,3,4,5,6,7
+",SELECT group_concat(a) FROM nullable;
+local-gc-separator,GROUP_CONCAT,match,12.14,18.83,"1 / 2 / 3 / 4 / 5 / 6 / 7
+","1 / 2 / 3 / 4 / 5 / 6 / 7
+","SELECT group_concat(a,' / ') FROM nullable;"
+local-gc-group,GROUP_CONCAT,match,13.57,17.55,"<NULL>|5:6:7
+0|1:2
+1|3:4
+","<NULL>|5:6:7
+0|1:2
+1|3:4
+","SELECT b,group_concat(a,':') AS ids FROM nullable GROUP BY b ORDER BY b;"
+local-gc-null,GROUP_CONCAT,match,13.69,18.84,"<NULL>
+","<NULL>
+",SELECT group_concat(b) FROM nullable WHERE a>=5;
+local-gc-empty,GROUP_CONCAT,match,13.35,18.35,"<NULL>
+","<NULL>
+",SELECT group_concat(a) FROM nullable WHERE a>10;
+local-gc-text,GROUP_CONCAT,match,12.51,18.33,",one,,two|onetwo| - one -  - two
+",",one,,two|onetwo| - one -  - two
+","CREATE TABLE labels(x TEXT);
+INSERT INTO labels VALUES(''),('one'),(NULL),(''),('two');
+SELECT group_concat(x),group_concat(x,''),group_concat(x,' - ') FROM labels;"
+local-gc-expression,GROUP_CONCAT,match,12.92,17.99,"1, 2, 3
+","1, 2, 3
+","SELECT group_concat(CASE WHEN a<4 THEN a END,', ') FROM nullable;"
+local-gc-mixed,GROUP_CONCAT,match,13.38,18.65,"7|28|0,1,0,1,0,1
+","7|28|0,1,0,1,0,1
+","SELECT count(*),sum(a),group_concat(c) FROM nullable;"
+local-select-copy,INSERT_SELECT,match,12.43,17.65,"1|0
+2|0
+3|1
+4|1
+5|<NULL>
+6|<NULL>
+7|<NULL>
+","1|0
+2|0
+3|1
+4|1
+5|<NULL>
+6|<NULL>
+7|<NULL>
+","CREATE TABLE copied(x INT,y INT);
+INSERT INTO copied SELECT a,b FROM nullable;
+SELECT * FROM copied ORDER BY x;"
+local-select-columns,INSERT_SELECT,match,13.04,18.08,"1|3|<NULL>
+1|4|<NULL>
+<NULL>|5|<NULL>
+","1|3|<NULL>
+1|4|<NULL>
+<NULL>|5|<NULL>
+","CREATE TABLE copied(x INT,y INT,z INT);
+INSERT INTO copied(y,x) SELECT a,b FROM nullable WHERE a>2 ORDER BY a LIMIT 3;
+SELECT * FROM copied ORDER BY y;"
+local-select-self,INSERT_SELECT,match,13.19,36.16,"1|0|0
+2|0|1
+3|1|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+11|0|0
+12|0|1
+13|1|0
+","1|0|0
+2|0|1
+3|1|0
+4|1|1
+5|<NULL>|0
+6|<NULL>|1
+7|<NULL>|<NULL>
+11|0|0
+12|0|1
+13|1|0
+","INSERT INTO nullable SELECT a+10,b,c FROM nullable WHERE a<=3;
+SELECT * FROM nullable ORDER BY a;"
+local-select-summary,INSERT_SELECT,match,12.02,19.17,"<NULL>|3
+0|2
+1|2
+","<NULL>|3
+0|2
+1|2
+","CREATE TABLE copied(x INT,y INT);
+INSERT INTO copied SELECT b,count(*) FROM nullable GROUP BY b;
+SELECT * FROM copied ORDER BY x;"
+local-select-empty,INSERT_SELECT,match,11.84,18.59,"0
+","0
+","CREATE TABLE copied(x INT);
+INSERT INTO copied SELECT a FROM nullable WHERE a>100;
+SELECT count(*) FROM copied;"
+local-replace-int,REPLACE_INTO,match,12.85,18.22,"1|new
+2|two
+3|three
+","1|new
+2|two
+3|three
+","CREATE TABLE keyed(k INTEGER PRIMARY KEY,s TEXT);
+INSERT INTO keyed VALUES(1,'old'),(2,'two');
+REPLACE INTO keyed VALUES(1,'new'),(3,'three');
+SELECT * FROM keyed ORDER BY k;"
+local-replace-text,REPLACE_INTO,match,12.32,17.77,"A|three
+a|two
+","A|three
+a|two
+","CREATE TABLE keyed(k TEXT PRIMARY KEY,s TEXT);
+REPLACE INTO keyed VALUES('A','one'),('a','two'),('A','three');
+SELECT * FROM keyed ORDER BY s;"
+local-replace-omitted,REPLACE_INTO,match,13.08,18.92,"1|<NULL>
+","1|<NULL>
+","CREATE TABLE keyed(k INTEGER PRIMARY KEY,s TEXT);
+INSERT INTO keyed VALUES(1,'old');
+INSERT OR REPLACE INTO keyed(k) VALUES(1);
+SELECT * FROM keyed;"
+local-replace-select,REPLACE_INTO,match,12.04,17.47,"0|2
+1|4
+","0|2
+1|4
+","CREATE TABLE keyed(k INT PRIMARY KEY,v INT);
+REPLACE INTO keyed SELECT b,a FROM nullable WHERE a<5 ORDER BY a;
+SELECT * FROM keyed ORDER BY k;"
+local-replace-after-delete,REPLACE_INTO,match,12.49,536.42,"1|5
+2|2
+3|4
+","1|5
+2|2
+3|4
+","CREATE TABLE keyed(k INT PRIMARY KEY,v INT);
+INSERT INTO keyed VALUES(1,1),(2,2),(3,3);
+DELETE FROM keyed WHERE k=1;
+REPLACE INTO keyed VALUES(3,4),(1,5);
+SELECT * FROM keyed ORDER BY k;"
+local-replace-no-key,REPLACE_INTO,match,15.57,19.87,"2
+","2
+","CREATE TABLE plain(k INT);
+REPLACE INTO plain VALUES(1),(1);
+SELECT count(*) FROM plain;"
+local-replace-repeat,REPLACE_INTO,match,14.93,20.06,"1|5
+2|4
+","1|5
+2|4
+","CREATE TABLE keyed(k INT PRIMARY KEY,v INT);
+REPLACE INTO keyed VALUES(1,1),(2,2),(1,3),(2,4),(1,5);
+SELECT * FROM keyed ORDER BY k;"
