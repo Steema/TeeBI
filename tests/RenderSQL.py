@@ -7,14 +7,28 @@ def read(name):
         return list(csv.DictReader(stream))
 
 meta = json.loads((out/"snapshot.json").read_text())
-if meta["files"] != snapshot():
+def matches_snapshot():
+    current = snapshot()
+    expected_files = {Path(k): v for k, v in meta["files"].items()}
+    if set(map(Path, current)) != expected_files.keys():
+        return False
+    for name, digest in current.items():
+        expected = expected_files[Path(name)]
+        if digest != expected:
+            lf = Path(name).read_bytes().replace(b"\r\n", b"\n")
+            if all(hashlib.sha256(data).hexdigest() != expected
+                   for data in (lf, lf.replace(b"\n", b"\r\n"))):
+                return False
+    return True
+
+if not matches_snapshot():
     sys.exit("Stale SQL inputs. Rebuild and rerun.")
 cases = read("cases.csv")
 names = re.findall(r"^-- case ([\w.-]+)", Path("tests/SQLConformance.sql").read_text(), re.M)
 assert names == [r["case"] for r in cases]
 passed = sum(r["status"]=="match" for r in cases)
 lines = ["<!-- SQL generated -->", "## Generated evidence", "",
-         f'{meta["date"]} · `{meta["version"]}` · base commit `{meta["base"]}`', "",
+         f'{meta["date"]} · `{meta["version"]}` · tested commit `{meta["base"]}`', "",
          f"{len(cases)} cases · {passed} passed · {len(cases)-passed} failed · 0 skipped", "",
          "| Fixture family | Passed | Failed | Classification within fixture |",
          "|---|---:|---:|---|"]

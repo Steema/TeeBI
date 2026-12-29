@@ -1,6 +1,6 @@
 # TeeBI SQL reference
 
-**Local review draft · publication blocked.** The Win64 engine and harness include uncommitted changes. The base revision below cannot reproduce them alone. The [input hashes](tests/sql-results/snapshot.json) identify working files, including unrelated top-level Pascal units. The version is Git describe output, not a released package number. Rebuild and rerun after the engine and tests have a stable commit.
+This reference covers the Win64 Release build at the tested commit below. The version uses Git describe because this snapshot falls between release tags. The [input hashes](tests/sql-results/snapshot.json) cover the clean checkout's top-level Pascal units, include files and test inputs.
 
 ## Execution model
 
@@ -65,7 +65,7 @@ The [raw timings](tests/sql-results/benchmark.csv) use wall-clock nanoseconds fr
 <!-- SQL generated -->
 ## Generated evidence
 
-2026-12-29 · `v20250601-460-g272c01c-dirty` · base commit `272c01c4a1cac7ad6bfcbfdc4bbcb9649c4c64b5`
+2026-12-29 · `v20250601-462-gd431849` · tested commit `d431849877b483bbd08a2bb55b8b1ceb453472a8`
 
 185 cases · 185 passed · 0 failed · 0 skipped
 
@@ -97,16 +97,16 @@ The [raw timings](tests/sql-results/benchmark.csv) use wall-clock nanoseconds fr
 
 | Repeated SQL | N | TeeBI ms (MAD) | SQLite ms (MAD) | TeeBI ms/N | SQLite ms/N | SQLite / TeeBI |
 |---|---:|---:|---:|---:|---:|---:|
-| `SELECT count(*) FROM z;` | 150 | 49.896 (0.633) | 19.423 (0.268) | 0.3326 | 0.1295 | 0.389 |
-| `SELECT sum(b) FROM z;` | 150 | 64.797 (1.843) | 85.845 (3.686) | 0.4320 | 0.5723 | 1.325 |
-| `SELECT count(*) FROM z WHERE b BETWEEN 120 AND 440;` | 150 | 54.254 (1.017) | 84.593 (1.693) | 0.3617 | 0.5640 | 1.559 |
-| `SELECT count(*) FROM z WHERE b>=120 AND b<=440;` | 150 | 55.518 (0.937) | 92.350 (0.974) | 0.3701 | 0.6157 | 1.663 |
-| `SELECT b FROM z WHERE a=720;` | 150 | 48.194 (1.221) | 74.688 (2.777) | 0.3213 | 0.4979 | 1.550 |
-| `SELECT min(b) FROM z;` | 150 | 66.807 (0.780) | 92.173 (0.701) | 0.4454 | 0.6145 | 1.380 |
-| `SELECT avg(b) FROM z;` | 150 | 62.474 (0.296) | 81.677 (0.716) | 0.4165 | 0.5445 | 1.307 |
-| `SELECT g,count(*),sum(b) FROM z GROUP BY g ORDER BY g;` | 150 | 113.022 (1.809) | 406.405 (4.524) | 0.7535 | 2.7094 | 3.596 |
-| `SELECT sum(b) FROM z;` | 75 | 53.099 (1.927) | 55.433 (2.839) | 0.7080 | 0.7391 | 1.044 |
-| `SELECT count(*) FROM z WHERE b BETWEEN 120 AND 440;` | 75 | 43.452 (1.052) | 51.937 (1.106) | 0.5794 | 0.6925 | 1.195 |
+| `SELECT count(*) FROM z;` | 150 | 49.553 (0.362) | 18.965 (0.195) | 0.3304 | 0.1264 | 0.383 |
+| `SELECT sum(b) FROM z;` | 150 | 61.849 (0.209) | 79.258 (0.261) | 0.4123 | 0.5284 | 1.281 |
+| `SELECT count(*) FROM z WHERE b BETWEEN 120 AND 440;` | 150 | 53.118 (0.723) | 81.314 (0.683) | 0.3541 | 0.5421 | 1.531 |
+| `SELECT count(*) FROM z WHERE b>=120 AND b<=440;` | 150 | 54.614 (0.742) | 90.895 (0.899) | 0.3641 | 0.6060 | 1.664 |
+| `SELECT b FROM z WHERE a=720;` | 150 | 45.869 (0.644) | 71.121 (0.257) | 0.3058 | 0.4741 | 1.551 |
+| `SELECT min(b) FROM z;` | 150 | 67.308 (0.746) | 94.116 (4.021) | 0.4487 | 0.6274 | 1.398 |
+| `SELECT avg(b) FROM z;` | 150 | 64.218 (1.345) | 81.343 (2.175) | 0.4281 | 0.5423 | 1.267 |
+| `SELECT g,count(*),sum(b) FROM z GROUP BY g ORDER BY g;` | 150 | 110.708 (0.272) | 402.751 (3.301) | 0.7381 | 2.6850 | 3.638 |
+| `SELECT sum(b) FROM z;` | 75 | 46.820 (0.556) | 49.033 (0.185) | 0.6243 | 0.6538 | 1.047 |
+| `SELECT count(*) FROM z WHERE b BETWEEN 120 AND 440;` | 75 | 41.694 (0.600) | 50.158 (0.362) | 0.5559 | 0.6688 | 1.203 |
 <!-- SQL end -->
 
 ## Executable examples
@@ -136,7 +136,7 @@ python -B tests/RenderSQL.py
 python -B tests/RenderSQL.py --check
 ```
 
-Only the delimited Generated evidence block is maintained by [the renderer](tests/RenderSQL.py). Check mode compares source hashes, case names, paired output hashes, table structure, links and rendered text. Review boundary errors, configuration, classifications and narrative manually after each run. Source hashes are byte-sensitive. Preserve line endings. The separate [workload guide](tests/SQLScript.md) describes other benchmarks with different timing boundaries.
+Only the delimited Generated evidence block is maintained by [the renderer](tests/RenderSQL.py). Check mode compares source hashes, case names, paired output hashes, table structure, links and rendered text. Review boundary errors, configuration, classifications and narrative manually after each run. The checker accepts LF and CRLF equivalents. Run from a clean checkout and record the starting revision. The original driver calls Git after writing tracked CSVs, so its version can include a dirty suffix from the results alone. This report uses Git describe on the verified starting commit. The separate [workload guide](tests/SQLScript.md) describes other benchmarks with different timing boundaries.
 
 ## Publication review
 
@@ -145,6 +145,6 @@ Only the delimited Generated evidence block is maintained by [the renderer](test
 - [x] Provide local scripts, synthetic data recipe and machine-readable evidence.
 - [x] Classify documented forms, identify unverified scope and describe semantic limitations.
 - [x] Run the SQL example and check the local README link, Markdown tables and source links. No external URLs are required.
-- [x] Review the draft against the implementation and raw outputs, including public file contents.
-- [ ] Freeze the pending SQL changes and harness in an approved revision, identify the final TeeBI version and rerun against that exact commit.
-- [ ] Verify a clean checkout contains every dependency and evidence file. Repeat technical, privacy, Markdown and README review before publication.
+- [x] Review the reference against the implementation and raw outputs, including public file contents.
+- [x] Rebuild the committed engine and harness in a clean checkout and run all named cases against that revision.
+- [x] Verify repository inputs and evidence files, review public content and check rendered Markdown and README navigation.
