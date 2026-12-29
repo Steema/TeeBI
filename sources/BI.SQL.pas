@@ -70,6 +70,7 @@ type
     class function FindAggregate(var S:String; out Agg:TAggregate):Boolean; static;
     class function FindGroupByPart(var S:String; out APart:TDateTimePart):Boolean; static;
     class function GetFunction(var S:String; out AFunc:String):Boolean; static;
+    class function FilterExpression(const S:String):String; static;
 
     function Parse(const ErrorProc:TBIErrorProc=nil):TDataProvider;
 
@@ -144,15 +145,615 @@ uses
   {$IFDEF FPC}
   BI.FPC,
   {$ENDIF}
-  {System.}SysUtils, BI.Languages.English, BI.Query;
+  {System.}SysUtils, {System.}Variants, BI.Languages.English, BI.Query;
 
 type
+  TSQLCase=class(TTypedParameterExpression)
+  protected
+    function ResultClass:TExpressionClass; override;
+    procedure SetExpression(const Value:TExpression); override;
+  public
+    class function FromString(const S:String):TParameterExpression; override;
+    function ColumnKind:TDataKind; override;
+    function ToString:String; override;
+    function Value:TData; override;
+  end;
+
+  TSQLScalarOp=(soSubstr,soInstr,soReplace,soConcat,soInteger,soReal,soNumeric,soText);
+  TSQLScalar=class(TTypedParameterExpression)
+  private
+    Op:TSQLScalarOp;
+  protected
+    function ResultClass:TExpressionClass; override;
+    procedure SetExpression(const Value:TExpression); override;
+  public
+    procedure Assign(const Source:TExpression); override;
+    class function FromString(const S:String):TParameterExpression; override;
+    function ColumnKind:TDataKind; override;
+    function ToString:String; override;
+    function Value:TData; override;
+  end;
+
+  // Evaluate the tested value only once, including for calculated columns.
+  TSQLPredicate=class abstract(TParameterExpression)
+  protected
+    function ResultClass:TExpressionClass; override;
+  end;
+
+  TSQLNullTest=class(TSQLPredicate)
+  public
+    class function FromString(const S:String):TParameterExpression; override;
+    function ToString:String; override;
+    function Value:TData; override;
+  end;
+
+  TSQLLike=class(TSQLPredicate)
+  public
+    class function FromString(const S:String):TParameterExpression; override;
+    function ToString:String; override;
+    function Value:TData; override;
+  end;
+
+  TSQLInList=class(TSQLPredicate)
+  public
+    class function FromString(const S:String):TParameterExpression; override;
+    function ToString:String; override;
+    function Value:TData; override;
+  end;
+
+  TSQLBetween=class(TBetweenExpression)
+  private
+    function GeneralValue:TData;
+  public
+    class function FromString(const S:String):TParameterExpression; override;
+    function ToString:String; override;
+    function Value:TData; override;
+  end;
+
   TSQLDataItemOwner=class(TComponent)
   public
     Data : TDataItem;
 
     Destructor Destroy; override;
   end;
+
+class function TSQLBetween.FromString(const S:String):TParameterExpression;
+begin
+  if SameText(S,'SQLBetween') then result:=TSQLBetween.Create
+  else result:=nil;
+end;
+
+function TSQLPredicate.ResultClass:TExpressionClass;
+begin
+  result:=TIntegerExpression;
+end;
+
+class function TSQLNullTest.FromString(const S:String):TParameterExpression;
+begin
+  if SameText(S,'SQLNullTest') then result:=TSQLNullTest.Create
+  else result:=nil;
+end;
+
+function TSQLNullTest.ToString:String;
+begin
+  result:='SQLNullTest'+inherited ToString;
+end;
+
+function TSQLNullTest.Value:TData;
+var Negated : Boolean;
+begin
+  if (FParams=nil) or (FParams.Count<>2) then
+     raise ESQLParser.Create('Invalid IS NULL expression');
+  Negated:=FParams[1].Value<>0;
+  result:=Ord(VarIsNull(FParams[0].Value) xor Negated);
+end;
+
+class function TSQLLike.FromString(const S:String):TParameterExpression;
+begin
+  if SameText(S,'SQLLike') then result:=TSQLLike.Create
+  else result:=nil;
+end;
+
+function TSQLLike.ToString:String;
+begin
+  result:='SQLLike'+inherited ToString;
+end;
+
+// SQL '_' consumes one Unicode code point, including a UTF-16 surrogate pair.
+function NextCodePoint(const S:String; var Position:Integer):Integer;
+var LowPart : Integer;
+begin
+  if Position>Length(S) then Exit(-1);
+  result:=Ord(S[Position]);
+  Inc(Position);
+  if (result>=$D800) and (result<=$DBFF) and (Position<=Length(S)) then
+  begin
+    LowPart:=Ord(S[Position]);
+    if (LowPart>=$DC00) and (LowPart<=$DFFF) then
+    begin
+      result:=$10000+(result-$D800)*1024+(LowPart-$DC00);
+      Inc(Position);
+    end;
+  end;
+end;
+
+const
+  ScalarNames:array[TSQLScalarOp] of String=('SUBSTR','INSTR','SQLReplace','SQLConcat',
+    'SQLInteger','SQLReal','SQLNumeric','SQLText');
+
+class function TSQLScalar.FromString(const S:String):TParameterExpression;
+var K:TSQLScalarOp;
+begin
+  for K:=Low(TSQLScalarOp) to High(TSQLScalarOp) do
+    if SameText(S,ScalarNames[K]) then
+    begin
+      result:=TSQLScalar.Create;
+      TSQLScalar(result).Op:=K;
+      Exit;
+    end;
+  result:=nil;
+end;
+
+procedure TSQLScalar.Assign(const Source:TExpression);
+begin
+  Op:=TSQLScalar(Source).Op;
+  inherited;
+end;
+
+procedure TSQLScalar.SetExpression(const Value:TExpression);
+var N:Integer;
+begin
+  inherited;
+  if FParams=nil then N:=1 else N:=FParams.Count;
+  case Op of
+    soSubstr: if N in [2,3] then Exit;
+    soInstr,soConcat: if N=2 then Exit;
+    soReplace: if N=3 then Exit;
+  else
+    if N=1 then Exit;
+  end;
+  raise ESQLParser.Create('Invalid argument count for '+ScalarNames[Op]);
+end;
+
+function TSQLScalar.ColumnKind:TDataKind;
+begin
+  case Op of
+    soInstr,soInteger: result:=dkInt64;
+    soReal,soNumeric: result:=dkDouble;
+  else result:=dkText;
+  end;
+end;
+
+function TSQLScalar.ResultClass:TExpressionClass;
+begin
+  case ColumnKind of
+    dkInt64: result:=TIntegerExpression;
+    dkDouble: result:=TFloatExpression;
+  else result:=TTextExpression;
+  end;
+end;
+
+function TSQLScalar.ToString:String;
+begin
+  result:=ScalarNames[Op]+inherited ToString;
+end;
+
+function CodePointCount(const S:String; const Stop:Integer):Integer;
+var P:Integer;
+begin
+  P:=1;
+  result:=0;
+  while P<Stop do
+  begin
+    NextCodePoint(S,P);
+    Inc(result);
+  end;
+end;
+
+function SQLSubstring(const S:String; Start,Size:Int64):String;
+var P,First,N:Integer;
+begin
+  // Use zero-based character offsets until slicing the UTF-16 string.
+  N:=CodePointCount(S,Length(S)+1);
+  if Start<0 then Inc(Start,N)
+  else if Start>0 then Dec(Start)
+  else if Size>0 then Dec(Size);
+  if Size<0 then
+  begin
+    if Size < -Start then
+    begin
+      Size:=Start;
+      Start:=0;
+    end
+    else
+    begin
+      Inc(Start,Size);
+      Size:=-Size;
+    end;
+  end;
+  if Start<0 then
+  begin
+    Inc(Size,Start);
+    Start:=0;
+  end;
+  if (Start>=N) or (Size<=0) then Exit('');
+  P:=1;
+  while Start>0 do
+  begin
+    NextCodePoint(S,P);
+    Dec(Start);
+  end;
+  First:=P;
+  while (P<=Length(S)) and (Size>0) do
+  begin
+    NextCodePoint(S,P);
+    Dec(Size);
+  end;
+  result:=Copy(S,First,P-First);
+end;
+
+// SQLite casts the leading numeric part of text. INTEGER stops before
+// a decimal point or exponent; REAL and NUMERIC also accept both.
+function SQLNumber(const V:TData; const AsInteger:Boolean):TData;
+var S:String;
+    I,Digits,E:Integer;
+    N:Int64;
+    D:Double;
+    F:TFormatSettings;
+begin
+  if not VarIsStr(V) then
+  begin
+    if not AsInteger then Exit(V);
+    if VarType(V) in [varInt64,varInteger,varSmallint,varByte] then Exit(V);
+    D:=V;
+    if D>=9223372036854775808.0 then Exit(High(Int64));
+    if D<=-9223372036854775808.0 then Exit(Low(Int64));
+    Exit(Trunc(D));
+  end;
+  S:=TrimLeft(VarToStr(V));
+  I:=1;
+  if (I<=Length(S)) and CharInSet(S[I],['+','-']) then Inc(I);
+  Digits:=I;
+  while (I<=Length(S)) and CharInSet(S[I],['0'..'9']) do Inc(I);
+  if AsInteger then
+  begin
+    if I=Digits then Exit(0);
+    if TryStrToInt64(Copy(S,1,I-1),N) then Exit(N);
+    if S[1]='-' then Exit(Low(Int64)) else Exit(High(Int64));
+  end;
+  if (I<=Length(S)) and (S[I]='.') then
+  begin
+    Inc(I);
+    while (I<=Length(S)) and CharInSet(S[I],['0'..'9']) do Inc(I);
+  end;
+  if (I<=Length(S)) and CharInSet(S[I],['e','E']) then
+  begin
+    E:=I;
+    Inc(I);
+    if (I<=Length(S)) and CharInSet(S[I],['+','-']) then Inc(I);
+    Digits:=I;
+    while (I<=Length(S)) and CharInSet(S[I],['0'..'9']) do Inc(I);
+    if I=Digits then I:=E;
+  end;
+  F:=FormatSettings;
+  F.DecimalSeparator:='.';
+  F.ThousandSeparator:=#0;
+  if TryStrToFloat(Copy(S,1,I-1),D,F) then result:=D else result:=0;
+end;
+
+function SQLTextValue(const V:TData):String;
+var F:TFormatSettings;
+begin
+  if not VarIsFloat(V) then Exit(VarToStr(V));
+  F:=FormatSettings;
+  F.DecimalSeparator:='.';
+  result:=FloatToStr(V,F);
+  if (Pos('.',result)=0) and (Pos('E',result)=0) then result:=result+'.0';
+end;
+
+class function TSQLCase.FromString(const S:String):TParameterExpression;
+begin
+  if SameText(S,'SQLCase') then result:=TSQLCase.Create
+  else result:=nil;
+end;
+
+procedure TSQLCase.SetExpression(const Value:TExpression);
+begin
+  inherited;
+  if (FParams=nil) or (FParams.Count<3) then
+     raise ESQLParser.Create('Invalid CASE arguments');
+end;
+
+function TSQLCase.ToString:String;
+begin
+  result:='SQLCase'+inherited ToString;
+end;
+
+// Arguments are [subject,] condition,value pairs and a final fallback.
+function TSQLCase.ColumnKind:TDataKind;
+var I:Integer;
+    K:TDataKind;
+    Found:Boolean;
+begin
+  result:=dkText;
+  Found:=False;
+  I:=1+Ord(not Odd(FParams.Count));
+  repeat
+    if not (FParams[I] is TNullExpression) then
+    begin
+      K:=TDataExpression.KindOf(FParams[I]);
+      if not Found then result:=K
+      else if K<>result then
+        if (K in [dkInt32,dkInt64]) and (result in [dkInt32,dkInt64]) then result:=dkInt64
+        else if (K in [dkInt32..dkExtended]) and (result in [dkInt32..dkExtended]) then result:=dkDouble
+        else Exit(dkText);
+      Found:=True;
+    end;
+    if I=FParams.Count-1 then Break;
+    if I=FParams.Count-2 then Inc(I) else Inc(I,2);
+  until False;
+end;
+
+function TSQLCase.ResultClass:TExpressionClass;
+begin
+  case ColumnKind of
+    dkInt32,dkInt64: result:=TIntegerExpression;
+    dkSingle,dkDouble,dkExtended: result:=TFloatExpression;
+  else result:=TTextExpression;
+  end;
+end;
+
+// Preserve UNKNOWN through NOT, AND and OR until WHEN selects a branch.
+function CaseCondition(const E:TExpression):TData;
+var L:TLogicalExpression;
+    A,B:TData;
+    IsAnd:Boolean;
+begin
+  if E is TUnaryNotExpression then
+  begin
+    A:=CaseCondition(TUnaryNotExpression(E).Expression);
+    if VarIsNull(A) then Exit(Null);
+    Exit(not Boolean(A));
+  end;
+  if E is TLogicalExpression then
+  begin
+    L:=TLogicalExpression(E);
+    if L.Operand in [TLogicalOperand.&And,TLogicalOperand.&Or] then
+    begin
+      IsAnd:=L.Operand=TLogicalOperand.&And;
+      A:=CaseCondition(L.Left);
+      if not VarIsNull(A) and (Boolean(A)<>IsAnd) then Exit(A);
+      B:=CaseCondition(L.Right);
+      if not VarIsNull(B) and (Boolean(B)<>IsAnd) then Exit(B);
+      if VarIsNull(A) or VarIsNull(B) then Exit(Null);
+      Exit(IsAnd);
+    end;
+    A:=L.Left.Value;
+    B:=L.Right.Value;
+    if VarIsNull(A) or VarIsNull(B) then Exit(Null);
+    case L.Operand of
+      TLogicalOperand.Equal: Exit(A=B);
+      TLogicalOperand.NotEqual: Exit(A<>B);
+      TLogicalOperand.Greater: Exit(A>B);
+      TLogicalOperand.Lower: Exit(A<B);
+      TLogicalOperand.GreaterOrEqual: Exit(A>=B);
+      TLogicalOperand.LowerOrEqual: Exit(A<=B);
+    end;
+  end;
+  A:=E.Value;
+  if VarIsNull(A) then Exit(Null);
+  if VarIsStr(A) then A:=SQLNumber(A,False);
+  result:=A<>0;
+end;
+
+function TSQLCase.Value:TData;
+var Subject,V:TData;
+    I:Integer;
+    Simple:Boolean;
+begin
+  Simple:=not Odd(FParams.Count);
+  if Simple then Subject:=FParams[0].Value;
+  I:=Ord(Simple);
+  while I<FParams.Count-1 do
+  begin
+    if Simple then
+    begin
+      V:=FParams[I].Value;
+      if not VarIsNull(Subject) and not VarIsNull(V) and (Subject=V) then
+         Exit(FParams[I+1].Value);
+    end
+    else
+    begin
+      V:=CaseCondition(FParams[I]);
+      if not VarIsNull(V) and Boolean(V) then Exit(FParams[I+1].Value);
+    end;
+    Inc(I,2);
+  end;
+  result:=FParams[I].Value;
+end;
+
+function TSQLScalar.Value:TData;
+var A,B,C:TData;
+    S,T:String;
+    P:Integer;
+    Size:Int64;
+begin
+  if FParams=nil then A:=Expression.Value else A:=FParams[0].Value;
+  if VarIsNull(A) then Exit(Null);
+  case Op of
+    soInteger,soNumeric: Exit(SQLNumber(A,Op=soInteger));
+    soReal: Exit(Double(SQLNumber(A,False)));
+    soText: Exit(SQLTextValue(A));
+  end;
+  B:=FParams[1].Value;
+  if VarIsNull(B) then Exit(Null);
+  if FParams.Count=3 then
+  begin
+    C:=FParams[2].Value;
+    if VarIsNull(C) then Exit(Null);
+  end;
+  S:=SQLTextValue(A);
+  if Op=soSubstr then
+  begin
+    if FParams.Count=3 then Size:=SQLNumber(C,True) else Size:=High(Integer);
+    Exit(SQLSubstring(S,SQLNumber(B,True),Size));
+  end;
+  T:=SQLTextValue(B);
+  case Op of
+    soConcat: result:=S+T;
+    soReplace: if T='' then result:=S
+               else result:=StringReplace(S,T,SQLTextValue(C),[rfReplaceAll]);
+    soInstr:
+      begin
+        if T='' then Exit(1);
+        P:=Pos(T,S);
+        if P=0 then result:=0 else result:=1+CodePointCount(S,P);
+      end;
+  end;
+end;
+
+function MatchesLike(const Text,Pattern:String; const Escape:Integer):Boolean;
+
+  function Fold(const C:Integer):Integer;
+  begin
+    // SQLite's default LIKE folds only ASCII letters.
+    if (C>=Ord('A')) and (C<=Ord('Z')) then result:=C+32
+    else result:=C;
+  end;
+
+var P,T,RetryPattern,RetryText,C,Ch : Integer;
+    Literal : Boolean;
+begin
+  P:=1;
+  T:=1;
+  RetryPattern:=0;
+  RetryText:=0;
+  repeat
+    C:=NextCodePoint(Pattern,P);
+    Literal:=(C>=0) and (C=Escape);
+    if Literal then
+    begin
+      C:=NextCodePoint(Pattern,P);
+      if C<0 then Exit(False);
+    end
+    else if C=Ord('%') then
+    begin
+      // Try zero characters first, then extend the most recent wildcard.
+      RetryPattern:=P;
+      RetryText:=T;
+      Continue;
+    end;
+
+    Ch:=NextCodePoint(Text,T);
+    if Ch<0 then Exit(C<0);
+    if (not Literal and (C=Ord('_'))) or (Fold(C)=Fold(Ch)) then Continue;
+    if (RetryPattern=0) or (RetryText>Length(Text)) then Exit(False);
+    NextCodePoint(Text,RetryText);
+    T:=RetryText;
+    P:=RetryPattern;
+  until False;
+end;
+
+function TSQLLike.Value:TData;
+var Subject,Pattern,Marker : TData;
+    Escape,P : Integer;
+    S : String;
+    Negated : Boolean;
+begin
+  if (FParams=nil) or not (FParams.Count in [3,4]) then
+     raise ESQLParser.Create('Invalid LIKE arguments');
+  Subject:=FParams[0].Value;
+  Pattern:=FParams[1].Value;
+  if VarIsNull(Subject) or VarIsNull(Pattern) then Exit(TExpression.Null);
+  Negated:=FParams[2].Value<>0;
+  Escape:=-1;
+  if FParams.Count=4 then
+  begin
+    Marker:=FParams[3].Value;
+    if VarIsNull(Marker) then Exit(TExpression.Null);
+    S:=VarToStr(Marker);
+    P:=1;
+    Escape:=NextCodePoint(S,P);
+    if (Escape<0) or (P<=Length(S)) then
+       raise ESQLParser.Create('ESCAPE requires a single character');
+  end;
+  result:=Ord(MatchesLike(VarToStr(Subject),VarToStr(Pattern),Escape) xor Negated);
+end;
+
+class function TSQLInList.FromString(const S:String):TParameterExpression;
+begin
+  if SameText(S,'SQLInList') then result:=TSQLInList.Create
+  else result:=nil;
+end;
+
+function TSQLInList.ToString:String;
+begin
+  result:='SQLInList'+inherited ToString;
+end;
+
+function TSQLInList.Value:TData;
+var Subject,Item : TData;
+    I : Integer;
+    Negated,HasNull : Boolean;
+begin
+  if (FParams=nil) or (FParams.Count<3) then
+     raise ESQLParser.Create('Invalid IN arguments');
+  Subject:=FParams[0].Value;
+  Negated:=FParams[1].Value<>0;
+  HasNull:=FParams[2].Value<>0;
+  // An empty list has no matches, even for a missing subject.
+  if (FParams.Count=3) and not HasNull then Exit(Ord(Negated));
+  if VarIsNull(Subject) then Exit(TExpression.Null);
+  for I:=3 to FParams.Count-1 do
+  begin
+    Item:=FParams[I].Value;
+    if VarIsNull(Item) then HasNull:=True
+    else if Subject=Item then Exit(Ord(not Negated));
+  end;
+  if HasNull then Exit(TExpression.Null);
+  result:=Ord(Negated);
+end;
+
+function TSQLBetween.ToString:String;
+begin
+  result:='SQLBetween'+inherited ToString;
+end;
+
+function TSQLBetween.Value:TData;
+var Col:TDataItemExpression;
+    Row:TInteger;
+    Num:Int64;
+    Bounds:TIntegerBounds;
+begin
+  Col:=IntegerColumn(Bounds);
+  if (Col<>nil) and (Col.Hops<>nil) then
+  begin
+    Row:=Col.Hops.Index;
+    if (Row=-1) or Col.Data.Missing[Row] then Exit(TExpression.Null);
+    if Col.Data.Kind=dkInt64 then Num:=Col.Data.Int64Data[Row]
+    else Num:=Col.Data.Int32Data[Row];
+    Exit(Ord(Bounds.Matches(Num)));
+  end;
+  result:=GeneralValue;
+end;
+
+function TSQLBetween.GeneralValue:TData;
+var V,L,H : TData;
+    Negated,Inside : Boolean;
+begin
+  if (FParams=nil) or (FParams.Count<>4) then
+     raise ESQLParser.Create('Invalid BETWEEN arguments');
+  V:=FParams[0].Value;
+  L:=FParams[1].Value;
+  H:=FParams[2].Value;
+  Negated:=FParams[3].Value<>0;
+  if VarIsNull(V) then Exit(TExpression.Null);
+  if (not VarIsNull(L) and (V<L)) or (not VarIsNull(H) and (V>H)) then
+     Inside:=False
+  else if VarIsNull(L) or VarIsNull(H) then Exit(TExpression.Null)
+  else Inside:=True;
+  result:=Ord(Inside xor Negated);
+end;
 
 Destructor TSQLDataItemOwner.Destroy;
 begin
@@ -804,6 +1405,12 @@ begin
 
     case Ch of
       '(' : begin
+              // SQL rounds half away from zero. Keep Delphi rounding outside SQL.
+              if (Quote=#0) and not InBreak and (Length(result)>=5) and
+                 SameText(Copy(result,Length(result)-4,5),'ROUND') and
+                 ((Length(result)=5) or not CharInSet(result[Length(result)-5],
+                    ['a'..'z','A'..'Z','0'..'9','_'])) then
+                 Insert('SQL',result,Length(result)-4);
               result:=result+Ch;
 
               if (Quote=#0) and (not InBreak) then
@@ -1033,6 +1640,8 @@ begin
   end;
 end;
 
+function GroupSQLExpression(const S:String; const Predicate:Boolean=False):String; forward;
+
 class procedure TSQLParser.ParseSort(const AData:TDataItem; var ASort: TSortItems; const AOrder: TTextArray;
                                      const SQL:Boolean;
                                      const Error:TBIErrorProc;
@@ -1113,6 +1722,7 @@ var tmp : String;
     tmpAscending : Boolean;
     tmpExp : TExpression;
     OwnedData : IInterface;
+    Parser : TSQLParser;
 begin
   ASort.Clear;
 
@@ -1134,7 +1744,20 @@ begin
 
         if tmpData=nil then
         begin
-          tmpData:=DataOf(AData,tmpSort[0],tmpExp);
+          // Sort before projection if the key is not a result column.
+          if AllowExpressions and (SelectItems<>nil) and (AData<>nil) and
+             (SelectItems.Find(AData.Items.Find(tmpSort[0]))<0) and
+             ((Pos('|',tmpSort[0])=0) or (Pos('||',tmpSort[0])>0)) then
+          begin
+            Parser:=TSQLParser.Create(AData,'');
+            try
+              tmpExp:=Parser.ParseWithAliases(AData,GroupSQLExpression(tmpSort[0]),SelectItems);
+            finally
+              Parser.Free;
+            end;
+          end
+          else
+             tmpData:=DataOf(AData,tmpSort[0],tmpExp);
           if AllowExpressions and (tmpData=nil) and (tmpExp<>nil) then
           begin
             tmpData:=TExpressionColumn.Create(tmpExp);
@@ -1168,10 +1791,16 @@ end;
 class function TSQLParser.FindAggregate(var S:String; out Agg:TAggregate):Boolean;
 var tmp : String;
 begin
-  if GetFunction(S,tmp) then
-     result:=TAggregate.FromString(tmp,Agg)
-  else
-     result:=False;
+  if not GetFunction(S,tmp) then
+     Exit(False);
+
+  // SQL abbreviations for TeeBI's Minimum, Maximum and Average measures.
+  if SameText(tmp,'MIN') then Agg:=TAggregate.Minimum
+  else if SameText(tmp,'MAX') then Agg:=TAggregate.Maximum
+  else if SameText(tmp,'AVG') then Agg:=TAggregate.Average
+  else Exit(TAggregate.FromString(tmp,Agg));
+
+  result:=True;
 end;
 
 class function TSQLParser.FindGroupByPart(var S:String; out APart:TDateTimePart):Boolean;
@@ -1361,10 +1990,434 @@ type
   TSummaryAccess=class(TSummary);
   TDataCursorAccess=class(TDataCursor);
 
+  // Calculate the measures once, then evaluate the SELECT list per summary row.
+  TSQLAggregateProvider=class(TDataProvider)
+  private
+    Summary : TSummary;
+    Rows : TDataItem;
+    Projection : TDataSelect;
+    Formulas, Names, OrderBy : TTextArray;
+    Having : String;
+    Limit, Offset : TInteger;
+  protected
+    procedure Load(const AData:TDataItem; const Children:Boolean); override;
+  public
+    Destructor Destroy; override;
+  end;
+
+Destructor TSQLAggregateProvider.Destroy;
+begin
+  Projection.Free;
+  Rows.Free;
+  Summary.Free;
+  inherited;
+end;
+
+// The general expression parser consumes the entire right operand. Make SQL
+// precedence and left associativity explicit before handing it the formula.
+// Rewrite nested CASE expressions before extracting aggregate calls.
+function RewriteCases(const S:String):String;
+var P:Integer;
+    Token:String;
+
+  function ReadCase:String; forward;
+
+  function Part(const Inside:Boolean):String;
+  var Start,First:Integer;
+      Q:Char;
+  begin
+    Start:=P;
+    result:='';
+    while P<=Length(S) do
+      case S[P] of
+        '''','"','{','[':
+          begin
+            Q:=S[P];
+            if Q='{' then Q:='}' else if Q='[' then Q:=']';
+            Inc(P);
+            while (P<=Length(S)) and (S[P]<>Q) do Inc(P);
+            Inc(P);
+          end;
+        'a'..'z','A'..'Z','0'..'9','_':
+          begin
+            First:=P;
+            repeat Inc(P) until (P>Length(S)) or
+              not CharInSet(S[P],['a'..'z','A'..'Z','0'..'9','_']);
+            Token:=UpperCase(Copy(S,First,P-First));
+            if (Token='CASE') and (P<=Length(S)) then
+            begin
+              result:=result+Copy(S,Start,First-Start)+ReadCase;
+              Start:=P;
+            end
+            else if Inside and ((Token='WHEN') or (Token='THEN') or
+                     (Token='ELSE') or (Token='END')) then
+              Exit(Trim(result+Copy(S,Start,First-Start)));
+          end;
+      else Inc(P);
+      end;
+    if Inside then raise ESQLParser.Create('Missing CASE END');
+    result:=result+Copy(S,Start,Length(S));
+  end;
+
+  function ReadCase:String;
+  var Item:String;
+    procedure Append;
+    begin
+      Item:=Part(True);
+      if Item='' then raise ESQLParser.Create('Missing CASE expression');
+      result:=result+Item+',';
+    end;
+  begin
+    Item:=Part(True);
+    if Token<>'WHEN' then raise ESQLParser.Create('Expected CASE WHEN');
+    result:='SQLCase(';
+    if Item<>'' then result:=result+Item+',';
+    while Token='WHEN' do
+    begin
+      Append;
+      if Token<>'THEN' then raise ESQLParser.Create('Expected THEN');
+      Append;
+    end;
+    if Token='ELSE' then Item:=Part(True) else Item:='NULL';
+    if (Token<>'END') or (Item='') then raise ESQLParser.Create('Invalid CASE ending');
+    result:=result+Item+')';
+  end;
+
+begin
+  if Pos('CASE',UpperCase(S))=0 then Exit(S);
+  P:=1;
+  result:=Part(False);
+end;
+
+function NeedsScalarParsing(const S:String):Boolean;
+var U:String;
+begin
+  U:=UpperCase(S);
+  result:=(Pos('SQLCASE(',U)>0) or (Pos('||',S)>0) or (Pos('CAST(',U)>0) or (Pos('REPLACE(',U)>0) or
+          (Pos('INSTR(',U)>0) or (Pos('SUBSTR(',U)>0);
+end;
+
+function SQLFunctionCall(const S:String):String;
+var Opening,Start,I:Integer;
+    Func,Args,Item,Target:String;
+    Parser:TSQLParser;
+    Items:TTextArray;
+begin
+  Opening:=Pos('(',S);
+  if (Opening<2) or (FunctionClose(S,Opening)<>Length(S)) then Exit(S);
+  Func:=Trim(Copy(S,1,Opening-1));
+  if not CharInSet(Func[1],['A'..'Z','a'..'z','_']) then Exit(S);
+  Args:=Trim(Copy(S,Opening+1,Length(S)-Opening-1));
+  Parser:=TSQLParser.Create(nil,Args);
+  try
+    if SameText(Func,'CAST') then
+    begin
+      // NextIdent keeps nested functions and quoted text intact.
+      repeat
+        Start:=Parser.IPos;
+        Item:=Parser.NextIdent;
+      until (Item='') or SameText(Item,'AS');
+      if Item='' then raise ESQLParser.Create('CAST requires AS and a type');
+      Item:=Trim(Copy(Args,1,Start-1));
+      Target:=UpperCase(Parser.NextIdent);
+      if (Item='') or not Parser.EndOfText then raise ESQLParser.Create('Invalid CAST');
+      if Target='INT' then Target:='INTEGER';
+      if (Target<>'INTEGER') and (Target<>'REAL') and (Target<>'TEXT') and (Target<>'NUMERIC') then
+         raise ESQLParser.Create('Unsupported CAST type '+Target);
+      Exit('SQL'+Target+'('+GroupSQLExpression(Item)+')');
+    end;
+    if SameText(Func,'REPLACE') then Func:='SQLReplace';
+    Items:=Parser.GetExpressions;
+    if not Parser.EndOfText then raise ESQLParser.Create('Invalid arguments to '+Func);
+    result:=Func+'(';
+    for I:=0 to High(Items) do
+    begin
+      if I>0 then result:=result+',';
+      result:=result+GroupSQLExpression(Items[I]);
+    end;
+    result:=result+')';
+  finally
+    Parser.Free;
+  end;
+end;
+
+function GroupSQLExpression(const S:String; const Predicate:Boolean):String;
+var I,Split,Closing,Priority,Width,RangeAt,Separator,ListAt,LikeAt,EscapeAt,IsAt : Integer;
+    Previous,Quote : Char;
+
+  function NullTest:String;
+  var Tail : String;
+      Negated : Boolean;
+  begin
+    Tail:=Trim(Copy(S,IsAt+2,Length(S)));
+    Negated:=(Length(Tail)>3) and SameText(Copy(Tail,1,3),'NOT') and (Tail[4]<=' ');
+    if Negated then Tail:=Trim(Copy(Tail,4,Length(Tail)));
+    if not SameText(Tail,'NULL') then
+       raise ESQLParser.Create('Expected IS NULL or IS NOT NULL');
+    result:='SQLNullTest('+GroupSQLExpression(Trim(Copy(S,1,IsAt-1)))+','+
+            IntToStr(Ord(Negated))+')';
+    if Predicate then result:='('+result+' = 1)';
+  end;
+
+  function LeftOperand(const Position:Integer; out Negated:Boolean):String;
+  begin
+    result:=Trim(Copy(S,1,Position-1));
+    Negated:=(Length(result)>3) and SameText(Copy(result,Length(result)-2,3),'NOT') and
+             ((result[Length(result)-3]<=' ') or (result[Length(result)-3]=')'));
+    if Negated then result:=TrimRight(Copy(result,1,Length(result)-3));
+  end;
+
+  function LikeExpression:String;
+  var Subject,Pattern,Marker : String;
+      Negated : Boolean;
+  begin
+    Subject:=LeftOperand(LikeAt,Negated);
+    if EscapeAt=0 then
+       Pattern:=Trim(Copy(S,LikeAt+4,Length(S)))
+    else
+    begin
+      Pattern:=Trim(Copy(S,LikeAt+4,EscapeAt-LikeAt-4));
+      Marker:=Trim(Copy(S,EscapeAt+6,Length(S)));
+      if Marker='' then raise ESQLParser.Create('Missing ESCAPE character');
+    end;
+    if (Subject='') or (Pattern='') then raise ESQLParser.Create('Expected value LIKE pattern');
+    result:='SQLLike('+GroupSQLExpression(Subject)+','+GroupSQLExpression(Pattern)+','+
+            IntToStr(Ord(Negated));
+    if EscapeAt<>0 then result:=result+','+GroupSQLExpression(Marker);
+    result:=result+')';
+    if Predicate then result:='('+result+' = 1)';
+  end;
+
+  function ListExpression:String;
+  var Subject,Args,Item,Values : String;
+      Negated,HasNull : Boolean;
+      Parser : TSQLParser;
+      Items : TTextArray;
+  begin
+    Subject:=LeftOperand(ListAt,Negated);
+    Args:=Trim(Copy(S,ListAt+2,Length(S)));
+    if (Subject='') or (Args='') or (Args[1]<>'(') or (FunctionClose(Args,1)<>Length(Args)) then
+       raise ESQLParser.Create('Expected IN (value, ...)');
+    Parser:=TSQLParser.Create(nil,Trim(Copy(Args,2,Length(Args)-2)));
+    try
+      Items:=Parser.GetExpressions;
+      if not Parser.EndOfText then
+         raise ESQLParser.Create('Unsupported IN list or subquery');
+    finally
+      Parser.Free;
+    end;
+    Values:='';
+    HasNull:=False;
+    for Item in Items do
+      if SameText(Item,'NULL') then HasNull:=True
+      else Values:=Values+','+GroupSQLExpression(Item);
+    result:='SQLInList('+GroupSQLExpression(Subject)+','+IntToStr(Ord(Negated))+','+
+            IntToStr(Ord(HasNull))+Values+')';
+    if Predicate then result:='('+result+' = 1)';
+  end;
+
+  function RangeExpression:String;
+  var Subject,Lower,Upper : String;
+      Negated : Boolean;
+  begin
+    if Separator=0 then
+       raise ESQLParser.Create('Missing AND in BETWEEN expression');
+    Subject:=LeftOperand(RangeAt,Negated);
+    Lower:=Trim(Copy(S,RangeAt+7,Separator-RangeAt-7));
+    Upper:=Trim(Copy(S,Separator+3,Length(S)));
+    if (Subject='') or (Lower='') or (Upper='') then
+       raise ESQLParser.Create('Expected value BETWEEN lower AND upper');
+    result:='SQLBetween('+GroupSQLExpression(Subject)+','+GroupSQLExpression(Lower)+','+
+            GroupSQLExpression(Upper)+','+IntToStr(Ord(Negated))+')';
+    if Predicate then result:='('+result+' = 1)';
+  end;
+
+  procedure OperatorAt(const Level,Size:Integer);
+  begin
+    if Level<=Priority then
+    begin
+      Priority:=Level;
+      Split:=I;
+      Width:=Size;
+    end;
+    Inc(I,Size-1);
+  end;
+
+  function Keyword(const Word:String):Boolean;
+  begin
+    result:=((I=1) or (S[I-1]<=' ') or (S[I-1]=')')) and
+            SameText(Copy(S,I,Length(Word)),Word) and
+            ((I+Length(Word)>Length(S)) or (S[I+Length(Word)]<=' ') or
+             (S[I+Length(Word)]='('));
+  end;
+
+begin
+  Priority:=6;
+  RangeAt:=0;
+  IsAt:=0;
+  ListAt:=0;
+  LikeAt:=0;
+  EscapeAt:=0;
+  Separator:=0;
+  Width:=0;
+  I:=1;
+  Split:=0;
+  Previous:=#0;
+  while I<=Length(S) do
+  begin
+    case S[I] of
+      '(':
+        begin
+          Closing:=FunctionClose(S,I);
+          if Closing=0 then raise ESQLParser.Create('Unclosed expression: '+S);
+          if (I=1) and (Closing=Length(S)) then
+             Exit('('+GroupSQLExpression(Trim(Copy(S,2,Closing-2)),Predicate)+')');
+          I:=Closing;
+        end;
+      '''','"','{':
+        begin
+          Quote:=S[I];
+          if Quote='{' then Quote:='}';
+          Inc(I);
+          while (I<=Length(S)) and (S[I]<>Quote) do Inc(I);
+          if I>Length(S) then raise ESQLParser.Create('Unclosed quote: '+S);
+        end;
+      'o','O': if Keyword('or') then OperatorAt(1,2);
+      'l','L': if (I>1) and Keyword('like') then LikeAt:=I;
+      'e','E': if (LikeAt>0) and Keyword('escape') then EscapeAt:=I;
+      'i','I': if (I>1) and Keyword('is') then IsAt:=I
+               else if Keyword('in') and (I>1) and
+                  (Copy(TrimLeft(Copy(S,I+2,Length(S))),1,1)='(') then
+                  ListAt:=I;
+      'b','B': if Keyword('between') and (I>1) then
+               begin
+                 RangeAt:=I;
+                 Separator:=0;
+                 Inc(I,6);
+               end;
+      'a','A': if Keyword('and') then
+                 if (RangeAt>0) and (Separator=0) then
+                 begin
+                   Separator:=I;
+                   Inc(I,2);
+                 end
+                 else OperatorAt(2,3);
+      '<','>','=':
+        if (I<Length(S)) and ((S[I+1]='=') or ((S[I]='<') and (S[I+1]='>'))) then
+           OperatorAt(3,2)
+        else
+           OperatorAt(3,1);
+      '+','-':
+        if not CharInSet(Previous,[#0,'+','-','*','/','=','<','>']) and
+           not ((I>2) and CharInSet(Previous,['e','E']) and CharInSet(S[I-2],['0'..'9'])) then
+           OperatorAt(4,1);
+      '*','/': OperatorAt(5,1);
+      '|': if (I<Length(S)) and (S[I+1]='|') then OperatorAt(6,2);
+    end;
+    if S[I]>' ' then Previous:=S[I];
+    Inc(I);
+  end;
+  if (Priority>2) and SameText(Copy(S,1,4),'NOT ') then
+     Exit('(not ('+GroupSQLExpression(Trim(Copy(S,5,Length(S))),True)+'))');
+  if (IsAt>0) and (Priority>2) then Exit(NullTest);
+  if (RangeAt>0) and (Priority>2) then Exit(RangeExpression);
+  if (ListAt>0) and (Priority>2) then Exit(ListExpression);
+  if (LikeAt>0) and (Priority>2) then Exit(LikeExpression);
+  if Split=0 then
+  begin
+    if NeedsScalarParsing(S) then Exit(SQLFunctionCall(S));
+    Exit(S);
+  end;
+  if S[Split]='|' then
+     Exit('SQLConcat('+GroupSQLExpression(Trim(Copy(S,1,Split-1)))+','+
+          GroupSQLExpression(Trim(Copy(S,Split+2,Length(S))))+')');
+  result:='('+GroupSQLExpression(Trim(Copy(S,1,Split-1)),Priority<=2)+' '+Copy(S,Split,Width)+' '+
+               GroupSQLExpression(Trim(Copy(S,Split+Width,Length(S))),Priority<=2)+')';
+end;
+
+function HasSQLPredicate(const S:String):Boolean;
+var Text : String;
+    I,J : Integer;
+begin
+  Text:=UpperCase(S);
+  if NeedsScalarParsing(S) then Exit(True);
+  if (Pos('BETWEEN',Text)>0) or (Pos('LIKE',Text)>0) or (Pos('NULL',Text)>0) then Exit(True);
+  I:=Pos('IN',Text);
+  while I>0 do
+  begin
+    if (I>1) and ((Text[I-1]<=' ') or (Text[I-1]=')')) then
+    begin
+      J:=I+2;
+      while (J<=Length(Text)) and (Text[J]<=' ') do Inc(J);
+      if (J<=Length(Text)) and (Text[J]='(') then Exit(True);
+    end;
+    I:=Pos('IN',Text,I+2);
+  end;
+  result:=False;
+end;
+
+class function TSQLParser.FilterExpression(const S:String):String;
+begin
+  result:=RewriteCases(S);
+  if HasSQLPredicate(result) then result:=GroupSQLExpression(result,True);
+end;
+
+procedure TSQLAggregateProvider.Load(const AData:TDataItem; const Children:Boolean);
+var Parser : TSQLParser;
+    I : Integer;
+    Column : TDataItem;
+    Expr : TExpression;
+begin
+  FreeAndNil(Projection);
+  FreeAndNil(Rows);
+  if Formulas=nil then
+  begin
+    // Plain summaries must be paged after grouping, HAVING and sorting.
+    AData.Clear;
+    Summary.Calculate(AData);
+    if (Limit=0) or (Offset>=AData.Count) then
+       AData.Resize(0)
+    else
+    begin
+      if Offset>0 then AData.Delete(0,Offset);
+      if (Limit>0) and (Limit<AData.Count) then AData.Resize(Limit);
+    end;
+    Exit;
+  end;
+  Rows:=Summary.Calculate;
+  Projection:=TDataSelect.Create(nil);
+  for I:=0 to High(Formulas) do
+  begin
+    Column:=Rows.Items.Find(Formulas[I]);
+    if Column<>nil then
+       Projection.Add(Column)
+    else
+    begin
+      Expr:=TDataExpression.FromString(Rows,GroupSQLExpression(Formulas[I]));
+      if Expr=nil then
+         raise ESQLParser.Create('Invalid summary expression: '+Names[I]);
+      Projection.Add(Expr,True);
+    end;
+    Projection.Items[I].Name:=Names[I];
+  end;
+  Parser:=TSQLParser.Create(Rows,'');
+  try
+    if Having<>'' then
+       TDataCursorAccess(Projection).SetDirectFilter(Parser.ParseWhere(Rows,GroupSQLExpression(Having,True),Projection.Items));
+    TSQLParser.ParseSort(Rows,Projection.SortBy,OrderBy,True,nil,Projection.Items,True);
+    Projection.Start:=Offset;
+    if Limit>0 then Projection.Max:=Limit;
+    if Limit=0 then TDataCursorAccess(Projection).SetDirectFilter(TBooleanExpression.Create(False));
+    Projection.Calculate(AData);
+  finally
+    Parser.Free;
+  end;
+end;
+
 function TSQLParser.Parse(const ErrorProc:TBIErrorProc=nil): TDataProvider;
 var
   tmpSum : TSummary;
-  Expressions, Aliases : TTextArray;
+  Expressions, Aliases, Formulas, OutputNames, GroupNames : TTextArray;
   tmpFrom,
   tmpOwnedFrom : TDataArray;
 
@@ -1436,6 +2489,8 @@ var
   var tmp : TDataItem;
       tmpExp : TExpression;
   begin
+    if NeedsScalarParsing(S) then
+       Exit(tmpSum.AddGroupBy(TDataExpression.FromString(FirstFrom,GroupSQLExpression(S))));
     tmp:=DataOf(FirstFrom,S,tmpExp);
 
     if tmp=nil then
@@ -1456,7 +2511,7 @@ var
   var tmpPart : TDateTimePart;
       tmp : TGroupBy;
   begin
-    if TSQLParser.FindGroupByPart(AGroup,tmpPart) then
+    if not NeedsScalarParsing(AGroup) and TSQLParser.FindGroupByPart(AGroup,tmpPart) then
     begin
       tmp:=CreateGroup(AGroup);
 
@@ -1506,15 +2561,33 @@ var
          DoError('Missing expression after '+Name);
     end;
 
-    function PositiveInteger(const AClause:String):Integer;
-    var tmp : String;
+    function PageValue(const AClause,S:String):TInteger;
+    var Value : Int64;
     begin
-      tmp:=GetExpression;
-
-      if (not TryStrToInt(tmp,result)) or (result<=0) then
+      if not TryStrToInt64(Trim(S),Value) then
       begin
-        DoError(AClause+' must be a positive number greater than zero');
-        result:=0;
+        DoError(AClause+' must be an integer');
+        Exit(0);
+      end;
+      if Value<0 then Exit(-1);
+      if Value>High(TInteger) then Exit(High(TInteger));
+      result:=Value;
+    end;
+
+    procedure ParseLimit;
+    var Values : TTextArray;
+    begin
+      Values:=RequiredList('LIMIT');
+      case Length(Values) of
+        1: Limit:=PageValue('LIMIT',Values[0]);
+        2: begin
+             // SQLite LIMIT offset, count reverses the order of the arguments.
+             CheckClause(OffsetClause,'OFFSET');
+             Offset:=PageValue('OFFSET',Values[0]);
+             Limit:=PageValue('LIMIT',Values[1]);
+           end;
+      else
+        DoError('Expected LIMIT count or LIMIT offset, count');
       end;
     end;
 
@@ -1565,13 +2638,13 @@ var
       if Optional('limit') then
       begin
         CheckClause(LimitClause,'LIMIT');
-        Limit:=PositiveInteger('Limit');
+        ParseLimit;
       end
       else
       if Optional('offset') then
       begin
         CheckClause(OffsetClause,'OFFSET');
-        Offset:=PositiveInteger('Offset');
+        Offset:=PageValue('OFFSET',GetExpression);
       end
       else
       begin
@@ -1582,28 +2655,190 @@ var
     until EndOfText;
   end;
 
-  procedure TrySummary;
-    function SumArgument(const ASelectItem,AArgument:String):String;
-    var ClosingParen : Integer;
-        Suffix, Divisor : String;
-        Value : Extended;
+  // Replace aggregate calls with named measures, leaving scalar arithmetic
+  // and grouped columns for the second pass. Skip quoted text and identifiers.
+  procedure ExtractMeasures;
+  var Calls, Fields : TTextArray;
+      NeedsProjection : Boolean;
+      I, Index : Integer;
+
+    function AliasIndex(const S:String):Integer;
+    var J : Integer;
     begin
-      result:=AArgument;
-      ClosingParen:=FunctionClose(ASelectItem,Pos('(',ASelectItem));
-      Suffix:=Trim(Copy(ASelectItem,ClosingParen+1,Length(ASelectItem)));
-
-      if Copy(Suffix,1,1)<>'/' then
-         Exit;
-
-      Divisor:=Trim(Copy(Suffix,2,Length(Suffix)));
-
-      if (not TryStrToFloat(Divisor,Value)) or (Value=0) then
-         DoError('SUM division requires a nonzero numeric constant')
-      else
-         // Dividing every term by the same constant divides the sum by it.
-         result:='('+AArgument+') / ('+Divisor+')';
+      for J:=0 to High(Aliases) do
+        if (Aliases[J]<>'') and SameText(Aliases[J],S) then Exit(J);
+      result:=-1;
     end;
 
+    function MeasureField(const Call:String):String;
+    var J : Integer;
+    begin
+      for J:=0 to High(Calls) do
+        if Calls[J]=Call then Exit(Fields[J]);
+      result:='BI_Measure_'+IntToStr(Length(Calls));
+      Calls.Append(Call);
+      Fields.Append(result);
+    end;
+
+    function Rewrite(const S:String; const InSelect:Boolean; const InOrder:Boolean=False):String;
+    var P, First, Closing, Last : Integer;
+        Call, Argument, Field, Suffix, Ident : String;
+        Divisor : Extended;
+        Quote : Char;
+        Agg : TAggregate;
+    begin
+      result:='';
+      P:=1;
+      Last:=1;
+      while P<=Length(S) do
+      begin
+        case S[P] of
+          '''','"','{':
+            begin
+              Quote:=S[P];
+              if Quote='{' then Quote:='}';
+              Inc(P);
+              while (P<=Length(S)) and (S[P]<>Quote) do Inc(P);
+              Inc(P);
+            end;
+          '!':
+            begin
+              if (P<Length(S)) and (S[P+1]='=') then
+              begin
+                NeedsProjection:=True;
+                result:=result+Copy(S,Last,P-Last)+'<>';
+                Inc(P);
+                Last:=P+1;
+              end;
+              Inc(P);
+            end;
+          'A'..'Z','a'..'z','_':
+            begin
+              First:=P;
+              repeat
+                Inc(P);
+              until (P>Length(S)) or not CharInSet(S[P],['A'..'Z','a'..'z','0'..'9','_']);
+              Ident:=Copy(S,First,P-First);
+              while (P<=Length(S)) and (S[P]<=' ') do Inc(P);
+              if (P>Length(S)) or (S[P]<>'(') then
+              begin
+                if not InSelect then
+                begin
+                  if AliasIndex(Ident)>=0 then
+                     NeedsProjection:=NeedsProjection or InOrder
+                  else if (Groups=nil) and (Length(Calls)>0) and
+                          (FirstFrom.Items.Find(Ident)<>nil) then
+                  begin
+                    // A bare column in an ungrouped HAVING uses the first input row.
+                    NeedsProjection:=True;
+                    Field:=MeasureField('First('+Ident+')');
+                    result:=result+Copy(S,Last,First-Last)+Field;
+                    Last:=First+Length(Ident);
+                  end;
+                end;
+                Continue;
+              end;
+              Closing:=FunctionClose(S,P);
+              if Closing=0 then raise ESQLParser.Create('Unclosed function: '+S);
+              Call:=Copy(S,First,Closing-First+1);
+              Argument:=Call;
+              if not FindAggregate(Argument,Agg) then
+              begin
+                Inc(P);
+                Continue;
+              end;
+
+              // Preserve the plain TSummary path for SUM(field)/constant.
+              if InSelect and (First=1) and (Agg=TAggregate.Sum) and (Closing<Length(S)) then
+              begin
+                Suffix:=Trim(Copy(S,Closing+1,Length(S)));
+                if (Copy(Suffix,1,1)='/') and
+                   TryStrToFloat(Trim(Copy(Suffix,2,Length(Suffix))),Divisor) then
+                begin
+                  if Divisor=0 then DoError('SUM division requires a nonzero numeric constant');
+                  Call:='SUM(('+Argument+') / ('+Trim(Copy(Suffix,2,Length(Suffix)))+'))';
+                  Expressions[I]:=Call;
+                  Closing:=Length(S);
+                end;
+              end;
+
+              if not InSelect or (First>1) or (Closing<Length(S)) then NeedsProjection:=True;
+              Field:=MeasureField(Call);
+              result:=result+Copy(S,Last,First-Last)+Field;
+              P:=Closing+1;
+              Last:=P;
+            end;
+        else
+          Inc(P);
+        end;
+      end;
+      result:=result+Copy(S,Last,Length(S));
+    end;
+
+  var FilterText : String;
+      SortText : TTextArray;
+  begin
+    NeedsProjection:=False;
+    SetLength(Formulas,Length(Expressions));
+    for I:=0 to High(Expressions) do
+      Formulas[I]:=Rewrite(Expressions[I],True);
+
+    SetLength(GroupNames,Length(Groups));
+    for I:=0 to High(Groups) do
+    begin
+      if TryStrToInt(Groups[I],Index) then
+      begin
+        if (Index<1) or (Index>Length(Expressions)) then
+           raise ESQLParser.Create('GROUP BY position out of range');
+        Dec(Index);
+      end
+      else
+        Index:=AliasIndex(UnBracket(Groups[I]));
+
+      if Index<0 then
+      begin
+        for Index:=0 to High(Expressions) do
+          if (Aliases[Index]<>'') and SameText(Expressions[Index],Groups[I]) then
+             NeedsProjection:=True;
+        Continue;
+      end;
+      if Formulas[Index]<>Expressions[Index] then
+         raise ESQLParser.Create('Cannot group by an aggregate');
+      Groups[I]:=Expressions[Index];
+      if FirstFrom.Items.Find(UnBracket(Groups[I]))=nil then
+      begin
+        GroupNames[I]:='BI_Group_'+IntToStr(I);
+        Formulas[Index]:=GroupNames[I];
+        NeedsProjection:=True;
+      end
+      else if Aliases[Index]<>'' then NeedsProjection:=True;
+    end;
+
+    // Include measures used only by HAVING or ORDER BY in the summary.
+    // The final projection hides them from the SELECT result.
+    FilterText:=Rewrite(Having,False);
+    for I:=0 to High(OrderBy) do SortText.Append(Rewrite(OrderBy[I],False,True));
+    if not NeedsProjection or ((Calls=nil) and (Groups=nil)) then
+    begin
+      Formulas:=nil;
+      Exit;
+    end;
+
+    if Calls=nil then MeasureField('count(*)');
+    Having:=FilterText;
+    OrderBy:=SortText;
+    OutputNames:=Aliases;
+    for I:=0 to High(OutputNames) do
+    begin
+      if OutputNames[I]='' then OutputNames[I]:=Expressions[I];
+      if (Groups=nil) and (FirstFrom.Items.Find(Formulas[I])<>nil) then
+         Formulas[I]:=MeasureField('First('+Formulas[I]+')');
+    end;
+    Expressions:=Calls;
+    Aliases:=Fields;
+  end;
+
+  procedure TrySummary;
   var t : Integer;
       tmp : String;
       tmpAgg: TAggregate;
@@ -1614,6 +2849,7 @@ var
       ArgumentParser : TSQLParser;
       Arguments : TTextArray;
       PercentileValue : Double;
+      Separator:String;
   begin
     tmpFirst:=FirstFrom;
 
@@ -1621,16 +2857,11 @@ var
     begin
       tmp:=Expressions[t];
 
-      // Not implemented yet:
-      // expressions within aggregates, like:  Sum(Foo)*123
-
       if TSQLParser.FindAggregate(tmp,tmpAgg) then
       begin
-        if tmpAgg=TAggregate.Sum then
-           tmp:=SumArgument(Expressions[t],tmp);
-
         PercentileValue:=90;
-        if tmpAgg=TAggregate.Percentile then
+        Separator:=',';
+        if tmpAgg in [TAggregate.Percentile,TAggregate.GroupConcat] then
         begin
           ArgumentParser:=TSQLParser.Create(nil,tmp);
           try
@@ -1642,7 +2873,16 @@ var
           if Length(Arguments)=2 then
           begin
             tmp:=Arguments[0];
-            if not TryStrToFloat(Arguments[1],PercentileValue) then
+            if tmpAgg=TAggregate.GroupConcat then
+            begin
+              Separator:=Trim(Arguments[1]);
+              if SameText(Separator,'NULL') then Separator:=''
+              else if (Length(Separator)>=2) and (Separator[1]='''') and
+                      (Separator[Length(Separator)]='''') then
+                 Separator:=AnsiDequotedStr(Separator,'''')
+              else raise ESQLParser.Create('Expected a quoted GROUP_CONCAT separator');
+            end
+            else if not TryStrToFloat(Arguments[1],PercentileValue) then
             begin
               DoError('Invalid percentile');
               Exit;
@@ -1651,7 +2891,7 @@ var
           else
           if Length(Arguments)<>1 then
           begin
-            DoError('Percentile requires a value and an optional percentile');
+            DoError(tmpAgg.ToString+' requires one or two arguments');
             Exit;
           end;
 
@@ -1665,7 +2905,13 @@ var
         if tmpSum=nil then
            tmpSum:=TSummary.Create(nil);
 
-        tmpData:=DataOf(tmpFirst,tmp,tmpExp);
+        if NeedsScalarParsing(tmp) then
+        begin
+          tmpData:=nil;
+          tmpExp:=TDataExpression.FromString(tmpFirst,GroupSQLExpression(tmp));
+        end
+        else
+           tmpData:=DataOf(tmpFirst,tmp,tmpExp);
 
         if tmpData=nil then
            if tmpExp=nil then
@@ -1679,7 +2925,9 @@ var
            Measure:=tmpSum.AddMeasure(tmpData,tmpAgg);
 
         if tmpAgg=TAggregate.Percentile then
-           Measure.Percentile:=PercentileValue;
+           Measure.Percentile:=PercentileValue
+        else if tmpAgg=TAggregate.GroupConcat then
+           Measure.Separator:=Separator;
 
         if Aliases[t]<>'' then
            Measure.Name:=Aliases[t];
@@ -1699,7 +2947,8 @@ var
       end
       else
       begin
-        TSQLParser.ParseSort(tmpFirst,tmpSum.SortBy,OrderBy,True,CallDoError);
+        if Formulas=nil then
+           TSQLParser.ParseSort(tmpFirst,tmpSum.SortBy,OrderBy,True,CallDoError);
 
         if Where<>'' then
         begin
@@ -1711,8 +2960,8 @@ var
           TSummaryAccess(tmpSum).SetDirectFilter(ParseWhere(tmpData,Where));
         end;
 
-        if Having<>'' then
-           tmpSum.Having.Add(Having);
+        if (Formulas=nil) and (Having<>'') then
+           tmpSum.Having.Add(GroupSQLExpression(Having,True));
       end;
     end;
   end;
@@ -1781,7 +3030,7 @@ var
       tmpData : TDataItem;
       tmpExp : TExpression;
       tmpFirst : TDataItem;
-      HasAliases : Boolean;
+      HasAliases,HasPredicate : Boolean;
   begin
     ASelect.Distinct:=Distinct;
 
@@ -1790,11 +3039,15 @@ var
 
     for t:=Low(Expressions) to High(Expressions) do
     begin
-      if HasAliases and (Expressions[t]<>'*') and
+      HasPredicate:=HasSQLPredicate(Expressions[t]);
+      if (HasAliases or HasPredicate) and (Expressions[t]<>'*') and
          (Copy(Expressions[t],Length(Expressions[t])-1,2)<>'.*') then
       begin
         tmpData:=nil;
-        tmpExp:=ParseWithAliases(tmpFirst,Expressions[t],ASelect.Items);
+        if HasPredicate then
+           tmpExp:=ParseWithAliases(tmpFirst,GroupSQLExpression(Expressions[t]),ASelect.Items)
+        else
+           tmpExp:=ParseWithAliases(tmpFirst,Expressions[t],ASelect.Items);
         if tmpExp is TDataItemExpression then
         begin
           tmpData:=TDataItemExpression(tmpExp).Data;
@@ -1831,7 +3084,10 @@ var
     if Where<>'' then
        TDataCursorAccess(ASelect).SetDirectFilter(ParseWhere(tmpData,Where,ASelect.Items));
 
-    if Limit>0 then
+    // Cursor Max=0 means unlimited, whereas SQL LIMIT 0 returns no rows.
+    if Limit=0 then
+       TDataCursorAccess(ASelect).SetDirectFilter(TBooleanExpression.Create(False))
+    else if Limit>0 then
        ASelect.Max:=Limit;
 
     if Offset>0 then
@@ -1844,7 +3100,11 @@ var
   var t : Integer;
   begin
     for t:=Low(Groups) to High(Groups) do
-        AddGroupBy(Groups[t]);
+      if GroupNames[t]='' then
+         AddGroupBy(Groups[t])
+      else
+         tmpSum.AddGroupBy(TDataExpression.FromString(FirstFrom,GroupSQLExpression(Groups[t]))).Name:=GroupNames[t];
+    for t:=0 to High(tmpSum.By) do tmpSum.By[t].IncludeNulls:=True;
   end;
 
   function TryCreateSelect(const ADistinct:Boolean):TDataSelect;
@@ -1866,12 +3126,14 @@ var
   end;
 
   procedure DoParse;
-  var Distinct : Boolean;
+  var I:Integer;
+      Distinct : Boolean;
+      Provider : TSQLAggregateProvider;
   begin
     FError:=ErrorProc;
 
     Offset:=0;
-    Limit:=0;
+    Limit:=-1;
 
     tmpSum:=nil;
     tmpFrom:=nil;
@@ -1895,10 +3157,17 @@ var
          Exit;
 
       ParseText;
+      for I:=0 to High(Expressions) do Expressions[I]:=RewriteCases(Expressions[I]);
+      for I:=0 to High(Groups) do Groups[I]:=RewriteCases(Groups[I]);
+      for I:=0 to High(OrderBy) do OrderBy[I]:=RewriteCases(OrderBy[I]);
+      Having:=RewriteCases(Having);
+      Where:=FilterExpression(Where);
+      if Offset<0 then Offset:=0;
 
       if ParseFrom then
       begin
         try
+          ExtractMeasures;
           TrySummary;
         except
           on Exception do
@@ -1917,6 +3186,18 @@ var
         try
           result:=tmpSum;
           ParseGroups;
+          if (Formulas<>nil) or (Limit>=0) or (Offset>0) then
+          begin
+            Provider:=TSQLAggregateProvider.Create(nil);
+            Provider.Summary:=tmpSum;
+            result:=Provider;
+            Provider.Formulas:=Formulas;
+            Provider.Names:=OutputNames;
+            Provider.Having:=Having;
+            Provider.OrderBy:=OrderBy;
+            Provider.Offset:=Offset;
+            Provider.Limit:=Limit;
+          end;
         except
           on Exception do
           begin
@@ -2132,7 +3413,19 @@ begin
 end;
 
 initialization
+  TParameterExpression.Registered.Add(TSQLScalar);
+  TParameterExpression.Registered.Add(TSQLCase);
+  TParameterExpression.Registered.Add(TSQLNullTest);
+  TParameterExpression.Registered.Add(TSQLLike);
+  TParameterExpression.Registered.Add(TSQLInList);
+  TParameterExpression.Registered.Add(TSQLBetween);
   TBIFileImporters.RegisterClass(TBISQLSource);
 finalization
+  TParameterExpression.Registered.Remove(TSQLScalar);
+  TParameterExpression.Registered.Remove(TSQLCase);
+  TParameterExpression.Registered.Remove(TSQLNullTest);
+  TParameterExpression.Registered.Remove(TSQLLike);
+  TParameterExpression.Registered.Remove(TSQLInList);
+  TParameterExpression.Registered.Remove(TSQLBetween);
   TBIFileImporters.UnRegisterClass(TBISQLSource);
 end.

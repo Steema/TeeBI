@@ -1735,6 +1735,9 @@ procedure TDataItem.CreateMasterIndex;
 
 var Map : TDataMap;
     tmpMaster : TDataItem;
+    {$IF CompilerVersion<=25}
+    tmp : TDataArray;
+    {$ENDIF}
 begin
   Load;
 
@@ -1743,13 +1746,23 @@ begin
   tmpMaster:=Master;
 
   tmpMaster.Load;
+
   if Kind.IsNumeric and tmpMaster.Kind.IsNumeric and
      ((Kind<>tmpMaster.Kind) or not (Kind in [dkInt32,dkInt64])) then
   begin
     // Resolve through the master's map, retaining original row positions.
+
+    {$IF CompilerVersion>25}
     IMaster.Index:=CreateIndexMulti([Self]);
+    {$ELSE}
+    SetLength(tmp,1);
+    tmp[0]:=Self;
+    IMaster.Index:=CreateIndexMulti(tmp);
+    {$ENDIF}
+
     Exit;
   end;
+
   tmpMaster.Stats;
 
   // Note: "tmpMaster.Unique" condition is very important for speed reasons,

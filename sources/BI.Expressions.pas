@@ -74,11 +74,39 @@ type
     procedure Init(const ADetail,AMaster:TDataItem);
   end;
 
+  TDataItemExpression=class;
+
+  TIntegerBounds=record
+    Lower,Upper:Int64;
+    Negated:Boolean;
+    function Matches(const V:Int64):Boolean; inline;
+  end;
+
+  // Parameters are the subject, inclusive limits and negation flag.
+  TBetweenExpression=class abstract(TParameterExpression)
+  protected
+    function ResultClass:TExpressionClass; override;
+  public
+    function IntegerColumn(out Bounds:TIntegerBounds):TDataItemExpression;
+  end;
+
+  // True means an exact match set in original row order, including empty sets.
+  TIndexedTable=class abstract(TDataItem)
+  public
+    function IntegerRows(const Column:TDataItem; const Lower,Upper:Int64;
+                         out Rows:TNativeIntArray):Boolean; virtual; abstract;
+  end;
+
   // List of hops (routes) from a Main table to an array of Data masters
   TDataHops=class
   private
     IChangeMain : Boolean;
+    FIntegerColumn,FFloatColumn:TDataItem;
+    FLower,FUpper:Double;
+    FBounds:TIntegerBounds;
+    FFirstTest,FSecondTest:TLogicalExpression;
 
+    function PassesFloat(const Row:TInteger):Boolean;
     function IsDetail(const ADetail,AMaster:TDataItem):Boolean;
     procedure TraverseExpression(const Item:TExpression);
     procedure TryReduce(const AIndex:Integer);
@@ -89,6 +117,9 @@ type
 
     Destructor Destroy; override;
 
+    procedure PrepareFilter(const Filter:TExpression);
+    function IndexedRows(out Rows:TNativeIntArray):Boolean;
+    function Passes(const Filter:TExpression; const Row:TInteger):Boolean;
     procedure Add(const AExpression:TExpression; const ChangeMain:Boolean); overload;
     function Add(const AData:TDataItem):Integer; overload;
     procedure Init;
@@ -125,6 +156,12 @@ type
 
     property Data:TDataItem read FData;
     property Hops:THops read FHops;
+  end;
+
+  // Parameter functions can specify a more precise column type than ResultClass.
+  TTypedParameterExpression=class abstract(TParameterExpression)
+  public
+    function ColumnKind:TDataKind; virtual; abstract;
   end;
 
   // Expression to return True or False for a given Data Missing value.
@@ -515,6 +552,227 @@ begin
   end;
 end;
 
+function TIntegerBounds.Matches(const V:Int64):Boolean;
+begin
+  result:=((V>=Lower) and (V<=Upper)) xor Negated;
+end;
+
+function TBetweenExpression.ResultClass:TExpressionClass;
+begin
+  result:=TIntegerExpression;
+end;
+
+function TBetweenExpression.IntegerColumn(out Bounds:TIntegerBounds):TDataItemExpression;
+var Col:TDataItemExpression;
+begin
+  result:=nil;
+  if (FParams=nil) or (FParams.Count<>4) or
+     not (FParams[0] is TDataItemExpression) or
+     not (FParams[1] is TIntegerExpression) or
+     not (FParams[2] is TIntegerExpression) or
+     not (FParams[3] is TIntegerExpression) then Exit;
+
+  Col:=TDataItemExpression(FParams[0]);
+  if (Col.Data=nil) or not (Col.Data.Kind in [dkInt32,dkInt64]) then Exit;
+  Bounds.Lower:=TIntegerExpression(FParams[1]).Number;
+  Bounds.Upper:=TIntegerExpression(FParams[2]).Number;
+  Bounds.Negated:=TIntegerExpression(FParams[3]).Number<>0;
+  result:=Col;
+end;
+
+// Match the Double precision used by the expression evaluator on both targets.
+function FloatLimit(const E:TExpression; out Limit:Double):Boolean;
+const ExactInteger=9007199254740992;
+var N:Int64;
+begin
+  if E=nil then Exit(False);
+  if E.ClassType=TFloatExpression then Limit:=TFloatExpression(E).Number
+  else if E.ClassType=TIntegerExpression then
+  begin
+    N:=TIntegerExpression(E).Number;
+    if (N < -ExactInteger) or (N > ExactInteger) then Exit(False);
+    Limit:=N;
+  end
+  else Exit(False);
+  result:=True;
+end;
+
+function FloatColumn(const E:TExpression; const Main:TDataItem):TDataItem;
+begin
+  if (E=nil) or (E.ClassType<>TDataItemExpression) then Exit(nil);
+  result:=TDataItemExpression(E).Data;
+  if (result=nil) or (result.Parent<>Main) or
+     not (result.Kind in [dkSingle,dkDouble]) then result:=nil;
+end;
+
+// Bind only direct numeric columns. Lookups and calculated values need the
+// normal expression evaluator and its current hop positions.
+procedure TDataHops.PrepareFilter(const Filter:TExpression);
+
+  function ColumnOf(const Test:TExpression):TDataItem;
+  var L:TLogicalExpression;
+  begin
+    result:=nil;
+    if (Test=nil) or (Test.ClassType<>TLogicalExpression) then Exit;
+    L:=TLogicalExpression(Test);
+    if (L.Operand>TLogicalOperand.LowerOrEqual) or
+       (L.Left=nil) or (L.Left.ClassType<>TDataItemExpression) or
+       (L.Right=nil) or (L.Right.ClassType<>TIntegerExpression) then Exit;
+    result:=TDataItemExpression(L.Left).Data;
+    if (result=nil) or (result.Parent<>Main) or
+       not (result.Kind in [dkInt32,dkInt64]) then result:=nil;
+  end;
+
+var L:TLogicalExpression;
+    Col:TDataItemExpression;
+    Args:TArrayExpression;
+begin
+  FFloatColumn:=nil;
+  FIntegerColumn:=nil;
+  FFirstTest:=nil;
+  FSecondTest:=nil;
+  if (Filter=nil) or (Filter.ClassType<>TLogicalExpression) then Exit;
+  L:=TLogicalExpression(Filter);
+  // SQL predicates compare the nullable integer result with 1.
+  if (L.Operand=TLogicalOperand.Equal) and (L.Left is TBetweenExpression) and
+     (L.Right is TIntegerExpression) and (TIntegerExpression(L.Right).Number=1) then
+  begin
+    Col:=TBetweenExpression(L.Left).IntegerColumn(FBounds);
+    if (Col<>nil) and (Col.Data.Parent=Main) then FIntegerColumn:=Col.Data
+    else
+    begin
+      Args:=TBetweenExpression(L.Left).Parameters;
+      if (Args<>nil) and (Args.Count=4) and (Args[3] is TIntegerExpression) and
+         FloatLimit(Args[1],FLower) and FloatLimit(Args[2],FUpper) then
+      begin
+        FBounds.Negated:=TIntegerExpression(Args[3]).Number<>0;
+        FFloatColumn:=FloatColumn(Args[0],Main);
+      end;
+    end;
+    Exit;
+  end;
+  if L.Operand=TLogicalOperand.&And then
+  begin
+    FIntegerColumn:=ColumnOf(L.Left);
+    if (FIntegerColumn=nil) and
+       ((L.Left=nil) or (L.Left.ClassType<>TLogicalExpression) or
+        (L.Right=nil) or (L.Right.ClassType<>TLogicalExpression)) then Exit;
+    if (FIntegerColumn<>nil) and (ColumnOf(L.Right)<>FIntegerColumn) then
+    begin
+      FIntegerColumn:=nil;
+      Exit;
+    end;
+    FFirstTest:=TLogicalExpression(L.Left);
+    FSecondTest:=TLogicalExpression(L.Right);
+  end
+  else
+  begin
+    FIntegerColumn:=ColumnOf(L);
+    FFirstTest:=L;
+  end;
+
+  if (FIntegerColumn<>nil) or (FFirstTest.Operand>TLogicalOperand.LowerOrEqual) then Exit;
+  FFloatColumn:=FloatColumn(FFirstTest.Left,Main);
+  if FFloatColumn=nil then Exit;
+  if not FloatLimit(FFirstTest.Right,FLower) or
+     ((FSecondTest<>nil) and ((FSecondTest.Operand>TLogicalOperand.LowerOrEqual) or
+      (FloatColumn(FSecondTest.Left,Main)<>FFloatColumn) or
+      not FloatLimit(FSecondTest.Right,FUpper))) then FFloatColumn:=nil;
+end;
+
+function TDataHops.IndexedRows(out Rows:TNativeIntArray):Boolean;
+var Lower,Upper:Int64;
+    A,B:TLogicalExpression;
+begin
+  if (FIntegerColumn=nil) or not (Main is TIndexedTable) then Exit(False);
+  A:=FFirstTest;
+  B:=FSecondTest;
+  if A=nil then
+  begin
+    if FBounds.Negated then Exit(False);
+    Lower:=FBounds.Lower;
+    Upper:=FBounds.Upper;
+  end
+  else if B=nil then
+  begin
+    if A.Operand<>TLogicalOperand.Equal then Exit(False);
+    Lower:=TIntegerExpression(A.Right).Number;
+    Upper:=Lower;
+  end
+  else
+  begin
+    if A.Operand=TLogicalOperand.LowerOrEqual then
+    begin
+      A:=FSecondTest;
+      B:=FFirstTest;
+    end;
+    if (A.Operand<>TLogicalOperand.GreaterOrEqual) or
+       (B.Operand<>TLogicalOperand.LowerOrEqual) then Exit(False);
+    Lower:=TIntegerExpression(A.Right).Number;
+    Upper:=TIntegerExpression(B.Right).Number;
+  end;
+  result:=TIndexedTable(Main).IntegerRows(FIntegerColumn,Lower,Upper,Rows);
+end;
+
+function MatchesInteger(const Test:TLogicalExpression; const V:Int64):Boolean; inline;
+var Limit:Int64;
+begin
+  Limit:=TIntegerExpression(Test.Right).Number;
+  case Test.Operand of
+    TLogicalOperand.Equal: result:=V=Limit;
+    TLogicalOperand.NotEqual: result:=V<>Limit;
+    TLogicalOperand.Greater: result:=V>Limit;
+    TLogicalOperand.Lower: result:=V<Limit;
+    TLogicalOperand.GreaterOrEqual: result:=V>=Limit;
+    TLogicalOperand.LowerOrEqual: result:=V<=Limit;
+  else result:=False;
+  end;
+end;
+
+// Keep managed Variant temporaries out of the integer comparison path.
+function EvaluateFilter(const Filter:TExpression):Boolean;
+begin
+  result:=Filter.Value;
+end;
+
+function MatchesFloat(const Op:TLogicalOperand; const V,Limit:Double):Boolean; inline;
+begin
+  case Op of
+    TLogicalOperand.Equal: result:=V=Limit;
+    TLogicalOperand.NotEqual: result:=V<>Limit;
+    TLogicalOperand.Greater: result:=V>Limit;
+    TLogicalOperand.Lower: result:=V<Limit;
+    TLogicalOperand.GreaterOrEqual: result:=V>=Limit;
+    TLogicalOperand.LowerOrEqual: result:=V<=Limit;
+  else result:=False;
+  end;
+end;
+
+function TDataHops.PassesFloat(const Row:TInteger):Boolean;
+var V:Double;
+begin
+  if FFloatColumn.Kind=dkSingle then V:=FFloatColumn.SingleData[Row]
+  else V:=FFloatColumn.DoubleData[Row];
+  if FFirstTest=nil then Exit(((V>=FLower) and (V<=FUpper)) xor FBounds.Negated);
+  result:=MatchesFloat(FFirstTest.Operand,V,FLower);
+  if result and (FSecondTest<>nil) then result:=MatchesFloat(FSecondTest.Operand,V,FUpper);
+end;
+
+function TDataHops.Passes(const Filter:TExpression; const Row:TInteger):Boolean;
+var V:Int64;
+begin
+  if (FFloatColumn<>nil) and (Row>=0) and not FFloatColumn.Missing[Row] then
+     Exit(PassesFloat(Row));
+  if (FIntegerColumn=nil) or (Row<0) or FIntegerColumn.Missing[Row] then
+     Exit(EvaluateFilter(Filter));
+
+  if FIntegerColumn.Kind=dkInt64 then V:=FIntegerColumn.Int64Data[Row]
+  else V:=FIntegerColumn.Int32Data[Row];
+  if FFirstTest=nil then Exit(FBounds.Matches(V));
+  result:=MatchesInteger(FFirstTest,V);
+  if result and (FSecondTest<>nil) then result:=MatchesInteger(FSecondTest,V);
+end;
+
 procedure TDataHops.Add(const AExpression: TExpression; const ChangeMain: Boolean);
 begin
   IChangeMain:=ChangeMain;
@@ -714,6 +972,74 @@ end;
 type
   TParameterExpressionAccess=class(TParameterExpression);
 
+  TCoalesceExpression=class(TParameterExpression)
+  protected
+    function ResultClass:TExpressionClass; override;
+    procedure SetExpression(const Value:TExpression); override;
+  public
+    class function FromString(const S:String):TParameterExpression; override;
+    function Value:TData; override;
+    function ToString:String; override;
+  end;
+
+  TIfNullExpression=class(TCoalesceExpression);
+  TNullIfExpression=class(TCoalesceExpression)
+  public
+    function Value:TData; override;
+  end;
+
+class function TCoalesceExpression.FromString(const S:String):TParameterExpression;
+begin
+  if SameText(S,'COALESCE') then result:=TCoalesceExpression.Create
+  else if SameText(S,'IFNULL') then result:=TIfNullExpression.Create
+  else if SameText(S,'NULLIF') then result:=TNullIfExpression.Create
+  else result:=nil;
+end;
+
+procedure TCoalesceExpression.SetExpression(const Value:TExpression);
+begin
+  inherited;
+  if ((Self is TIfNullExpression) or (Self is TNullIfExpression)) and
+     ((FParams=nil) or (FParams.Count<>2)) then
+     raise EExpressionParse.Create(-1,'IFNULL and NULLIF require exactly two arguments');
+  if (FParams=nil) or (FParams.Count<2) then
+     raise EExpressionParse.Create(-1,'COALESCE requires at least two arguments');
+end;
+
+function TCoalesceExpression.ResultClass:TExpressionClass;
+begin
+  // The actual column kind is inferred from all operands in KindOf.
+  result:=TTextExpression;
+end;
+
+function TCoalesceExpression.Value:TData;
+var Arg : TExpression;
+begin
+  for Arg in FParams.Items do
+  begin
+    result:=Arg.Value;
+    if TVarData(result).VType<>varNull then Exit;
+  end;
+  result:=Null;
+end;
+
+function TNullIfExpression.Value:TData;
+var Other : TData;
+begin
+  result:=FParams[0].Value;
+  if TVarData(result).VType=varNull then Exit;
+  Other:=FParams[1].Value;
+  if (TVarData(Other).VType<>varNull) and (result=Other) then result:=Null;
+end;
+
+function TCoalesceExpression.ToString:String;
+begin
+  if Self is TIfNullExpression then result:='IFNULL'
+  else if Self is TNullIfExpression then result:='NULLIF'
+  else result:='COALESCE';
+  result:=result+inherited ToString;
+end;
+
 class function TDataExpression.KindOf(const Expression:TExpression):TDataKind;
 
   function KindOf(const AClass:TExpressionClass):TDataKind; overload;
@@ -737,9 +1063,38 @@ class function TDataExpression.KindOf(const Expression:TExpression):TDataKind;
   end;
 
 var RightKind : TDataKind;
+    Arg : TExpression;
 begin
   if Expression=nil then
      result:=dkUnknown
+  else if Expression is TNullExpression then
+     result:=dkText
+  else if Expression is TTypedParameterExpression then
+     result:=TTypedParameterExpression(Expression).ColumnKind
+  else if Expression is TNullIfExpression then
+     result:=TDataExpression.KindOf(TNullIfExpression(Expression).Parameters[0])
+  else if (Expression is TMathExpression) and
+          (TMathExpression(Expression).Operand=TMathOperand.SQLRound) then
+     result:=dkDouble
+  else if Expression is TCoalesceExpression then
+  begin
+    result:=dkUnknown;
+    for Arg in TCoalesceExpression(Expression).Parameters.Items do
+      if not (Arg is TNullExpression) then
+      begin
+        RightKind:=TDataExpression.KindOf(Arg);
+        if result=dkUnknown then result:=RightKind
+        else if RightKind<>result then
+        begin
+          if (result in [dkInt32,dkInt64]) and (RightKind in [dkInt32,dkInt64]) then
+             result:=dkInt64
+          else if (result in [dkInt32..dkExtended]) and (RightKind in [dkInt32..dkExtended]) then
+             result:=dkDouble
+          else result:=dkText;
+        end;
+      end;
+    if result=dkUnknown then result:=dkText;
+  end
   else
   if Expression is TLogicalExpression then
      result:=dkBoolean
@@ -1085,61 +1440,26 @@ begin
   end;
 end;
 
-// Speed bottleneck due to usage of Expression.Value, which is a Variant type
-// and forces VarClear finalization
 procedure TExpressionColumn.SetValue(const ADest:TDataItem; const AIndex:TInteger);
-
-  procedure SetInt32;
-  begin
-    ADest.Int32Data[AIndex]:=Expression.Value;
-  end;
-
-  procedure SetInt64;
-  begin
-    ADest.Int64Data[AIndex]:=Expression.Value;
-  end;
-
-  procedure SetSingle;
-  begin
-    ADest.SingleData[AIndex]:=Expression.Value;
-  end;
-
-  procedure SetDouble;
-  begin
-    ADest.DoubleData[AIndex]:=Expression.Value;
-  end;
-
-  procedure SetExtended;
-  begin
-    ADest.ExtendedData[AIndex]:=Expression.Value;
-  end;
-
-  procedure SetText;
-  begin
-    ADest.TextData[AIndex]:=Expression.Value;
-  end;
-
-  procedure SetDateTime;
-  begin
-    ADest.DateTimeData[AIndex]:=Expression.Value;
-  end;
-
-  procedure SetBoolean;
-  begin
-    ADest.BooleanData[AIndex]:=Expression.Value;
-  end;
-
+var V : TData;
 begin
-  // Each Kind has a local proc to skip compiler FinalizeArray
+  // Evaluate once. A nullable expression cannot be cast directly to a typed column.
+  V:=Expression.Value;
+  if TVarData(V).VType=varNull then
+  begin
+    ADest.Missing[AIndex]:=True;
+    Exit;
+  end;
+
   case Kind of
-    dkInt32: SetInt32;
-    dkInt64: SetInt64;
-   dkSingle: SetSingle;
-   dkDouble: SetDouble;
- dkExtended: SetExtended;
-     dkText: SetText;
- dkDateTime: SetDateTime;
-  dkBoolean: SetBoolean;
+    dkInt32: ADest.Int32Data[AIndex]:=V;
+    dkInt64: ADest.Int64Data[AIndex]:=V;
+   dkSingle: ADest.SingleData[AIndex]:=V;
+   dkDouble: ADest.DoubleData[AIndex]:=V;
+ dkExtended: ADest.ExtendedData[AIndex]:=V;
+     dkText: ADest.TextData[AIndex]:=V;
+ dkDateTime: ADest.DateTimeData[AIndex]:=V;
+  dkBoolean: ADest.BooleanData[AIndex]:=V;
   end;
 end;
 
@@ -1744,7 +2064,12 @@ begin
   for t:=0 to High(Self) do
   if Self[t].Active then
   begin
-    tmp:=Self[t].Data.Compare(A,B,Self[t].IgnoreTextCase);
+    // Compare missing flags before the payload, which may contain a stale value.
+    if (Self[t].Data.Missing.Items<>nil) and
+       (Self[t].Data.Missing[A] or Self[t].Data.Missing[B]) then
+       tmp:=Ord(Self[t].Data.Missing[B])-Ord(Self[t].Data.Missing[A])
+    else
+       tmp:=Self[t].Data.Compare(A,B,Self[t].IgnoreTextCase);
 
     if tmp<>0 then
        if Self[t].Descending then
@@ -2467,6 +2792,7 @@ end;
 
 initialization
   TParameterExpression.Registered.Add(TIsNullData);
+  TParameterExpression.Registered.Add(TCoalesceExpression);
   TDataFunctions.Register(TColumnFunction);
   TDataFunctions.Register(TMovingAverageColumn);
 
@@ -2484,4 +2810,5 @@ finalization
   TDataFunctions.UnRegister(TMovingAverageColumn);
   TDataFunctions.UnRegister(TColumnFunction);
   TParameterExpression.Registered.Remove(TIsNullData);
+  TParameterExpression.Registered.Remove(TCoalesceExpression);
 end.

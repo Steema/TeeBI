@@ -2827,6 +2827,7 @@ begin
     try
       result.Main:=Data;
       result.Add(Filter,False);
+      result.PrepareFilter(Filter);
 
       // Pending to verify if the following Init is no longer needed
       //result.Init;
@@ -2852,9 +2853,7 @@ begin
   try
     if Index=nil then
     begin
-      // Pending optimization:
-      // Try to delimite index "tmp" size, if Filter is using a sorted data item,
-      // searching for first..last.
+      if FilterHops.IndexedRows(result) then Exit;
 
       {$IFDEF FPC}
       result:=nil;
@@ -2870,7 +2869,7 @@ begin
 
         FilterHops.Invalidate(t);
 
-        if Filter.Value then
+        if FilterHops.Passes(Filter,t) then
            result[t]:=t
         else
            result[t]:=-1;
@@ -2887,7 +2886,7 @@ begin
 
         FilterHops.Invalidate(result[t]);
 
-        if not Filter.Value then
+        if not FilterHops.Passes(Filter,result[t]) then
            result[t]:=-1;
       end;
     end;
@@ -3561,6 +3560,7 @@ var
       tmpPos,RowCount : TInteger;
       tmpDataItems : TDataArray;
       SortedRows : TNativeIntArray;
+      Indexed:Boolean;
   begin
     tmpPos:=0;
 
@@ -3572,21 +3572,22 @@ var
     tmpDataItems:=AData.Items.AsArray;
 
     RowCount:=Hops.Main.Count;
-    if SortAtSource then
-       SortedRows:=SortBy.Sort(Hops.Main);
+    Indexed:=(not SortAtSource) and (FilterHops<>nil) and FilterHops.IndexedRows(SortedRows);
+    if Indexed then RowCount:=Length(SortedRows)
+    else if SortAtSource then SortedRows:=SortBy.Sort(Hops.Main);
 
     for Row:=0 to RowCount-1 do
     begin
-      if SortAtSource then
+      if SortAtSource or Indexed then
          tmpMain:=SortedRows[Row]
       else
          tmpMain:=Row;
 
       // Apply filter ("where")
-      if FilterHops<>nil then
+      if (FilterHops<>nil) and not Indexed then
       begin
         FilterHops.Invalidate(tmpMain);
-        tmpValid:=Filter.Value;
+        tmpValid:=FilterHops.Passes(Filter,tmpMain);
       end;
 
       if tmpValid then
@@ -3610,7 +3611,7 @@ var
              Inc(tmpPos); // Increment real counter
 
           // Top max (if not sorted)
-          if (not HasSort) and (Max>0) then
+          if (not HasSort) and (Max>0) and not (Distinct and (Start>0)) then
              if tmpPos>=Max then
                 break;
         end;
@@ -3675,15 +3676,15 @@ var
       tmpPos : Integer;
       tmpSource : TDataItems;
   begin
-    if HasSort or (Max=0) then
-       tmpMax:=Hops.Main.Count
-    else
-       tmpMax:=Max;
-
-    if HasSort then
-       tmpStart:=0
-    else
-       tmpStart:=Start;
+    tmpStart:=0;
+    tmpMax:=Hops.Main.Count;
+    if not HasSort then
+    begin
+      if Start>0 then tmpStart:=Start;
+      if tmpStart>tmpMax then tmpStart:=tmpMax;
+      Dec(tmpMax,tmpStart);
+      if (Max>0) and (Max<tmpMax) then tmpMax:=Max;
+    end;
 
     TDataAccess(AData).FCount:=tmpMax; // <-- redundant?
 
@@ -3751,12 +3752,15 @@ begin
         else
            LoopMain;
 
-        if HasSort then
+        // DISTINCT must discard duplicates before applying the offset.
+        if HasSort or (Distinct and (Start>0)) then
         begin
-          if not SortAtSource then
+          if HasSort and not SortAtSource then
              SortBy.SortData(AData);
 
-          if Start>0 then
+          if Start>=AData.Count then
+             AData.Resize(0)
+          else if Start>0 then
              AData.Delete(0,Start);
 
           // Top max after sorting:

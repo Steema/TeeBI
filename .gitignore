@@ -84,3 +84,4 @@ tests/Drill/dcu/Color/previous-equalizer/*.png
 tests/Drill/dcu/Color/previous-gdi/*.png
 tests/Drill/dcu/Color/tiles/OSM/*.png
 tests/Drill/dcu
+/.sqlbuild/

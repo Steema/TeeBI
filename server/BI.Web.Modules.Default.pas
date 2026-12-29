@@ -527,7 +527,7 @@ var T1 : TStopwatch;
           FieldName, Operand, Logic, Comparator, Segment : String;
           I : Integer;
 
-        function QuotedValue(const AValue:String):String;
+        function QuotedValue(const AValue,AComparator:String):String;
         var Value : String;
         begin
           Value:=AValue;
@@ -535,7 +535,24 @@ var T1 : TStopwatch;
           if Value.StartsWith('@') then
              Value:=Params.Values[Copy(Value,2,Length(Value))];
 
-          result:=''''+StringReplace(Value,'''','''''',[rfReplaceAll])+'''';
+          Value:=StringReplace(Value,'''','''''',[rfReplaceAll]);
+
+          if SameText(AComparator,'starts_with') or SameText(AComparator,'ends_with') or
+             SameText(AComparator,'contains') then
+          begin
+            // Only the wildcards added by the comparator have pattern semantics.
+            Value:=Value.Replace('!','!!').Replace('%','!%').Replace('_','!_');
+
+            if not SameText(AComparator,'starts_with') then
+               Value:='%'+Value;
+
+            if not SameText(AComparator,'ends_with') then
+               Value:=Value+'%';
+
+            result:=''''+Value+''' escape ''!''';
+          end
+          else
+            result:=''''+Value+'''';
         end;
 
       begin
@@ -580,6 +597,12 @@ var T1 : TStopwatch;
               if not JsonItem.TryGetValue<string>('comparator',Comparator) then
                  Comparator:='equal';
 
+              Operand:=QuotedValue(Operand,Comparator);
+
+              if SameText(Comparator,'starts_with') or SameText(Comparator,'ends_with') or
+                 SameText(Comparator,'contains') then
+                 Comparator:='like'
+              else
               if SameText(Comparator,'not_equal') then
                  Comparator:='<>'
               else
@@ -597,7 +620,7 @@ var T1 : TStopwatch;
               else
                  Comparator:='=';
 
-              result:=result+FieldName+' '+Comparator+' '+QuotedValue(Operand);
+              result:=result+FieldName+' '+Comparator+' '+Operand;
             end;
           end;
         finally

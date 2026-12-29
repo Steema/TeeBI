@@ -104,13 +104,13 @@ type
 
   // Basic summary operations
   TAggregate=(Count,Sum,Average,Minimum,Maximum,First,Last,
-              CountDistinct,Median,Percentile,StdDeviation);
+              CountDistinct,Median,Percentile,StdDeviation,GroupConcat);
 
   TAggregateHelper=record helper for TAggregate
   private
     const
       Names:Array[TAggregate] of String=('Count','Sum','Average','Minimum','Maximum','First','Last',
-                                       'CountDistinct','Median','Percentile','StdDeviation');
+                                       'CountDistinct','Median','Percentile','StdDeviation','GROUP_CONCAT');
   public
     class function AllToText:String; static;
     class function FromString(const S:String; out Aggregate:TAggregate):Boolean; static;
@@ -199,6 +199,7 @@ type
     FCalculation: TMeasureCalculation;
     FMissing : TMeasureMissing;
     FPercentile : Double;
+    FSeparator:String;
 
     SpecialValues : array of array of TArray<Variant>;
 
@@ -240,6 +241,7 @@ type
     property Aggregate : TAggregate read FAggregate write SetAggregate default TAggregate.Count;
     property Calculation : TMeasureCalculation read FCalculation write SetCalculation;
     property Missing : TMeasureMissing read FMissing write SetMissing;
+    property Separator:String read FSeparator write FSeparator;
     property Percentile : Double read FPercentile write SetPercentile;
   end;
 
@@ -282,6 +284,7 @@ type
   // Defines the data (item or expression) used to create groups
   TGroupBy=class(TSummaryItem)
   private
+    FNullBin:Boolean;
     IsDataItem : Boolean; // optimization
 
     FHistogram : THistogram;
@@ -312,6 +315,7 @@ type
     DateOptions : TGroupByDate;
     RealLayout : TGroupByLayout;
   public
+    IncludeNulls:Boolean;
     Constructor Create; override;
     Destructor Destroy; override;
 
@@ -1374,7 +1378,7 @@ procedure TSummary.Fill;
       if Pass then
       begin
         if Filter<>nil then
-           Pass:=Filter.Value; // <-- compiler error, needs temp boolean "Pass"
+           Pass:=Hops.Passes(Filter,t);
 
         if Pass then
            DoAccumulate(t,0);
@@ -1417,7 +1421,7 @@ procedure TSummary.Fill;
       if Pass then
       begin
         if Filter<>nil then
-           Pass:=Filter.Value; // <-- compiler error, needs temp boolean "Pass"
+           Pass:=Hops.Passes(Filter,t);
 
         if Pass then
            Fill(t);
@@ -1426,6 +1430,8 @@ procedure TSummary.Fill;
   end;
 
 var tmpUseFilter : Boolean;
+    Rows:TNativeIntArray;
+    I:TLoopInteger;
 begin
   ActiveMeasures.Prepare;
 
@@ -1433,7 +1439,17 @@ begin
 
   Hops.Main.Load;
 
-  if (ByCols=nil) and (ByRows=nil) then
+  // A filter event must still see every input row.
+  if tmpUseFilter and not Assigned(FilterEvent) and Hops.IndexedRows(Rows) then
+  begin
+    for I:=0 to High(Rows) do
+    begin
+      Hops.Invalidate(Rows[I]);
+      if (ByCols=nil) and (ByRows=nil) then DoAccumulate(Rows[I],0)
+      else Fill(Rows[I]);
+    end;
+  end
+  else if (ByCols=nil) and (ByRows=nil) then
      if tmpUseFilter then
         FillNoGroupsFilter
      else
@@ -1668,6 +1684,7 @@ begin
      Hops.Add(Filter,False);
 
   Hops.Init;
+  if UseFilter then Hops.PrepareFilter(Filter);
 
   if Hops.Main=nil then
      raise EBIException.Create(BIMsg_Summary_NoMainData);
@@ -2277,6 +2294,7 @@ end;
 function TAggregateHelper.SupportsAsZero:Boolean;
 begin
   result:=(Self<>TAggregate.Count) and
+          (Self<>TAggregate.GroupConcat) and
           (Self<>TAggregate.CountDistinct) and
           (Self<>TAggregate.First) and
           (Self<>TAggregate.Last);
@@ -2306,6 +2324,7 @@ Constructor TMeasure.Create;
 begin
   inherited Create;
 
+  FSeparator:=',';
   FPercentile:=90;
 
   FCalculation:=TMeasureCalculation.Create;
@@ -2524,11 +2543,8 @@ procedure TMeasure.Accumulate(const Index,ByIndex,By2: TInteger);
     end;
   end;
 
-  procedure CopySourceValue;
-  var tmp : TData;
+  procedure CopySourceValue(const tmp:TData);
   begin
-    tmp:=Source.Value;
-
     case Current.Kind of
         dkInt32: Current.Int32Data[ByIndex]:=tmp;
         dkInt64: Current.Int64Data[ByIndex]:=tmp;
@@ -2541,11 +2557,8 @@ procedure TMeasure.Accumulate(const Index,ByIndex,By2: TInteger);
     end;
   end;
 
-  procedure CheckMinMax; overload;
-  var tmp : TData;
+  procedure CheckExpressionMinMax(const tmp:TData);
   begin
-    tmp:=Source.Value;
-
     case Current.Kind of
         dkInt32: CheckMinMax(Integer(tmp));
         dkInt64: CheckMinMax(Int64(tmp));
@@ -2561,20 +2574,32 @@ procedure TMeasure.Accumulate(const Index,ByIndex,By2: TInteger);
   // Warning: Speed opt. This sub procedure is important to be isolated
   // at it produces enter and exit (due to Variant, VarClear, etc) overheads.
   procedure AccumulateExpression;
+  var Value:TData;
   begin
+    Value:=Source.Value;
+    if VarIsNull(Value) or VarIsEmpty(Value) then
+      if Missing.AsZero then Value:=0
+      else Exit;
+
+    if Aggregate=TAggregate.Count then
+    begin
+      Inc(Current.Int64Data[ByIndex]);
+      Exit;
+    end;
+
     if Aggregate=TAggregate.First then
     begin
       if Current.Missing[ByIndex] then
       begin
         Current.Missing[ByIndex]:=False;
-        CopySourceValue; // Copy first time
+        CopySourceValue(Value); // Copy first time
       end;
     end
     else
     if Aggregate=TAggregate.Last then
     begin
       Current.Missing[ByIndex]:=False;
-      CopySourceValue; // Copy always
+      CopySourceValue(Value); // Copy always
     end
     else
     begin
@@ -2582,12 +2607,12 @@ procedure TMeasure.Accumulate(const Index,ByIndex,By2: TInteger);
          Inc(BinCounts[By2,ByIndex]);
 
       if FIsSum then
-         Current.DoubleData[ByIndex]:=Current.DoubleData[ByIndex]+Source.Value
+         Current.DoubleData[ByIndex]:=Current.DoubleData[ByIndex]+Value
       else
       if BinCounts[By2,ByIndex]=1 then
-         CopySourceValue
+         CopySourceValue(Value)
       else
-         CheckMinMax;
+         CheckExpressionMinMax(Value);
     end;
   end;
 
@@ -2606,11 +2631,10 @@ begin
      Missing.AsZero or
      (not Data.Missing[Index]) then
   begin
-    if Aggregate=TAggregate.Count then
-       Inc(Current.Int64Data[ByIndex])
-    else
-    if Data=nil then
+    if (Data=nil) and (Source<>nil) then
        AccumulateExpression
+    else if Aggregate=TAggregate.Count then
+       Inc(Current.Int64Data[ByIndex])
     else
        AccumulateData(Data);
   end;
@@ -2645,6 +2669,7 @@ begin
   if Source is TMeasure then
   begin
     FAggregate:=TMeasure(Source).FAggregate;
+    FSeparator:=TMeasure(Source).FSeparator;
     FPercentile:=TMeasure(Source).FPercentile;
     Calculation:=TMeasure(Source).Calculation;
     Missing:=TMeasure(Source).Missing;
@@ -2938,12 +2963,12 @@ begin
      Value:=TMeasureDataExpression.ValueOf(Data,Index);
 
   if VarIsNull(Value) or VarIsEmpty(Value) then
-     if (Aggregate<>TAggregate.CountDistinct) and Missing.AsZero then
+     if Aggregate.SupportsAsZero and Missing.AsZero then
         Value:=0
      else
         Exit;
 
-  if (Aggregate<>TAggregate.CountDistinct) and (not VarIsNumeric(Value)) then
+  if not (Aggregate in [TAggregate.CountDistinct,TAggregate.GroupConcat]) and (not VarIsNumeric(Value)) then
      raise EBIException.Create(Aggregate.ToString+' requires numeric values');
 
   if Row>=Length(SpecialValues[Col]) then
@@ -2970,6 +2995,7 @@ procedure TMeasure.FinishSpecial;
 var Col,Row,t,Count,Lower,Upper : Integer;
     Values : TDoubleArray;
     Rank,Fraction : Double;
+    Text:TStringBuilder;
 begin
   try
     for Col:=0 to High(Dest) do
@@ -2984,6 +3010,20 @@ begin
           else
           if (Count=0) or ((Count=1) and (Aggregate=TAggregate.StdDeviation)) then
              Dest[Col].Missing[Row]:=True
+          else if Aggregate=TAggregate.GroupConcat then
+          begin
+            Text:=TStringBuilder.Create;
+            try
+              for t:=0 to Count-1 do
+              begin
+                if t>0 then Text.Append(FSeparator);
+                Text.Append(VarToStr(SpecialValues[Col,Row,t]));
+              end;
+              Dest[Col].TextData[Row]:=Text.ToString;
+            finally
+              Text.Free;
+            end;
+          end
           else
           begin
             Values.Resize(Count);
@@ -3054,7 +3094,8 @@ begin
   if Aggregate in [TAggregate.Count,TAggregate.CountDistinct] then
      result:=TDataKind.dkInt64
   else
-  if Aggregate>=TAggregate.Median then
+  if Aggregate=TAggregate.GroupConcat then Exit(dkText)
+  else if Aggregate>=TAggregate.Median then
      result:=TDataKind.dkDouble
   else
   begin
@@ -3191,6 +3232,7 @@ end;
 
 function TGroupBy.CalcBinCount: Integer;
 begin
+  FNullBin:=False;
   if DateOptions.Part=TDateTimePart.None then
      if Histogram.Active then
         result:=FHistogram.BinCount
@@ -3207,6 +3249,8 @@ begin
        begin
          FData.Stats;
          result:=FData.DataMap.Count;
+         FNullBin:=IncludeNulls and (FData.Missing.Count>0);
+         if FNullBin then Inc(result);
        end;
      end
   else
@@ -3219,6 +3263,11 @@ begin
      Index:=TDataItemExpression(Source).Hops.Index; // opt
 
   result:=(Index<>-1) and (not FData.Missing[Index]);
+  if FNullBin and not result then
+  begin
+    ABin:=0;
+    Exit(True);
+  end;
 
   if result then
     if DateOptions.Part=TDateTimePart.None then
@@ -3231,7 +3280,10 @@ begin
            result:=False;
       end
       else
+      begin
         result:=FData.FindInMap(Index,ABin);
+        if result and FNullBin then Inc(ABin);
+      end;
     end
     else
       ABin:=DateOptions.BinIndex(FData.DateTimeData[Index])
@@ -3520,6 +3572,7 @@ procedure TGroupBy.Assign(Source:TPersistent);
 begin
   if Source is TGroupBy then
   begin
+    IncludeNulls:=TGroupBy(Source).IncludeNulls;
     DateOptions:=TGroupBy(Source).DateOptions;
 
     Layout:=TGroupBy(Source).Layout;
@@ -3538,8 +3591,28 @@ begin
 end;
 
 procedure TGroupBy.DoFill;
+var Values:TDataItem;
+    I,Bin:TInteger;
 begin
-  FillGroupBy(FDestData,Steps,DestCount);
+  if not FNullBin then
+    FillGroupBy(FDestData,Steps,DestCount)
+  else
+  begin
+    // SQL groups missing values in a separate bin before the mapped keys.
+    Values:=TDataItem.Create(FDestData.Kind);
+    try
+      Values.Resize(DestCount-1);
+      if Values.Count>0 then FillGroupBy(Values,1,Values.Count);
+      for I:=0 to FDestData.Count-1 do
+      begin
+        Bin:=(I div Steps) mod DestCount;
+        if Bin=0 then FDestData.Missing[I]:=True
+        else FDestData.CopyFrom(I,Values,Bin-1);
+      end;
+    finally
+      Values.Free;
+    end;
+  end;
 end;
 
 procedure TGroupBy.DoFillParent;

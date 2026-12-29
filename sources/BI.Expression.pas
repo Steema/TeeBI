@@ -78,6 +78,13 @@ type
 
   TExpressionClass=class of TExpression;
 
+  TNullExpression=class(TExpression)
+  public
+    procedure Assign(const Source:TExpression); override;
+    function Value:TData; override;
+    function ToString:String; override;
+  end;
+
   TIntegerExpression=class(TExpression)
   public
     Number : Int64;
@@ -354,14 +361,14 @@ type
     function Value:TData; override;
   end;
 
-  TMathOperand=(Abs,Sin,Cos,Tan,Sqr,Sqrt,Log,Ln,Exp,Round,Trunc,Power,Sign,Floor,Ceil,Log2);
+  TMathOperand=(Abs,Sin,Cos,Tan,Sqr,Sqrt,Log,Ln,Exp,Round,Trunc,Power,Sign,Floor,Ceil,Log2,SQLRound);
 
   TMathOperandHelper=record helper for TMathOperand
   private
     const
       Texts : Array[TMathOperand] of String=(
                 'Abs','Sin','Cos','Tan','Sqr','Sqrt','Log','Ln','Exp',
-                'Round','Trunc','Power','Sign','Floor','Ceil','Log2'
+                'Round','Trunc','Power','Sign','Floor','Ceil','Log2','SQLRound'
               );
   public
     class function FromString(const S:String; out Operand:TMathOperand):Boolean; static;
@@ -501,7 +508,7 @@ type
     function ToString:String; override;
   end;
 
-  TTextUnaryOperand=(Lower,Upper,IsEmpty,Length,Trim);
+  TTextUnaryOperand=(Lower,Upper,IsEmpty,Length,Trim,LTrim,RTrim);
 
   TTextUnaryOperandHelper=record helper for TTextUnaryOperand
   private
@@ -511,7 +518,7 @@ type
               'Upper',
               'IsEmpty',
               'Length',
-              'Trim'
+              'Trim','LTrim','RTrim'
               );
   public
     class function FromString(const S:String; out Operand:TTextUnaryOperand):Boolean; static;
@@ -927,9 +934,9 @@ procedure TMathExpression.SetExpression(const Value: TExpression);
 begin
   inherited;
 
-  if FParams<>nil then
-     if FParams.Count>2 then
-        raise Exception.Create('Error: Power function needs one or two parameters');
+  if (FParams<>nil) and ((FParams.Count<>2) or
+     not (Operand in [TMathOperand.Power,TMathOperand.SQLRound])) then
+     raise EExpressionParse.Create(-1,'Invalid number of arguments for '+Operand.ToString);
 end;
 
 function TMathExpression.ToString: String;
@@ -939,21 +946,27 @@ end;
 
 function TMathExpression.Value: TData;
 var tmp : Double; // <-- Speed opt. Was "TData" (it'll anyway be converted to Double)
+    Arg : TData;
+    Digits : Integer;
+    Scale : Double;
 begin
+  if FParams=nil then Arg:=Expression.Value
+  else Arg:=FParams[0].Value;
+  if VarIsNull(Arg) then Exit(Null);
+  tmp:=Arg;
   if Operand=TMathOperand.Power then
   begin
-    if FParams=nil then
-       result:=Power(10,Expression.Value)
+    if (FParams=nil) or (FParams.Count=1) then
+       result:=Power(10,tmp)
     else
-    if FParams.Count=1 then
-       result:=Power(10,FParams[0].Value)
-    else
-       result:=Power(FParams[0].Value,FParams[1].Value);
+    begin
+      Arg:=FParams[1].Value;
+      if VarIsNull(Arg) then Exit(Null);
+      result:=Power(tmp,Arg);
+    end;
   end
   else
   begin
-    tmp:=Expression.Value;
-
     case Operand of
        TMathOperand.Abs : result:=System.Abs(tmp);
        TMathOperand.Sin : result:=System.Sin(tmp);
@@ -966,12 +979,40 @@ begin
       TMathOperand.Log2 : result:=Math.Log2(tmp);
        TMathOperand.Exp : result:=System.Exp(tmp);
      TMathOperand.Round : result:=System.Round(tmp);
+     TMathOperand.SQLRound:
+       begin
+         Digits:=0;
+         if FParams<>nil then
+         begin
+           Arg:=FParams[1].Value;
+           if VarIsNull(Arg) then Exit(Null);
+           Digits:=EnsureRange(Integer(Arg),0,30);
+         end;
+         Scale:=IntPower(10,Digits);
+         if Abs(tmp)*Scale>=4503599627370496.0 then result:=tmp
+         else result:=Sign(tmp)*(System.Trunc(Abs(tmp)*Scale+0.5)/Scale);
+       end;
      TMathOperand.Trunc : result:=System.Trunc(tmp);
       TMathOperand.Sign : result:=Sign(tmp);
      TMathOperand.Floor : result:=Math.Floor(tmp);
       TMathOperand.Ceil : result:=Math.Ceil(tmp);
     end;
   end;
+end;
+
+procedure TNullExpression.Assign(const Source:TExpression);
+begin
+  // NULL has no state to copy.
+end;
+
+function TNullExpression.Value:TData;
+begin
+  result:=Null;
+end;
+
+function TNullExpression.ToString:String;
+begin
+  result:='NULL';
 end;
 
 { TIntegerExpression }
@@ -1213,7 +1254,7 @@ end;
 
 function TTextExpression.ToString: String;
 begin
-  result:='"'+Text+'"';
+  result:=AnsiQuotedStr(Text,'"');
 end;
 
 function TTextExpression.Value: TData;
@@ -1937,7 +1978,9 @@ var tmpDate : TDateTime;
     tmpInt : Int64;
     tmpBool : Boolean;
 begin
-  if SameText(S,'PI') then
+  if SameText(S,'NULL') then
+     result:=TNullExpression.Create
+  else if SameText(S,'PI') then
      result:=TFloatExpression.Pi
   else
   if SameText(S,'E') then
@@ -2099,13 +2142,21 @@ function TParser.GetString(const Terminator:Char; out S:String):Boolean;
 var tmp : Integer;
 begin
   tmp:=Start;
+  S:='';
 
-  // Pending: include escaped \xx terminators
   while Start<=Finish do
   begin
     if Text[Start]=Terminator then
     begin
-      S:=Copy(Text,tmp,Start-tmp);
+      // A doubled quote denotes a literal quote inside a SQL string.
+      if (Terminator<>'}') and (Start<Finish) and (Text[Start+1]=Terminator) then
+      begin
+        S:=S+Copy(Text,tmp,Start-tmp+1);
+        Inc(Start,2);
+        tmp:=Start;
+        Continue;
+      end;
+      S:=S+Copy(Text,tmp,Start-tmp);
       Inc(Start);
       Exit(True);
     end
@@ -2645,6 +2696,8 @@ begin
   case Operand of
    TTextUnaryOperand.Lower,
    TTextUnaryOperand.Upper,
+    TTextUnaryOperand.LTrim,
+    TTextUnaryOperand.RTrim,
     TTextUnaryOperand.Trim: result:=TTextExpression;
 
  TTextUnaryOperand.IsEmpty: result:=TBooleanExpression;
@@ -2664,7 +2717,7 @@ var tmp : String;
 begin
   result:=Expression.Value;
 
-  if result<>Null then
+  if not VarIsNull(result) then
   begin
     tmp:=result;
 
@@ -2674,6 +2727,8 @@ begin
     TTextUnaryOperand.IsEmpty: result:=Length(tmp)=0;
      TTextUnaryOperand.Length: result:=Length(tmp);
        TTextUnaryOperand.Trim: result:=Trim(tmp);
+      TTextUnaryOperand.LTrim: result:=TrimLeft(tmp);
+      TTextUnaryOperand.RTrim: result:=TrimRight(tmp);
     end;
   end;
 end;
