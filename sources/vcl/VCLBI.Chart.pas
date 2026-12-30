@@ -71,7 +71,7 @@ type
     procedure ExchangeXY;
     procedure ExchangeXZ;
     procedure ExchangeYZ;
-    procedure Guess(const AData:TDataArray);
+    procedure Guess(const Fields:TDataArray);
     procedure GetXYZ(out AX,AY,AZ:TDataItem);
     procedure MoveXToY;
 
@@ -427,7 +427,10 @@ begin
      AZ:=Y[Offset+1];
 end;
 
-procedure TBIChartItems.Guess(const AData:TDataArray);
+{$I ..\BI.Chart.Fields.inc}
+
+procedure TBIChartItems.Guess(const Fields:TDataArray);
+var AData:TDataArray;
 
   function AnyOfKind(const AData:TDataArray; const AKind:TDataKind):TDataItem;
   var tmp : TDataItem;
@@ -652,6 +655,7 @@ procedure TBIChartItems.Guess(const AData:TDataArray);
 
 var tmpY : TDataItem;
 begin
+  AData:=ChartRowFields(Fields);
   {$IFDEF TEEPRO}
   if GuessXYZ then
      Exit;
@@ -1413,7 +1417,7 @@ procedure TBIChart.FillSeries(const ASeries:TChartSeries; const X,Y,AText:TDataI
     begin
       tmpYVal:=TBITChart.GetValue(AData,APosition);
 
-      if AText<>nil then
+      if (AText<>nil) and (APosition>=0) and (APosition<AText.Count) then
          tmpLabel:=AText.DataToString(APosition);
 
       if X=nil then

@@ -761,6 +761,13 @@ end;
 
 function TDataItem.DataToString(const Index: TInteger): String;
 begin
+  {$IFDEF LINUX}
+  {$IFOPT R+}
+  if (Index<0) or (Index>=Count) then
+     raise ERangeError.CreateFmt('DataToString index=%d count=%d kind=%d caller=0x%s',
+       [Index,Count,Ord(Kind),IntToHex(NativeUInt(ReturnAddress),SizeOf(Pointer)*2)]);
+  {$ENDIF}
+  {$ENDIF}
   if Missing[Index] then
      result:=''
   else

@@ -99,7 +99,9 @@ end;
 constructor TGISRepository.Create(const URL:String; Kind:TGISServiceKind);
 begin
   inherited Create;
-  FURL:=URL.Trim.Split(['#'])[0];
+  FURL:=URL.Trim;
+  if Pos('#',FURL)>0 then
+     FURL:=Copy(FURL,1,Pos('#',FURL)-1);
   FKind:=Kind;
   Require(FURL.StartsWith('https://',True) or FURL.StartsWith('http://',True),
           'Expected an HTTP or HTTPS repository');

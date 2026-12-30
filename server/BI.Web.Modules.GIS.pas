@@ -230,7 +230,12 @@ end;
 
 procedure Failure(C:TWebContext; E:Exception);
 begin
-  TWebLogs.DebugMsg('GIS: '+E.ClassName+': '+E.Message);
+  var Action:=C.Params.Values['gis'];
+  if (Action<>'repositories') and (Action<>'layers') and (Action<>'import') then
+     Action:='unknown';
+  TWebLogs.DebugMsg('GIS: '+E.ClassName+': '+Copy(E.Message.Replace(#13,' ').Replace(#10,' '),1,256)+' at 0x'+IntToHex(NativeUInt(ExceptAddr),SizeOf(Pointer)*2)+
+                    ' action='+Action+' source_length='+IntToStr(Length(C.Params.Values['source']))+
+                    ' layers_length='+IntToStr(Length(C.Params.Values['layers'])));
   C.ContentType:='application/json; charset=utf-8';
   C.ContentText:='{"error":"GIS request failed"}';
 end;
