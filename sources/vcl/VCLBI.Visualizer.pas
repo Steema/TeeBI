@@ -444,10 +444,13 @@ type
   TComposerPlot=class(TComponent)
   public
     Control:TControl;
-    Style:TComposerStyle;
+    Style,PreferredStyle:TComposerStyle;
+    Styles:TBIVisualStyles;
+    SupportsDonut:Boolean;
     SupportsGrid3D,SupportsMap,ShowMap:Boolean;
     OnSelect:TComposerRowEvent;
     OnEnter:TNotifyEvent;
+    OnDrill:procedure(GoingUp,BeforeChange,SplitBars:Boolean; Row:Integer) of object;
     procedure Display(const Source:TDataItem; const Title:string); virtual; abstract;
     procedure SelectRow(const Row:Integer); virtual; abstract;
   end;
@@ -458,6 +461,8 @@ type
   private
     FAnalyzer:TBIAnalyzer;
     FExploration:TBIDrill;
+    FAnimateDrill,FSplitDrillBars:Boolean;
+    FInitialSummaryStyle,FInitialDetailStyle:TComposerStyle;
     FHistory:array of record
       Row:Integer;
       Target:TDataItem;
@@ -470,9 +475,7 @@ type
     FNext:TComboBox;
     FExploreTable:TDataItem;
     FExploreTables:TDataArray;
-    FTableBox,FSeriesBox,FChartBox:TComboBox;
-    FStyles:TBIVisualStyles;
-    FManualStyle:Boolean;
+    FTableBox,FSeriesBox,FChartBox,FDetailChartBox:TComboBox;
     FChoices:TArray<TBIMeasureChoice>;
     FDimensionBox,FMeasureBox,FAggregateBox:TComboBox;
     FBack,FHome,FDown:TButton;
@@ -487,8 +490,7 @@ type
     procedure ResizeExplorer(Sender:TObject);
     procedure BuildSelectors(const Parent:TWinControl);
     procedure LoadSeries(const Initial:Boolean);
-    procedure LoadStyles;
-    function SelectedStyle:TComposerStyle;
+    procedure LoadStyles(const Plot:TComposerPlot; const Box:TComboBox; const Source:TDataItem);
     function CurrentVisual:TBIVisual;
     function DetailTitle:string;
     procedure ChangeStyle(Sender:TObject);
@@ -498,9 +500,12 @@ type
     procedure LoadAggregates(const Preserve:Boolean);
     procedure ChangeSelection(Sender:TObject);
     procedure BuildExplorer;
+    function OpenDrill(const Table:TDataItem; const Tables:TDataArray;
+                       const Session:TBIDrill; const Detail:TDataItem):Boolean;
     procedure ClearPreview;
     procedure CloseExplorer;
     procedure ShowLevel;
+    procedure AnimateLevel(GoingUp,BeforeChange:Boolean; Row:Integer);
     procedure LeaveLevel(const ToRoot:Boolean);
     procedure SelectRow(Sender:TObject);
     procedure SelectTarget(Sender:TObject);
@@ -534,12 +539,18 @@ type
     Destructor Destroy; override;
 
     // Accept a single table or a container. False leaves the view unchanged.
-    function Explore(const Table:TDataItem):Boolean;
+    function Explore(const Table:TDataItem):Boolean; overload;
+    // Start from a numeric measure and an axis. Detail is the preferred preview.
+    function Explore(const Axis,Measure:TDataItem; const Detail:TDataItem=nil;
+                     const Series:TDataItem=nil; const Aggregate:TAggregate=TAggregate.Sum):Boolean; overload;
     function DrillLevel:Integer;
     function DrillDown:Boolean;
     function DrillUp:Boolean;
     procedure DrillReset;
+    property AnimateDrill:Boolean read FAnimateDrill write FAnimateDrill;
+    property SplitDrillBars:Boolean read FSplitDrillBars write FSplitDrillBars;
     property SeriesBox:TComboBox read FSeriesBox;
+    property DetailChartBox:TComboBox read FDetailChartBox;
     property ChartBox:TComboBox read FChartBox;
     property TableBox:TComboBox read FTableBox;
     property DimensionBox:TComboBox read FDimensionBox;
@@ -561,6 +572,8 @@ type
 
     property Main:TGroup read FMain;
   published
+    property InitialSummaryStyle:TComposerStyle read FInitialSummaryStyle write FInitialSummaryStyle default TComposerStyle.Automatic;
+    property InitialDetailStyle:TComposerStyle read FInitialDetailStyle write FInitialDetailStyle default TComposerStyle.Automatic;
     property Groups:TVisualizerItems read FGroups write SetGroups;
     property Values:TVisualizerItems read FValues write SetValues;
   end;
@@ -836,6 +849,10 @@ end;
 Constructor TBIComposer.Create(AOwner: TComponent);
 begin
   inherited;
+  FAnimateDrill:=True;
+  FSplitDrillBars:=True;
+  FInitialSummaryStyle:=TComposerStyle.Automatic;
+  FInitialDetailStyle:=TComposerStyle.Automatic;
 
   //DoubleBuffered:=True; <-- Breaks TeeChart OpenGL Canvas !
 

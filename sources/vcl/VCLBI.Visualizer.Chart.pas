@@ -283,7 +283,7 @@ uses
   FMXBI.Chart.Plugin,
 
   {$IFDEF TEEPRO}
-  FMXTee.Themes, FMXTee.Series.Surface, FMXTee.Editor.Pro,
+  FMXTee.Animations.Tools, FMXTee.Themes, FMXTee.Series.Surface, FMXTee.Editor.Pro,
   FMXTee.Series.Donut, FMXTee.Series.Polar, FMXTee.Series.PolarGrid,
   FMXTee.Series.Point3D, FMXTee.Series.Map, FMXTee.Series.World,
   {$ENDIF}
@@ -302,7 +302,7 @@ uses
   VCLBI.Chart.Plugin,
 
   {$IFDEF TEEPRO}
-  VCLTee.TeeThemes,
+  VCLTee.TeeAnimations, VCLTee.TeeThemes,
 
   VCLTee.TeeSurfa, VCLTee.TeeSurfEdit, VCLTee.TeeTowerEdit,
   VCLTee.TeeDonut, VCLTee.TeePolar, VCLTee.TeePolarGrid,

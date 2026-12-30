@@ -6,7 +6,7 @@ uses BI.Drill, BI.Query, BI.DataItem, BI.Summary, BI.Expression;
 
 type
   {$SCOPEDENUMS ON}
-  TBIVisualStyle=(Bars,Lines,Areas,StackedBars,PercentBars,StackedAreas,Surface,Tower,Automatic);
+  TBIVisualStyle=(Bars,Lines,Areas,StackedBars,PercentBars,StackedAreas,Surface,Tower,Automatic,HorizontalBars,Points,Pie,Donut);
   {$SCOPEDENUMS OFF}
   TBIVisualStyles=set of TBIVisualStyle;
 
