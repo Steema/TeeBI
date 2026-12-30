@@ -5,7 +5,7 @@ interface
 uses BI.DataItem, BI.Arrays, BI.SQL;
 
 type
-  // Results are valid only during the callback. Tables live for one script.
+  // Results are valid only during the callback. Run retains tables until Destroy.
   TSQLResultProc={$IFNDEF FPC}reference to{$ENDIF} procedure(const Data:TDataItem)
                  {$IFDEF FPC}of object{$ENDIF};
 
@@ -23,9 +23,11 @@ type
 
   TSQLScript=class
   private
-    Tables:TDataItem;
+    Tables,Imports,Files:TDataItem;
+    FLocalOnly:Boolean;
     SQL,Token:String;
     P,Start:Integer;
+    procedure Resolve(const Name:String; out Data:TDataItem);
     procedure Next;
     function Accept(const S:String):Boolean;
     procedure Expect(const S:String);
@@ -44,6 +46,11 @@ type
     procedure DeleteRows;
     procedure Statement(const Output:TSQLResultProc);
   public
+    constructor Create;
+    property LocalOnly:Boolean read FLocalOnly write FLocalOnly;
+    destructor Destroy; override;
+    procedure Run(const Text:String; const Output:TSQLResultProc=nil);
+    procedure ImportFile(const Name,FileName:String);
     class function ISOText(const Value:TDateTime):String; static;
     class procedure Execute(const Text:String; const Output:TSQLResultProc=nil); static;
     class procedure ExecuteFile(const FileName:String; const Output:TSQLResultProc=nil); static;
@@ -51,7 +58,7 @@ type
 
 implementation
 
-uses SysUtils, Classes, Variants, DateUtils, Generics.Collections, BI.DataSource, BI.Expressions, BI.Expression;
+uses BI.CSV, BI.JSON, SysUtils, Classes, Variants, DateUtils, Generics.Collections, BI.DataSource, BI.Expressions, BI.Expression;
 
 type
   TFilterCursor=class(TDataCursor);
@@ -480,6 +487,8 @@ begin
   Table:=TScriptTable.Create(True);
   try
     Table.Name:=NewName(Tables);
+    if Imports.Items.Find(Table.Name)<>nil then
+       raise ESQLParser.Create('Duplicate name '+Table.Name);
     Expect('(');
     repeat
       Name:=NewName(Table);
@@ -802,7 +811,7 @@ begin
   First:=Start;
   Expect('SELECT');
   while (Token<>'') and (Token<>';') do Next;
-  Result:=TBISQL.From(Tables,Trim(Copy(SQL,First,Start-First)));
+  Result:=TBISQL.From(Tables,Trim(Copy(SQL,First,Start-First)),Resolve);
   if Result=nil then raise ESQLParser.Create('Invalid SELECT');
   try
     Result.Load(Result.AsTable);
@@ -844,19 +853,90 @@ begin
   else raise ESQLParser.Create('Unsupported statement '+Token);
 end;
 
+constructor TSQLScript.Create;
+begin
+  inherited;
+  Tables:=TDataItem.Create;
+  Imports:=TDataItem.Create;
+end;
+
+destructor TSQLScript.Destroy;
+begin
+  Imports.Free;
+  Tables.Free;
+  inherited;
+end;
+
+function ReadTable(const FileName:String):TDataItem;
+var Ext:String;
+begin
+  if not FileExists(FileName) then
+     raise ESQLParser.Create('File not found: '+FileName);
+  Ext:=ExtractFileExt(FileName);
+  if SameText(Ext,'.csv') then Result:=TBICSV.FromFile(FileName)
+  else if SameText(Ext,'.json') then Result:=TBIJSON.FromFile(FileName)
+  else raise ESQLParser.Create('Unsupported file type: '+Ext);
+  if Result=nil then raise ESQLParser.Create('Cannot read '+FileName);
+end;
+
+procedure TSQLScript.ImportFile(const Name,FileName:String);
+var Data:TDataItem;
+begin
+  if Name='' then raise ESQLParser.Create('Missing table name');
+  if (Tables.Items.Find(Name)<>nil) or (Imports.Items.Find(Name)<>nil) then
+     raise ESQLParser.Create('Duplicate name '+Name);
+  Data:=ReadTable(FileName);
+  try
+    Data.Name:=Name;
+    Imports.Items.Add(Data);
+  except
+    Data.Free;
+    raise;
+  end;
+end;
+
+procedure TSQLScript.Resolve(const Name:String; out Data:TDataItem);
+begin
+  if (Length(Name)>=2) and (Name[1]='''') and (Name[Length(Name)]='''') then
+  begin
+    Data:=ReadTable(AnsiDequotedStr(Name,''''));
+    if Files=nil then Files:=TDataItem.Create;
+    Files.Items.Add(Data);
+  end
+  else
+  begin
+    Data:=Imports.Items.Find(Name);
+    if FLocalOnly and (Data=nil) and (Copy(Name,1,1)<>'(') and
+       (Tables.Items.Find(Name)=nil) then
+       raise ESQLParser.Create('Unknown table or unsupported source: '+Name);
+  end;
+end;
+
+procedure TSQLScript.Run(const Text:String; const Output:TSQLResultProc);
+begin
+  SQL:=Text;
+  P:=1;
+  Next;
+  try
+    while Token<>'' do
+      if not Accept(';') then
+      try
+        Statement(Output);
+      finally
+        FreeAndNil(Files);
+      end;
+  finally
+    SQL:='';
+  end;
+end;
+
 class procedure TSQLScript.Execute(const Text:String; const Output:TSQLResultProc);
 var Script:TSQLScript;
 begin
   Script:=TSQLScript.Create;
   try
-    Script.Tables:=TDataItem.Create;
-    Script.SQL:=Text;
-    Script.P:=1;
-    Script.Next;
-    while Script.Token<>'' do
-      if not Script.Accept(';') then Script.Statement(Output);
+    Script.Run(Text,Output);
   finally
-    Script.Tables.Free;
     Script.Free;
   end;
 end;
