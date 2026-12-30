@@ -544,6 +544,9 @@ type
     function Explore(const Axis,Measure:TDataItem; const Detail:TDataItem=nil;
                      const Series:TDataItem=nil; const Aggregate:TAggregate=TAggregate.Sum):Boolean; overload;
     function DrillLevel:Integer;
+    function SummaryRow:Integer;
+    procedure SelectSummaryRow(const Row:Integer);
+    property TargetBox:TComboBox read FNext;
     function DrillDown:Boolean;
     function DrillUp:Boolean;
     procedure DrillReset;

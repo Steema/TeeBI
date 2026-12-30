@@ -155,6 +155,7 @@ type
     procedure EDBPortChange(Sender: TObject);
     procedure CBDBSystemChange(Sender: TObject);
   private
+    FTemporaryImport : Boolean;
     { Private declarations }
 
     FOnChangeWeb : TNotifyEvent;
@@ -292,7 +293,7 @@ begin
 
   tmp:=EFile.Text;
 
-  if TCommonUI.IsURL(tmp) or TStore.IsRemote(IStore) then
+  if TCommonUI.IsURL(tmp) or ((not FTemporaryImport) and TStore.IsRemote(IStore)) then
      LFileMissing.Visible:=False
   else
   begin
@@ -376,7 +377,7 @@ begin
 
   TryChange('Folder',tmp);
 
-  if TStore.IsRemote(IStore) then
+  if ((not FTemporaryImport) and TStore.IsRemote(IStore)) then
      LFolderMissing.Visible:=False
   else
   begin
@@ -915,4 +916,50 @@ begin
   end;
 end;
 
+type
+  TFMXBIImportProvider=class(TComponent,IChartImportProvider)
+  public
+    function Execute(const AOwner:TComponent; const AImport:TImportDataSetProc):Boolean;
+  end;
+
+function TFMXBIImportProvider.Execute(const AOwner:TComponent;
+  const AImport:TImportDataSetProc):Boolean;
+var Editor : TDataEditor;
+    Definition : TDataDefinition;
+begin
+  Definition:=TDataDefinition.Create(nil);
+  try
+    Definition.Kind:=TDataDefinitionKind.Files;
+    Editor:=TDataEditor.Create(AOwner);
+    try
+      Editor.OwnsData:=False;
+      Editor.FTemporaryImport:=True;
+      Editor.Select(Definition);
+      Editor.TabUnknown.Visible:=False;
+      Editor.TabManual.Visible:=False;
+      Editor.TabSources.TabPosition:=TTabPosition.{$IF CompilerVersion>26}Top{$ELSE}tpTop{$ENDIF};
+      Editor.LayoutOkCancel.Visible:=True;
+
+      result:=Editor.ShowModal=mrOk;
+      if result then
+         if Editor.TabSources.ActiveTab=Editor.TabDatabase then
+            Definition.Kind:=TDataDefinitionKind.Database
+         else
+         if Editor.TabSources.ActiveTab=Editor.TabWeb then
+            Definition.Kind:=TDataDefinitionKind.Web;
+    finally
+      Editor.Free;
+    end;
+
+    if result then
+       TCommonUI.ImportDataSets(Definition,AImport);
+  finally
+    Definition.Free;
+  end;
+end;
+
+initialization
+  RegisterClassAlias(TFMXBIImportProvider,'TeeBIImportFMX');
+finalization
+  UnRegisterClass(TFMXBIImportProvider);
 end.

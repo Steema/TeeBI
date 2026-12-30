@@ -15,10 +15,20 @@ uses
   {$ELSE}
   System.UITypes,
   {$ENDIF}
-  BI.DataItem, BI.UI.Colors;
+  {$IFDEF FPC}DB{$ELSE}Data.DB{$ENDIF},
+  BI.DataItem, BI.Persist, BI.UI.Colors;
 
 type
   TShowMessageProc=procedure(const AText:String);
+
+  TImportDataSetProc=procedure(const ADataSet:TDataSet) of object;
+
+  // Provider ABI for consumers of the platform data editors. The datasets
+  // are temporary and can only be used inside the callback.
+  IChartImportProvider=interface
+    ['{DCFC5F44-4274-4B3A-9174-23A1C2FD5838}']
+    function Execute(const AOwner:TComponent; const AImport:TImportDataSetProc):Boolean;
+  end;
 
   TCommonUI=record
   public
@@ -27,6 +37,9 @@ type
 
     class var
       ShowMessage:TShowMessageProc;
+
+    class procedure ImportDataSets(const ADefinition:TDataDefinition;
+                                   const AImport:TImportDataSetProc); static;
 
     class procedure AddItems(const AData:TDataItem; const AItems:TStrings); static;
     class procedure AddInfo(const AData:TDataItem; const AItems:TStrings); static;
@@ -127,7 +140,7 @@ type
 implementation
 
 uses
-  BI.Arrays, BI.Languages.English,
+  BI.Arrays, BI.Dataset, BI.Languages.English,
   {$IFNDEF FPC}
   System.IOUtils,
   {$ENDIF}
@@ -142,6 +155,56 @@ begin
 end;
 
 { TBICommonUI }
+
+class procedure TCommonUI.ImportDataSets(const ADefinition:TDataDefinition;
+  const AImport:TImportDataSetProc);
+
+  procedure ImportTable(const AData:TDataItem);
+  var DataSet : TBIDataset;
+      Child : TDataItem;
+  begin
+    AData.Load;
+
+    if AData.AsTable then
+    begin
+      if (AData.Count>0) and (AData.Items.Count>0) then
+      begin
+        DataSet:=TBIDataset.Create(nil);
+        try
+          DataSet.Data:=AData;
+          DataSet.Open;
+          AImport(DataSet);
+        finally
+          DataSet.Free;
+        end;
+      end;
+    end
+    else
+      for Child in AData.Items do
+          ImportTable(Child);
+  end;
+
+var Data : TDataArray;
+    Item : TDataItem;
+    Importer : TDataImporter;
+begin
+  Importer:=TDataImporter.Guess(ADefinition.Kind,'',ADefinition);
+  if Importer=nil then
+     raise EBIException.CreateFmt(BIMsg_ImporterMissing,
+                                  [TDataDefinition.KindToString(ADefinition.Kind)]);
+
+  try
+    Data:=Importer.Import;
+  finally
+    Importer.Free;
+  end;
+  try
+    for Item in Data do
+        ImportTable(Item);
+  finally
+    Data.FreeAll;
+  end;
+end;
 
 class procedure TCommonUI.AddItems(const AData: TDataItem; const AItems: TStrings);
 var Col : TDataItem;

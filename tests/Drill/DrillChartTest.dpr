@@ -189,12 +189,12 @@ var Sales,Counties,Towns:TDataItem;
     Check(Composer.Explore(DB),'Eurostat');
     Check(Pos('"grain": "Month"',Composer.WebLayout('_sample_Eurostat'))>0,'Monthly detail');
     Check(Composer.WebLayout('_sample_Eurostat')=TBIWebLayout.Explore(DB,'_sample_Eurostat'),'Eurostat web parity');
-    Choose(Composer.ChartBox,'Stacked 100%');
+    Choose(Composer.ChartBox,'Summary: Stacked 100%');
     Check(Pos('stacked=100',Composer.WebLayout('_sample_Eurostat'))>0,'Manual stack export');
-    Choose(Composer.ChartBox,'Line');
+    Choose(Composer.ChartBox,'Summary: Line');
     D:=Composer.Data;
     Check((Composer.TableBox.Text='Tourism') and (Composer.SeriesBox.Text='Countries.Country') and
-          (Composer.ChartBox.Text='Line') and (D.Count=50),'Eurostat defaults '+Composer.TableBox.Text+' '+Composer.SeriesBox.Text+' '+Composer.ChartBox.Text);
+          (Composer.ChartBox.Text='Summary: Line') and (D.Count=50),'Eurostat defaults '+Composer.TableBox.Text+' '+Composer.SeriesBox.Text+' '+Composer.ChartBox.Text);
     Total:=0;
     Spain:=0;
     for R:=0 to D.Count-1 do
@@ -265,7 +265,7 @@ var Sales,Counties,Towns:TDataItem;
     Check(Composer.WebLayout('_sample_GEBCO')=TBIWebLayout.Explore(DB,'_sample_GEBCO'),'Surface web parity');
     D:=Composer.Data;
     Log(Composer.ChartBox.Text+' '+IntToStr(D.Count)+' '+D.Items[0].DataToString(0)+' '+D.Items[1].DataToString(0));
-    Check((D.Count=1517) and (Composer.ChartBox.Text='Surface'),'Surface default');
+    Check((D.Count=1517) and (Composer.ChartBox.Text='Summary: Surface'),'Surface default');
     Total:=0;
     for R:=0 to D.Count-1 do
     begin
@@ -279,11 +279,11 @@ var Sales,Counties,Towns:TDataItem;
     end;
     Check(Total=-1268986,'Elevation checksum');
     {$IFNDEF TESTFMX}CheckGridPlot(D);{$ENDIF}
-    Choose(Composer.ChartBox,'Tower');
+    Choose(Composer.ChartBox,'Summary: Tower');
     Check(Pos('series=tower',Composer.WebLayout('_sample_GEBCO'))>0,'Tower export');
     {$IFNDEF TESTFMX}CheckGridPlot(D);{$ENDIF}
-    Choose(Composer.ChartBox,'Line');
-    Choose(Composer.ChartBox,'Surface');
+    Choose(Composer.ChartBox,'Summary: Line');
+    Choose(Composer.ChartBox,'Summary: Surface');
     Log('OK  GEBCO: 1517 original coordinates and elevations');
   end;
 
@@ -914,9 +914,16 @@ begin
     C.Options.Items.Group:=nil;
     C.Options.Direction:=TBIChartDirection.Columns;
     C.Fill(Cursor,[L,V]);
-    Check(C.Chart.SeriesCount=4,'column count');
+    Check((C.Chart.SeriesCount=1) and (C.Chart[0].Count=4),'Single category series');
+    Check(C.Chart[0].Marks.Style=smsValue,'Numeric bar marks');
     for I:=0 to 3 do
-       Check(C.PointToRow(C.Chart[I],0,R) and (R=Cursor.Index[I]),'column row');
+    begin
+      Check(C.PointToRow(C.Chart[0],I,R) and (R=Cursor.Index[3-I]),'column row');
+      Check(C.Chart[0].Labels[I]=L.TextData[R],'category label');
+      Check(C.Chart[0].MandatoryValueList[I]=100+R,'category value');
+    end;
+    C.Fill(Cursor,[L,V,Colors]);
+    Check(C.Chart.SeriesCount=4,'Multiple measures retain column direction');
     Log('OK  Series per columnes');
     Cursor.Index:=nil;
     C.Options.Direction:=TBIChartDirection.Rows;

@@ -662,6 +662,18 @@ begin
   SelectTarget(nil);
 end;
 
+function TBIComposer.SummaryRow:Integer;
+begin
+  if Length(FHistory)=0 then Exit(-1);
+  result:=FHistory[DrillLevel].Row;
+end;
+
+procedure TBIComposer.SelectSummaryRow(const Row:Integer);
+begin
+  if (FSummaryGrid<>nil) and (Row>=0) and (Row<Data.Count) then
+    ChartRow(FSummaryPlot,Row);
+end;
+
 procedure TBIComposer.ChartRow(Sender:TObject; Row:Integer);
 var Grid:TBIGrid;
     DS:TBIDataset;

@@ -189,6 +189,8 @@ begin
     if Style in [TComposerStyle.Pie,TComposerStyle.Donut] then
       Plot.Options.Legend:=TBIChartLegend.Show
     else Plot.Options.Legend:=TBIChartLegend.Hide;
+    // Keep the selected 2D style even when category labels match map codes.
+    Plot.Options.Mode:=TBIChartMode.XY;
     Plot.Fill(Source.Items.AsArray);
   end;
   for I:=0 to Plot.Chart.SeriesCount-1 do

@@ -11,9 +11,11 @@ type
     Brand:TLabel;
     Scenario:TComboBox;
     Restart:TButton;
+    Courtyard:TButton;
     Guide:TLabel;
     Footer:TPanel;
     Composer:TBIComposer;
+    procedure OpenCourt(Sender:TObject);
     procedure FormCreate(Sender:TObject);
     procedure Start(Sender:TObject);
   private
@@ -26,13 +28,18 @@ var Studio:TStudio;
 
 implementation
 
-uses System.SysUtils, BI.Summary, VCLBI.Visualizer.Chart, VCLTee.TeeAnimations, CoffeeData;
+uses System.SysUtils, BI.Summary, VCLBI.Visualizer.Chart, VCLTee.TeeAnimations, CoffeeData, DrillCourt;
 
 {$IF NOT DECLARED(TDrillAnimation)}
   {$MESSAGE FATAL 'Drill Studio requires TeeChart with TDrillAnimation'}
 {$IFEND}
 
 {$R *.dfm}
+
+procedure TStudio.OpenCourt(Sender:TObject);
+begin
+  TDrillCourt.Explore(Composer);
+end;
 
 procedure TStudio.FormCreate(Sender:TObject);
 begin

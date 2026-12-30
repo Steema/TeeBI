@@ -3,6 +3,7 @@ program TeeBIDrill;
 uses
   Vcl.Forms, Vcl.XPMan,
   StudioForm in 'StudioForm.pas' {Studio},
+  DrillCourt in 'DrillCourt.pas' {DrillCourtForm},
   CoffeeData in 'CoffeeData.pas';
 
 begin

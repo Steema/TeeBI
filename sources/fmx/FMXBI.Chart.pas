@@ -1639,6 +1639,7 @@ begin
 end;
 
 procedure TBIChart.AddXY(const AItems:TBIChartItems);
+var SingleCategorySeries:Boolean;
 
   function IsPercentageComposition: Boolean;
   var Columns : TDataArray;
@@ -1757,6 +1758,9 @@ procedure TBIChart.AddXY(const AItems:TBIChartItems);
     Chart.SetAxesTitles(tmpS,tmpX,tmpS.Title);
 
     FillSeries(tmpS,AItems.X,AItems.Y[0],AItems.Text);
+
+    if SingleCategorySeries and (tmpS is TCustomBarSeries) then
+       tmpS.Marks.Style:=smsValue;
 
     if Length(AItems.Y)>1 then
     begin
@@ -1888,7 +1892,14 @@ var tmp : TBIChartDirection;
 begin
   tmpData:=AItems.Y[0].Parent;
 
-  tmp:=Options.Direction;
+  SingleCategorySeries:=(AItems.Group=nil) and (AItems.X=nil) and
+                        (AItems.Text<>nil) and (AItems.Text.Kind=dkText) and
+                        (AItems.Y.Count=1) and AItems.Y[0].Kind.IsNumeric;
+
+  if SingleCategorySeries then
+     tmp:=TBIChartDirection.Rows
+  else
+     tmp:=Options.Direction;
 
   if tmp=TBIChartDirection.Automatic then
      if ((AItems.X<>nil) and (AItems.X.Kind=dkDateTime)) or

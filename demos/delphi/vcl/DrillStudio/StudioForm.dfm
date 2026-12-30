@@ -44,6 +44,14 @@ object Studio: TStudio
       Caption = 'Restart tour'
       OnClick = Start
     end
+    object Courtyard: TButton
+      Left = 716
+      Top = 15
+      Width = 152
+      Height = 28
+      Caption = '3D courtyard'
+      OnClick = OpenCourt
+    end
     object Guide: TLabel
       Left = 20
       Top = 56

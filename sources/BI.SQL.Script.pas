@@ -23,7 +23,7 @@ type
 
   TSQLScript=class
   private
-    Tables,Imports,Files:TDataItem;
+    Tables,Imports,Files,FJoined:TDataItem;
     FLocalOnly:Boolean;
     SQL,Token:String;
     P,Start:Integer;
@@ -40,6 +40,7 @@ type
     procedure CreateIndex;
     procedure AlterTable;
     procedure InsertRows(const Replace:Boolean);
+    function JoinSQL(const First,FromPos:Integer):String;
     function SelectRows:TDataItem;
     function WhereRows(const Table:TDataItem):TNativeIntArray;
     procedure UpdateRows;
@@ -58,7 +59,7 @@ type
 
 implementation
 
-uses BI.CSV, BI.JSON, SysUtils, Classes, Variants, DateUtils, Generics.Collections, BI.DataSource, BI.Expressions, BI.Expression;
+uses BI.Persist, BI.CSV, BI.JSON, SysUtils, Classes, Variants, DateUtils, Generics.Collections, BI.DataSource, BI.Expressions, BI.Expression;
 
 type
   TFilterCursor=class(TDataCursor);
@@ -805,13 +806,28 @@ begin
   TScriptTable(Table).RebuildKeys;
 end;
 
+{$I BI.SQL.Script.Join.inc}
+
 function TSQLScript.SelectRows:TDataItem;
-var First:Integer;
+var First,Depth,FromPos:Integer;
+    Text:String;
 begin
   First:=Start;
   Expect('SELECT');
-  while (Token<>'') and (Token<>';') do Next;
-  Result:=TBISQL.From(Tables,Trim(Copy(SQL,First,Start-First)),Resolve);
+  Depth:=0;
+  FromPos:=0;
+  while (Token<>'') and (Token<>';') do
+  begin
+    if Token='(' then Inc(Depth)
+    else if Token=')' then Dec(Depth)
+    else if Depth=0 then
+      if SameText(Token,'FROM') then FromPos:=Start
+      else if (FromPos>0) and SameText(Token,'JOIN') then Break;
+    Next;
+  end;
+  if SameText(Token,'JOIN') then Text:=JoinSQL(First,FromPos)
+  else Text:=Trim(Copy(SQL,First,Start-First));
+  Result:=TBISQL.From(Tables,Text,Resolve);
   if Result=nil then raise ESQLParser.Create('Invalid SELECT');
   try
     Result.Load(Result.AsTable);
@@ -869,14 +885,40 @@ end;
 
 function ReadTable(const FileName:String):TDataItem;
 var Ext:String;
+    Root:TDataItem;
 begin
   if not FileExists(FileName) then
      raise ESQLParser.Create('File not found: '+FileName);
   Ext:=ExtractFileExt(FileName);
   if SameText(Ext,'.csv') then Result:=TBICSV.FromFile(FileName)
   else if SameText(Ext,'.json') then Result:=TBIJSON.FromFile(FileName)
+  else if SameText(Ext,TDataItemPersistence.Extension) then
+     Result:=TDataItemPersistence.Load(FileName)
+  else if SameText(Ext,TPersistence.Extension) then
+  begin
+    Result:=TPersistence.Load(FileName);
+    try
+      if Result=nil then raise ESQLParser.Create('Cannot load schema '+FileName);
+      TDataPersistence.Load(ChangeFileExt(FileName,TDataPersistence.Extension),Result,False);
+    except
+      Result.Free;
+      raise;
+    end;
+  end
   else raise ESQLParser.Create('Unsupported file type: '+Ext);
   if Result=nil then raise ESQLParser.Create('Cannot read '+FileName);
+  if not Result.AsTable then
+  begin
+    Root:=Result;
+    try
+      if (Root.Items.Count<>1) or not Root.Items[0].AsTable then
+         raise ESQLParser.Create('Expected a single table: '+FileName);
+      Result:=Root.Items[0];
+      Root.Items.Delete(Result);
+    finally
+      Root.Free;
+    end;
+  end;
 end;
 
 procedure TSQLScript.ImportFile(const Name,FileName:String);
@@ -905,7 +947,8 @@ begin
   end
   else
   begin
-    Data:=Imports.Items.Find(Name);
+    if (FJoined<>nil) and SameText(Name,FJoined.Name) then Data:=FJoined
+    else Data:=Imports.Items.Find(Name);
     if FLocalOnly and (Data=nil) and (Copy(Name,1,1)<>'(') and
        (Tables.Items.Find(Name)=nil) then
        raise ESQLParser.Create('Unknown table or unsupported source: '+Name);
@@ -923,6 +966,7 @@ begin
       try
         Statement(Output);
       finally
+        FJoined:=nil;
         FreeAndNil(Files);
       end;
   finally

@@ -1,0 +1,13 @@
+create table a (id integer,x text);
+create table b (id integer,y text);
+insert into a values (1,'apple'),(1,'pear'),(null,'null'),(3,'missing');
+insert into b values (1,'blue'),(1,'red'),(null,'null');
+select a.id,a.x,b.y from a as a inner join b as b on b.id=a.id order by a.x,b.y;
+select count(*) from a a join b b on a.id=b.id;
+select 'a.x',b.y from a a join b b on a.id=b.id where a.x='apple' order by b.y;
+select a.x,b.y from a a join b b on a.id=b.id where b.y='red' order by a.x;
+create table labels (k text, value integer);
+insert into labels values ('apple',1),('pear',2);
+select a.x,sum(l.value) from a a join labels l on a.x=l.k group by a.x order by a.x;
+delete from b;
+select a.x,b.y from a a join b b on a.id=b.id;

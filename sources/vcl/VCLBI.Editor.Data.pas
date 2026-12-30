@@ -179,6 +179,7 @@ type
     procedure PageControlFileChange(Sender: TObject);
     procedure Button7Click(Sender: TObject);
   private
+    FTemporaryImport : Boolean;
     { Private declarations }
     FOnChangeWeb : TNotifyEvent;
 
@@ -284,7 +285,7 @@ end;
 
 procedure TDataEditor.BOKClick(Sender: TObject);
 begin
-  if RGKind.Visible then
+  if RGKind.Visible and (TabSources.ActivePage=TabStyle) then
   begin
     Data.Kind:=TDataDefinitionKind(RGKind.ItemIndex);
     Select(Data);
@@ -711,7 +712,7 @@ begin
   tmp:=Trim(EFile.Text);
   TryChange('FileName',tmp);
 
-  if TCommonUI.IsURL(tmp) or TStore.IsRemote(IStore) or (EFTPServer.Text<>'') then
+  if TCommonUI.IsURL(tmp) or ((not FTemporaryImport) and TStore.IsRemote(IStore)) or (EFTPServer.Text<>'') then
      LFileMissing.Visible:=False
   else
   begin
@@ -745,7 +746,7 @@ begin
   tmp:=Trim(EFolder.Text);
   TryChange('Folder',tmp);
 
-  if TStore.IsRemote(IStore) or (EFTPServer.Text<>'') then
+  if ((not FTemporaryImport) and TStore.IsRemote(IStore)) or (EFTPServer.Text<>'') then
      LFolderMissing.Visible:=False
   else
   begin
@@ -1317,4 +1318,41 @@ begin
   {$ENDIF}
 end;
 
+type
+  TVCLBIImportProvider=class(TComponent,IChartImportProvider)
+  public
+    function Execute(const AOwner:TComponent; const AImport:TImportDataSetProc):Boolean;
+  end;
+
+function TVCLBIImportProvider.Execute(const AOwner:TComponent;
+  const AImport:TImportDataSetProc):Boolean;
+var Editor : TDataEditor;
+    Definition : TDataDefinition;
+begin
+  Definition:=TDataDefinition.Create(nil);
+  try
+    Editor:=TDataEditor.Create(AOwner);
+    try
+      Editor.OwnsData:=False;
+      Editor.FTemporaryImport:=True;
+      Editor.Data:=Definition;
+      Editor.RGKind.Items.Delete(Ord(TDataDefinitionKind.Manual));
+      Editor.RGKind.Visible:=True;
+      Editor.PanelButtons.Visible:=True;
+      result:=Editor.ShowModal=mrOk;
+    finally
+      Editor.Free;
+    end;
+
+    if result then
+       TCommonUI.ImportDataSets(Definition,AImport);
+  finally
+    Definition.Free;
+  end;
+end;
+
+initialization
+  RegisterClassAlias(TVCLBIImportProvider,'TeeBIImportVCL');
+finalization
+  UnRegisterClass(TVCLBIImportProvider);
 end.
