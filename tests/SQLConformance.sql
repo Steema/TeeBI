@@ -548,3 +548,71 @@ SELECT count(*) FROM plain;
 CREATE TABLE keyed(k INT PRIMARY KEY,v INT);
 REPLACE INTO keyed VALUES(1,1),(2,2),(1,3),(2,4),(1,5);
 SELECT * FROM keyed ORDER BY k;
+
+-- case local-types-date TYPES
+CREATE TABLE events(d DATE);
+INSERT INTO events VALUES('2024-02-29'),('2000-01-01'),(NULL);
+SELECT d FROM events ORDER BY d;
+-- case local-types-datetime TYPES
+CREATE TABLE events(d DATETIME);
+INSERT INTO events VALUES('2024-02-29 12:34:56'),('2026-03-01 08:09:10');
+SELECT d FROM events ORDER BY d;
+-- case local-types-timestamp TYPES
+CREATE TABLE events(d TIMESTAMP);
+INSERT INTO events VALUES('2024-02-29 12:34:56.123');
+SELECT d FROM events;
+-- case local-types-time TYPES
+CREATE TABLE events(t TIME);
+INSERT INTO events VALUES('12:34:56.125'),('00:00:00'),('23:59:59');
+SELECT t FROM events ORDER BY t;
+-- case local-types-boolean TYPES
+CREATE TABLE flags(id INT,enabled BOOLEAN);
+INSERT INTO flags VALUES(1,TRUE),(2,FALSE),(3,NULL),(4,1),(5,0);
+SELECT * FROM flags ORDER BY id;
+-- case local-types-bool-filter TYPES
+CREATE TABLE flags(id INT,enabled BOOL);
+INSERT INTO flags VALUES(1,TRUE),(2,FALSE),(3,TRUE);
+SELECT id FROM flags WHERE enabled=TRUE ORDER BY id;
+-- case local-types-char TYPES
+CREATE TABLE labels(a CHAR(2),b VARCHAR(3),c VARCHAR);
+INSERT INTO labels VALUES('a','longer','text');
+SELECT * FROM labels;
+-- case local-types-decimal TYPES
+CREATE TABLE amounts(a DECIMAL(8,2),b NUMERIC(10,3),c NUMERIC,d DECIMAL);
+INSERT INTO amounts VALUES(-12.50,0.125,7,9.25);
+SELECT * FROM amounts;
+-- case local-types-alter TYPES
+CREATE TABLE events(id INT);
+INSERT INTO events VALUES(1),(2);
+ALTER TABLE events ADD COLUMN d DATE;
+ALTER TABLE events ADD COLUMN active BOOLEAN;
+UPDATE events SET d='2024-02-29',active=TRUE WHERE id=2;
+SELECT * FROM events ORDER BY id;
+-- case local-types-copy TYPES
+CREATE TABLE events(d DATE,active BOOLEAN);
+INSERT INTO events VALUES('2024-02-29',TRUE),(NULL,NULL);
+CREATE TABLE copy_events(d DATETIME,active BOOL);
+INSERT INTO copy_events SELECT * FROM events;
+SELECT * FROM copy_events ORDER BY d;
+-- case local-types-filter TYPES
+CREATE TABLE events(id INT,d DATE);
+INSERT INTO events VALUES(1,'2024-02-29'),(2,'2025-01-01');
+SELECT id FROM events WHERE d>='2025-01-01' ORDER BY id;
+-- case local-types-native TYPES
+CREATE TABLE nums(i INT32,j INT64,x SINGLE,y EXTENDED);
+INSERT INTO nums VALUES(-5,4294967297,2.25,4.125);
+UPDATE nums SET i=i+1,x=x+1,y=y+1;
+SELECT * FROM nums;
+-- case local-types-aliases TYPES
+CREATE TABLE nums(id BIGINT, amount FLOAT);
+INSERT INTO nums VALUES(4294967297,0.125);
+SELECT * FROM nums;
+-- case local-types-update TYPES
+CREATE TABLE events(t TIME, d TIMESTAMP, active BOOLEAN);
+INSERT INTO events VALUES(NULL,NULL,FALSE);
+UPDATE events SET t='15:00:01',d='2024-03-02 16:15:00',active=TRUE;
+SELECT * FROM events;
+-- case local-types-minmax TYPES
+CREATE TABLE events(d DATE);
+INSERT INTO events VALUES('2024-12-31'),('2024-01-01'),(NULL);
+SELECT MIN(d),MAX(d) FROM events;

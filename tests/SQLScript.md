@@ -86,19 +86,57 @@ curl.exe -fsSL https://www.sqlite.org/2025/sqlite-src-3500100.zip -o .sqlbuild/s
 tar -xf .sqlbuild/sqlite-src-3500100.zip -C .sqlbuild sqlite-src-3500100/test
 ```
 
+### Run the original SQLite benchmark
+
+First build both Delphi Release targets and extract the SQLite test directory
+as shown above. From an x64 Visual Studio developer PowerShell at the repo root,
+compile the unmodified benchmark with the matching SQLite amalgamation.
+
+```powershell
+curl.exe -fsSL https://www.sqlite.org/2025/sqlite-amalgamation-3500100.zip -o .sqlbuild/sqlite-amalgamation-3500100.zip
+Expand-Archive .sqlbuild/sqlite-amalgamation-3500100.zip .sqlbuild -Force
+Push-Location .sqlbuild
+cl /nologo /O2 /DSQLITE_ENABLE_RTREE /DSQLITE_ENABLE_MATH_FUNCTIONS /I sqlite-amalgamation-3500100 sqlite-src-3500100/test/speedtest1.c sqlite-amalgamation-3500100/sqlite3.c /Fe:speedtest1.exe
+Pop-Location
+python -B tests/SQLiteSpeedtest.py
+python -B tests/SQLiteSpeedtest.py --size 0 --replay-size 100 --through145
+```
+
+The first invocation runs the native SQLite main and mix1 suites with --memdb
+and --size 100 three times, saving official-*.txt under .sqlbuild. It then
+captures main at size 1 with --primarykey and --script. The second invocation
+captures main at size 100 and replays its first seven blocks. Use --replay-size 0
+for native SQLite only. The original speedtest1-main-*.sql and the shared
+replay-main-*.sql files are separate. Increasing the replay size for the whole
+subset can be very slow, particularly for repeated deletes and replacements.
+
+The replay uses the original expanded literal values. Both CLIs execute the
+same modified SQL. It removes transaction wrappers and SQLite startup pragmas,
+adds block markers and checks counts or sums after writes. It simplifies index
+definitions, emulates the initial DEFAULT 123 with UPDATE and supplies explicit
+types for the two untyped replacement tables. The omitted d column is NULL
+on replacement. Six blocks are excluded (200, 300, 310, 320, 980 and 990).
+See replay-status-*.csv for the per-block status. AVG uses relative tolerance
+1e-12 and the final unordered DISTINCT output is compared as a multiset.
+Write checks do not compare entire tables. Replay times include startup, parsing,
+loading, checks and output. Native speedtest1 uses SQLite's C API and prepared
+statements. Its totals cannot be compared directly to the CLI replay.
+
+### Earlier adapted workloads
+
 SQLScript.sql adapts select1-1.4 through select1-1.8 and delete-3.1.1 through delete-3.1.3. The generator adapts speedtest1.c cases 100 and 130 with deterministic random values, batched inserts, literal bounds and COUNT(*) in place of SQLite-specific aggregation. This comparison covers a subset of SQL semantics and does not produce an official SQLite benchmark score.
 
 Each run starts fresh processes and includes startup, file reading and output. Use trusted SQL files only. The SQLite CLI can execute shell commands. The comparison checks ordered, pipe-separated output lines. Use ORDER BY for deterministic results. NULL and empty strings print alike. Numeric formatting can differ.
 
 In Delphi call `TSQLScript.ExecuteFile(FileName, Callback)` from BI.SQL.Script. Each SELECT is loaded before the callback and freed immediately afterwards. The script owns its in-memory tables. An error stops execution. Existing single-query APIs are unchanged.
 
-Supported statements include TeeBI SELECT queries, CREATE TABLE with simple unquoted names and INTEGER, INT, REAL, DOUBLE or TEXT columns, INSERT INTO ... VALUES with literal rows and an optional column list (omitted columns are NULL), UPDATE ... SET with optional WHERE and simultaneous assignments using the original row values, ALTER TABLE ... ADD [COLUMN] or RENAME TO, and DELETE FROM with optional TeeBI WHERE expressions. Use semicolons between statements. CAST supports INTEGER (INT), REAL, NUMERIC and TEXT. TeeBI uses a fixed double column for NUMERIC, so large integers may lose precision. BLOB casts, other constraints, transactions, composite indexes and triggers are outside this subset.
+Supported statements include TeeBI SELECT queries, CREATE TABLE with simple unquoted names and [native column types](../SQL.md#dates-times-and-native-column-types), INSERT INTO ... VALUES with literal rows and an optional column list (omitted columns are NULL), UPDATE ... SET with optional WHERE and simultaneous assignments using the original row values, ALTER TABLE ... ADD [COLUMN] or RENAME TO, and DELETE FROM with optional TeeBI WHERE expressions. Use semicolons between statements. CAST supports INTEGER (INT), REAL, NUMERIC and TEXT. TeeBI uses a fixed double column for NUMERIC, so large integers may lose precision. BLOB casts, other constraints, transactions, composite indexes and triggers are outside this subset.
 
 ## Per-case conformance
 
 After compiling the runner above, run `python tests/SQLConformance.py` from the repository root with Python 3 and sqlite3 on PATH. The report is written to `.sqlbuild/SQLConformance.csv`. The process completes even when individual TeeBI cases fail. Invalid SQLite fixtures stop the run.
 
-SQLConformance.sql contains 185 cases. Twenty cover GROUP_CONCAT, INSERT INTO SELECT and conflict handling with REPLACE INTO. The original 19 come from SQLite 3.50.1 test/select3.test. Six more cases per category exercise DISTINCT, LIMIT, OFFSET, BETWEEN, IN and LIKE. The additional fixtures adapt distinct2.test, limit.test, in.test and like.test. The 30 additional NULL, text and mathematics cases include examples adapted from null.test and func.test. Another 30 cases cover SUBSTR, REPLACE, INSTR, concatenation and CAST, including four adapted func-2 cases. The 25 CASE checks include SQLite null.test cases null-2.1 through null-2.8, both CASE forms, nested branches, implicit NULL, conditional aggregates, filtering, grouping and sorting. The 20 UPDATE and 5 INSERT cases include adaptations of update.test and insert.test plus multi-column assignments, NULL handling and partial inserts. Local checks have a local- prefix. The LIKE queries compare matching row IDs under SQLite's default case handling, without testing index use or collations.
+SQLConformance.sql contains 200 cases. Fifteen cover type declarations and conversions. Twenty cover GROUP_CONCAT, INSERT INTO SELECT and conflict handling with REPLACE INTO. The original 19 come from SQLite 3.50.1 test/select3.test. Six more cases per category exercise DISTINCT, LIMIT, OFFSET, BETWEEN, IN and LIKE. The additional fixtures adapt distinct2.test, limit.test, in.test and like.test. The 30 additional NULL, text and mathematics cases include examples adapted from null.test and func.test. Another 30 cases cover SUBSTR, REPLACE, INSTR, concatenation and CAST, including four adapted func-2 cases. The 25 CASE checks include SQLite null.test cases null-2.1 through null-2.8, both CASE forms, nested branches, implicit NULL, conditional aggregates, filtering, grouping and sorting. The 20 UPDATE and 5 INSERT cases include adaptations of update.test and insert.test plus multi-column assignments, NULL handling and partial inserts. Local checks have a local- prefix. The LIKE queries compare matching row IDs under SQLite's default case handling, without testing index use or collations.
 
 The setup before the first case marker is repeated in a fresh database for each query. Add a unique `-- case name CATEGORY` line before each additional SELECT. If the category is omitted, the runner uses the name prefix before the first hyphen. The runner passes --mark-nulls to distinguish missing values from empty strings. Reserve <NULL> for missing values and avoid pipes and line breaks in fixture text. The comparison preserves row order and column boundaries and treats 1 and 1.0 as equal. Times include process startup and setup.
 
@@ -140,7 +178,7 @@ end;
 
 Placeholders use one-based ?NNN or the next slot with ?. Numbering spans the script.
 Each execution creates fresh script tables. The template caches placeholder positions
-and emits SQL literals for integer, floating-point, text and NULL arguments. It
+and emits SQL literals for integer, floating-point, Boolean, varDate, text and NULL arguments. It
 does not cache a parsed query plan. Use trusted templates and value positions only.
 The Delphi checks in SQLParameters.dpr use the same build flags as SQLScript.dpr.
 

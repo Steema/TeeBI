@@ -28,7 +28,7 @@ names = re.findall(r"^-- case ([\w.-]+)", Path("tests/SQLConformance.sql").read_
 assert names == [r["case"] for r in cases]
 passed = sum(r["status"]=="match" for r in cases)
 lines = ["<!-- SQL generated -->", "## Generated evidence", "",
-         f'{meta["date"]} · `{meta["version"]}` · tested commit `{meta["base"]}`', "",
+         f'{meta["date"]} · `{meta["version"]}` · base commit `{meta["base"]}`', "",
          f"{len(cases)} cases · {passed} passed · {len(cases)-passed} failed · 0 skipped", "",
          "| Fixture family | Passed | Failed | Classification within fixture |",
          "|---|---:|---:|---|"]
@@ -56,6 +56,26 @@ for case,q in queries.items():
     s,b = stats("SQLite")
     n = repeats(case)
     lines.append(f"| `{q}` | {n} | {t:.3f} ({a:.3f}) | {s:.3f} ({b:.3f}) | {t/n:.4f} | {s/n:.4f} | {s/t:.3f} |")
+lines += ["", "### Mixed-type workload", "",
+          f"SQLite {meta['types_sqlite']} runs through Python sqlite3. TeeBI uses Win32 and Win64 Release. "
+          "The first row measures the whole load in milliseconds. Other rows show milliseconds per query "
+          f"over {type_repeats} executions, using the median of {type_trials-1} measured batches after one warm-up.",
+          "", "| Type | SQL or operation | Result | Win32 | Win64 | SQLite |",
+          "|---|---|---|---:|---:|---:|"]
+typed = read("types.csv")
+assert len(typed) == (1+len(type_queries))*len(type_engines)*type_trials
+for case, query in {"load": "Load 20,000 rows and verify count", **type_queries}.items():
+    rows = [r for r in typed if r["case"] == case]
+    n = 1 if case == "load" else type_repeats
+    assert {int(r["n"]) for r in rows} == {n}
+    assert len({r["result"] for r in rows}) == 1
+    timings = []
+    for engine in ("Win32", "Win64", "SQLite"):
+        samples = sorted((int(r["trial"]), float(r["ms"])) for r in rows if r["engine"] == engine)
+        assert [trial for trial, _ in samples] == list(range(type_trials))
+        timings.append(f"{median(ms for trial, ms in samples if trial)/n:.4f}")
+    value = rows[0]["result"].replace("|", " / ")
+    lines.append(f"| {case.upper()} | `{query}` | {value} | " + " | ".join(timings) + " |")
 lines.append("<!-- SQL end -->")
 old = doc.read_text(encoding="utf8")
 new,count = re.subn("<!-- SQL generated -->.*?<!-- SQL end -->",lambda m:"\n".join(lines),old,flags=re.S)

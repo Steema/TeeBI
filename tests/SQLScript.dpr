@@ -13,7 +13,13 @@ begin
     for J:=0 to Data.Items.Count-1 do
     begin
       if J>0 then Write('|');
-      if MarkNulls and Data.Items[J].Missing[I] then Write('<NULL>')
+      if Data.Items[J].Missing[I] then
+      begin
+        if MarkNulls then Write('<NULL>');
+      end
+      else if Data.Items[J].Kind=dkDateTime then
+         Write(TSQLScript.ISOText(Data.Items[J].DateTimeData[I]))
+      else if Data.Items[J].Kind=dkBoolean then Write(Ord(Data.Items[J].BooleanData[I]))
       else Write(Data.Items[J].DataToString(I));
     end;
     Writeln;

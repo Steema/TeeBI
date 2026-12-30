@@ -44,13 +44,14 @@ type
     procedure DeleteRows;
     procedure Statement(const Output:TSQLResultProc);
   public
+    class function ISOText(const Value:TDateTime):String; static;
     class procedure Execute(const Text:String; const Output:TSQLResultProc=nil); static;
     class procedure ExecuteFile(const FileName:String; const Output:TSQLResultProc=nil); static;
   end;
 
 implementation
 
-uses SysUtils, Classes, Variants, Generics.Collections, BI.DataSource, BI.Expressions, BI.Expression;
+uses SysUtils, Classes, Variants, DateUtils, Generics.Collections, BI.DataSource, BI.Expressions, BI.Expression;
 
 type
   TFilterCursor=class(TDataCursor);
@@ -242,7 +243,11 @@ begin
   for I:=0 to High(Params) do
     if VarIsNull(Params[I]) then Literals[I]:='NULL'
     else if VarIsStr(Params[I]) then Literals[I]:=QuotedStr(VarToStr(Params[I]))
-    else if VarIsOrdinal(Params[I]) and (VarType(Params[I])<>varBoolean) then
+    else if VarType(Params[I])=varDate then
+       Literals[I]:=QuotedStr(TSQLScript.ISOText(VarToDateTime(Params[I])))
+    else if VarType(Params[I])=varBoolean then
+       Literals[I]:=BoolToStr(Boolean(Params[I]),True)
+    else if VarIsOrdinal(Params[I]) then
        Literals[I]:=VarToStr(Params[I])
     else if VarType(Params[I]) in [varSingle,varDouble,varCurrency] then
        Literals[I]:=FloatToStrF(Double(Params[I]),ffGeneral,17,0,Format)
@@ -359,12 +364,106 @@ begin
   if Result=nil then raise ESQLParser.Create('Unknown table '+Name);
 end;
 
-function TSQLScript.ColumnType:TDataKind;
+class function TSQLScript.ISOText(const Value:TDateTime):String;
 begin
-  if Accept('INTEGER') or Accept('INT') then Result:=dkInt64
-  else if Accept('REAL') or Accept('DOUBLE') then Result:=dkDouble
-  else if Accept('TEXT') then Result:=dkText
+  if (Trunc(Value)=0) and (Value>=0) then Result:=''
+  else Result:=FormatDateTime('yyyy"-"mm"-"dd',Value);
+
+  if (Result='') or (Frac(Value)<>0) then
+  begin
+    if Result<>'' then Result:=Result+' ';
+    Result:=Result+FormatDateTime('hh":"nn":"ss',Value);
+    if MilliSecondOf(Value)<>0 then Result:=Result+FormatDateTime('"."zzz',Value);
+  end;
+end;
+
+// Parse fixed-width dates and times without consulting regional settings.
+function SQLDateTime(const S:String):TDateTime;
+var D,T:TDateTime;
+    P,Ms,Digits:Integer;
+
+  function Number(const Start,Count:Integer):Word;
+  var I:Integer;
+  begin
+    Result:=0;
+    for I:=Start to Start+Count-1 do
+      if (I>Length(S)) or not CharInSet(S[I],['0'..'9']) then
+         raise ESQLParser.Create('Invalid ISO date or time')
+      else Result:=Result*10+Ord(S[I])-Ord('0');
+  end;
+
+begin
+  D:=0;
+  P:=1;
+  if (Length(S)>=10) and (S[5]='-') and (S[8]='-') then
+  begin
+    if not TryEncodeDate(Number(1,4),Number(6,2),Number(9,2),D) then
+       raise ESQLParser.Create('Invalid ISO date');
+    if Length(S)=10 then Exit(D);
+    if not CharInSet(S[11],['T',' ']) then raise ESQLParser.Create('Expected ISO timestamp');
+    P:=12;
+  end;
+
+  if (Length(S)<P+7) or (S[P+2]<>':') or (S[P+5]<>':') then
+     raise ESQLParser.Create('Expected ISO date or time');
+  Ms:=0;
+  if Length(S)>P+7 then
+  begin
+    Digits:=Length(S)-P-8;
+    if (S[P+8]<>'.') or (Digits<1) or (Digits>3) then
+       raise ESQLParser.Create('Expected one to three fractional digits');
+    Ms:=Number(P+9,Digits);
+    while Digits<3 do
+    begin
+      Ms:=Ms*10;
+      Inc(Digits);
+    end;
+  end;
+  if not TryEncodeTime(Number(P,2),Number(P+3,2),Number(P+6,2),Ms,T) then
+     raise ESQLParser.Create('Invalid ISO time');
+  if D<0 then Result:=D-T else Result:=D+T;
+end;
+
+function SQLBoolean(const Value:Variant):Boolean;
+var S:String;
+begin
+  if VarType(Value)=varBoolean then Exit(Boolean(Value));
+  S:=VarToStr(Value);
+  if SameText(S,'TRUE') or (S='1') then Exit(True);
+  if SameText(S,'FALSE') or (S='0') then Exit(False);
+  raise ESQLParser.Create('Expected TRUE, FALSE, 1 or 0');
+end;
+
+function TSQLScript.ColumnType:TDataKind;
+var Precision,Scale:Integer;
+begin
+  if Accept('INT32') then Exit(dkInt32);
+  if Accept('SINGLE') then Exit(dkSingle);
+  if Accept('EXTENDED') then Exit(dkExtended);
+  if Accept('INTEGER') or Accept('INT') or Accept('INT64') or Accept('BIGINT') then Exit(dkInt64);
+  if Accept('REAL') or Accept('DOUBLE') or Accept('FLOAT') then Exit(dkDouble);
+  if Accept('TEXT') then Exit(dkText);
+  if Accept('DATE') or Accept('DATETIME') or Accept('TIMESTAMP') or Accept('TIME') then
+     Exit(dkDateTime);
+  if Accept('BOOLEAN') or Accept('BOOL') then Exit(dkBoolean);
+  if Accept('CHAR') or Accept('VARCHAR') then Result:=dkText
+  else if Accept('NUMERIC') or Accept('DECIMAL') then Result:=dkDouble
   else raise ESQLParser.Create('Unsupported column type '+Token);
+
+  // Length and precision are declaration metadata, not storage constraints.
+  if Accept('(') then
+  begin
+    if not TryStrToInt(Token,Precision) or (Precision<1) then
+       raise ESQLParser.Create('Expected positive length or precision');
+    Next;
+    if (Result=dkDouble) and Accept(',') then
+    begin
+      if not TryStrToInt(Token,Scale) or (Scale<0) or (Scale>Precision) then
+         raise ESQLParser.Create('Invalid decimal scale');
+      Next;
+    end;
+    Expect(')');
+  end;
 end;
 
 procedure TSQLScript.EndStatement;
@@ -389,7 +488,7 @@ begin
       begin
         Expect('KEY');
         if Table.KeyColumn<>nil then raise ESQLParser.Create('Multiple primary keys');
-        if Column.Kind=dkDouble then raise ESQLParser.Create('Expected INTEGER or TEXT key');
+        if not (Column.Kind in [dkInt64,dkText]) then raise ESQLParser.Create('Expected INTEGER or TEXT key');
         Table.KeyColumn:=Column;
         Table.Keys:=TDictionary<String,Integer>.Create;
       end;
@@ -511,7 +610,14 @@ begin
         begin
           I:=Columns[J];
           Missing[I]:=Source.Items[J].Missing[Row];
-          if not Missing[I] then Values[I]:=TScriptValue.ValueOf(Source.Items[J],Row);
+          if not Missing[I] then
+          begin
+            Values[I]:=TScriptValue.ValueOf(Source.Items[J],Row);
+            case Table.Items[I].Kind of
+              dkDateTime: if VarIsStr(Values[I]) then Values[I]:=SQLDateTime(Values[I]);
+              dkBoolean: Values[I]:=SQLBoolean(Values[I]);
+            end;
+          end;
         end;
         SaveRow;
       end;
@@ -530,10 +636,15 @@ begin
       Missing[I]:=Accept('NULL');
       if Missing[I] then Continue;
       case Table.Items[I].Kind of
-        dkInt64: if TryStrToInt64(Token,N) then Values[I]:=N
+        dkInt32,dkInt64: if TryStrToInt64(Token,N) and ((Table.Items[I].Kind=dkInt64) or
+                         ((N>=Low(Integer)) and (N<=High(Integer)))) then Values[I]:=N
                  else raise ESQLParser.Create('Expected integer');
-        dkDouble: if TryStrToFloat(Token,D,Format) then Values[I]:=D
+        dkSingle,dkDouble,dkExtended: if TryStrToFloat(Token,D,Format) then Values[I]:=D
                   else raise ESQLParser.Create('Expected number');
+        dkBoolean: Values[I]:=SQLBoolean(Token);
+        dkDateTime: if Copy(Token,1,1)='''' then
+                       Values[I]:=SQLDateTime(AnsiDequotedStr(Token,''''))
+                    else raise ESQLParser.Create('Expected quoted ISO date or time');
         dkText: if Copy(Token,1,1)='''' then Values[I]:=AnsiDequotedStr(Token,'''')
                 else raise ESQLParser.Create('Expected quoted text');
       end;
@@ -634,9 +745,16 @@ begin
         Column.Missing[Row]:=VarIsNull(Changes[I].Value);
         if not Column.Missing[Row] then
           case Column.Kind of
+            dkInt32: Column.Int32Data[Row]:=Changes[I].Value;
+            dkSingle: Column.SingleData[Row]:=Changes[I].Value;
+            dkExtended: Column.ExtendedData[Row]:=Changes[I].Value;
             dkInt64: Column.Int64Data[Row]:=Changes[I].Value;
             dkDouble: Column.DoubleData[Row]:=Changes[I].Value;
             dkText: Column.TextData[Row]:=Changes[I].Value;
+            dkBoolean: Column.BooleanData[Row]:=SQLBoolean(Changes[I].Value);
+            dkDateTime: if VarIsStr(Changes[I].Value) then
+                           Column.DateTimeData[Row]:=SQLDateTime(Changes[I].Value)
+                        else Column.DateTimeData[Row]:=Changes[I].Value;
           end;
       end;
     end;

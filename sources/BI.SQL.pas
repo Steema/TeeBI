@@ -1835,6 +1835,25 @@ end;
 
 class function TSQLParser.DataOf(const AParent:TDataItem; const AData:String; out AExp:TExpression):TDataItem;
 
+  // The expression parser resolves registered functions and their arguments.
+  // Never look up a whole call or calculation as an external store origin.
+  function IsFormula(const S:String):Boolean;
+  var I:Integer;
+  begin
+    if (S='') or IsQuoted(S) or
+       ((S[1]='{') and (Pos('}',S)=Length(S))) or
+       ((Length(S)>2) and (S[Length(S)]='*') and (S[Length(S)-1]='.')) then
+       Exit(False);
+
+    for I:=1 to Length(S) do
+      case S[I] of
+        '|': Exit(False); // explicit store path
+        '(','''': Exit(True);
+        '+','-','*','/','^','=','<','>': Exit(Pos('|',S)=0);
+      end;
+    result:=False;
+  end;
+
   function TryFindSubData(AParent:TDataItem; AName:String):TDataItem;
   var i : Integer;
       tmpExp : TExpression;
@@ -1884,20 +1903,15 @@ var tmpData : TDataItem;
 begin
   AExp:=nil;
 
-  if AData='*' then
-     result:=AParent
-  else
+  if AData='*' then Exit(AParent);
+
+  result:=nil;
+  if (AParent<>nil) and not IsFormula(AData) then
   begin
     tmpS:=UnBracket(AData);
-
-    if AParent=nil then
-       result:=nil
-    else
-       result:=TryFindSubData(AParent,tmpS);
-
+    result:=TryFindSubData(AParent,tmpS);
     if result=nil then
-       if AParent<>nil then
-          result:=TSQLParser.DataFromString(AParent{FData},tmpS);
+       result:=TSQLParser.DataFromString(AParent,tmpS);
   end;
 
   if result=nil then

@@ -146,3 +146,11 @@ INSERT INTO indexed_rows VALUES(12,10,15);
 SELECT count(*) FROM indexed_rows WHERE b=10;
 DELETE FROM indexed_rows;
 SELECT count(*) FROM indexed_rows WHERE b=10;
+
+-- Function calls, nested expressions and qualified fields share expression resolution.
+CREATE TABLE formula_test(id INTEGER, label TEXT);
+INSERT INTO formula_test VALUES(1,' abc '),(2,'def'),(3,NULL);
+SELECT sum(length(label)),sum(abs(id)),sum(id+1),count(length(trim(label))) FROM formula_test;
+SELECT length(label),abs(id-3) FROM formula_test ORDER BY id;
+SELECT sum(length(formula_test.label)) FROM formula_test WHERE id=2;
+SELECT sum(length(label)) FROM formula_test WHERE id=999;

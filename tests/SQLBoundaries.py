@@ -10,7 +10,11 @@ ok = [
 bad = ["BEGIN;", "COMMIT;", "ROLLBACK;", "DROP TABLE t;", "CREATE VIEW v AS SELECT * FROM t;",
        "WITH v AS (SELECT * FROM t) SELECT * FROM v;", "CREATE INDEX ix ON t(s);",
        "CREATE INDEX ix ON t(id,s);", "CREATE TABLE k(id INTEGER PRIMARY KEY); INSERT INTO k VALUES(NULL);"]
-bad += [f"CREATE TABLE u(x {kind});" for kind in ("BLOB","DATE","BOOLEAN","NUMERIC","DECIMAL","VARCHAR")]
+bad += [f"CREATE TABLE u(x {kind});" for kind in ("BLOB","VARCHAR(0)","DECIMAL(2,3)","CHAR(-1)")]
+bad += ["CREATE TABLE u(x DATE); INSERT INTO u VALUES('2023-02-29');",
+        "CREATE TABLE u(x TIME); INSERT INTO u VALUES('24:00:00');",
+        "CREATE TABLE u(x BOOLEAN); INSERT INTO u VALUES(2);",
+        "CREATE TABLE u(x INT32); INSERT INTO u VALUES(2147483648);"]
 path = suite.BUILD/"boundary.sql"
 with (out/"boundaries.csv").open("w",newline="") as stream:
     writer = csv.writer(stream)
