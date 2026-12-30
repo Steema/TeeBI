@@ -32,10 +32,14 @@ type
     FText : String;
     IAliasData : TDataItem;
     IAliasItems : TDataCursorItems;
+    ScalarSQL : TTextArray;
+    ScalarPrefix : String;
 
     ILength,
     IPos : Integer;
 
+    function ExtractScalars(const S:String):String;
+    function ScalarExpression(const SQL:String):TExpression;
     function CallDoError(const Sender:TObject; const Error:String):Boolean;
     class function DataOf(const AParent:TDataItem; const AData:String;
                           out AExp:TExpression):TDataItem; static;
@@ -946,33 +950,31 @@ begin
         result:=result+' and ('+tmpFilter+')';
 end;
 
-class function TBISQL.From(const ASelect: TDataSelect): String;
-var
-  tmpData : TDataArray;
+function SQLOrderBy(const ASort:TSortItems; const AMain:TDataItem;
+                    var tmpData:TDataArray; const ASelect:TDataSelect):String;
+var t,
+    tmpCount : Integer;
+    tmp : String;
+    Item : TDataCursorItem;
+begin
+  result:='';
 
-  function OrderBy(const ASort:TSortItems):String;
-  var t,
-      tmpCount : Integer;
-      tmp : String;
-      Item : TDataCursorItem;
+  tmpCount:=0;
+
+  for t:=0 to High(ASort.Items) do
+  if ASort.Items[t].Active then
   begin
-    result:='';
+    if tmpCount=0 then
+       result:='order by '
+    else
+       result:=result+', ';
 
-    tmpCount:=0;
+    if ASort.Items[t].Data is TExpressionColumn then
+       tmp:=TExpressionColumn(ASort.Items[t].Data).Expression.ToString
+    else
+       tmp:=NameOfItem(AMain,ASort.Items[t].Data,tmpData);
 
-    for t:=0 to High(ASort.Items) do
-    if ASort.Items[t].Active then
-    begin
-      if tmpCount=0 then
-         result:='order by '
-      else
-         result:=result+', ';
-
-      if ASort.Items[t].Data is TExpressionColumn then
-         tmp:=TExpressionColumn(ASort.Items[t].Data).Expression.ToString
-      else
-         tmp:=NameOfItem(ASelect.Data,ASort.Items[t].Data,tmpData);
-
+    if ASelect<>nil then
       for Item in ASelect.Items do
           if Item.Active and (Item.Data=ASort.Items[t].Data) and (Item.Name<>'') then
           begin
@@ -980,14 +982,18 @@ var
             Break;
           end;
 
-      result:=result+tmp;
+    result:=result+tmp;
 
-      if ASort.Items[t].Descending then
-         result:=result+' desc';
+    if ASort.Items[t].Descending then
+       result:=result+' desc';
 
-      Inc(tmpCount);
-    end;
+    Inc(tmpCount);
   end;
+end;
+
+class function TBISQL.From(const ASelect: TDataSelect): String;
+var
+  tmpData : TDataArray;
 
   function ActiveSelectName(const AIndex:Integer):String;
   var tmp : Integer;
@@ -1061,7 +1067,7 @@ begin
     result:=result+FromWhereFilter(tmp,ASelect.Filter,tmpFrom);
 
     if ASelect.SortBy.Items<>nil then
-       result:=result+' '+OrderBy(ASelect.SortBy);
+       result:=result+' '+SQLOrderBy(ASelect.SortBy,ASelect.Data,tmpData,ASelect);
 
     if ASelect.Max>0 then
        result:=result+' limit '+IntToStr(ASelect.Max);
@@ -1081,6 +1087,9 @@ var
   begin
     result:=AMeasure.Aggregate.ToString+'(';
 
+    if AMeasure.Missing.AsZero then
+       result:=result+'BI_ZERO(';
+
     tmp:=AMeasure.RealData;
 
     if tmp=nil then
@@ -1093,6 +1102,9 @@ var
        result:=result+'*'
     else
        result:=result+NameOfItem(ASummary.MainData,tmp,tmpData);
+
+    if AMeasure.Missing.AsZero then
+       result:=result+')';
 
     if (AMeasure.Aggregate=TAggregate.Percentile) and (AMeasure.Percentile<>90) then
     begin
@@ -1118,13 +1130,23 @@ var
 
       tmpReal:=By[t].RealData;
 
-      if tmpReal=nil then
+      if (tmpReal=nil) or (tmpReal is TExpressionColumn) then
       begin
         if By[t].Expression<>nil then
-           tmp:='('+By[t].Expression.ToString+')';
+           tmp:='('+TDataItemExpression.TextFor(By[t].Expression,ASummary.MainData)+')';
       end
       else
          tmp:=NameOfItem(ASummary.MainData,tmpReal,tmpData);
+
+      if not AddAsName then
+      begin
+        if By[t].Histogram.Active then
+           tmp:='BI_HISTOGRAM('+tmp+')';
+        case By[t].Layout of
+          TGroupByLayout.Rows: tmp:='BI_ROWS('+tmp+')';
+          TGroupByLayout.Items: tmp:='BI_ITEMS('+tmp+')';
+        end;
+      end;
 
       if By[t].DatePart=TDateTimePart.None then
          result:=result+' '+tmp
@@ -1132,7 +1154,11 @@ var
          result:=result+' '+By[t].DatePart.ToCode+'('+tmp+')';
 
       if AddAsName then
-         result:=result+AsName(By[t].Name);
+         if (By[t].Name='') and (tmpReal is TExpressionColumn) and
+            (tmp<>'('+By[t].Expression.ToString+')') then
+            result:=result+' as {'+By[t].Expression.ToString+'}'
+         else
+            result:=result+AsName(By[t].Name);
     end;
   end;
 
@@ -1177,6 +1203,9 @@ begin
 
     if ASummary.By.Count>0 then
        result:=result+' group by'+GroupBy(ASummary.By,False);
+
+    if ASummary.SortBy.ActiveCount>0 then
+       result:=result+' '+SQLOrderBy(ASummary.SortBy,ASummary.MainData,tmpData,nil);
   end;
 end;
 
@@ -1943,9 +1972,92 @@ begin
   result:=CallDoError(Self,AMessage);
 end;
 
+// Keep subqueries opaque to the scalar expression tokenizer, including their
+// quotes and nested parentheses. Only uncorrelated WHERE subqueries are bound.
+function TSQLParser.ExtractScalars(const S:String):String;
+var I,J,K : Integer;
+    Quote : Char;
+begin
+  result:=S;
+  if Pos('SELECT',UpperCase(S))=0 then Exit;
+
+  ScalarPrefix:='BI_Scalar_';
+  while Pos(UpperCase(ScalarPrefix),UpperCase(S))>0 do
+     ScalarPrefix:=ScalarPrefix+'_';
+
+  Quote:=#0;
+  I:=1;
+  while I<=Length(result) do
+  begin
+    if Quote<>#0 then
+    begin
+      if result[I]=Quote then Quote:=#0;
+    end
+    else
+    case result[I] of
+      '"','''': Quote:=result[I];
+      '{': Quote:='}';
+      '(':
+        begin
+          J:=I+1;
+          while (J<=Length(result)) and (result[J]<=' ') do Inc(J);
+          if SameText(Copy(result,J,6),'select') and (J+6<=Length(result)) and
+             (result[J+6]<=' ') then
+          begin
+            K:=FunctionClose(result,I);
+            if K=0 then raise ESQLParser.Create('Unclosed scalar subquery');
+            ScalarSQL.Append(Copy(result,J,K-J));
+            Delete(result,I,K-I+1);
+            Insert(ScalarPrefix+IntToStr(High(ScalarSQL)),result,I);
+          end;
+        end;
+    end;
+    Inc(I);
+  end;
+end;
+
+function TSQLParser.ScalarExpression(const SQL:String):TExpression;
+var Nested : TSQLParser;
+    Data : TDataItem;
+begin
+  Nested:=TSQLParser.Create(FData,SQL);
+  try
+    Nested.OnGetData:=FOnGetData;
+    Data:=Nested.Calculate(FError);
+    try
+      if Data=nil then raise ESQLParser.Create('Invalid scalar subquery');
+      Data.Load(True);
+      if (Data.Items.Count<>1) or (Data.Count>1) or Data.Items[0].AsTable then
+         raise ESQLParser.Create('Scalar subquery requires one column and at most one row');
+      if Data.Count=0 then Exit(TNullExpression.Create);
+
+      with Data.Items[0] do
+        if Missing[0] then result:=TNullExpression.Create
+        else
+        case Kind of
+          dkInt32: result:=TIntegerExpression.Create(Int32Data[0]);
+          dkInt64: result:=TIntegerExpression.Create(Int64Data[0]);
+         dkSingle: result:=TFloatExpression.Create(SingleData[0]);
+         dkDouble: result:=TFloatExpression.Create(DoubleData[0]);
+       dkExtended: result:=TFloatExpression.Create(ExtendedData[0]);
+           dkText: result:=TTextExpression.Create(TextData[0]);
+       dkDateTime: result:=TDateTimeExpression.Create(DateTimeData[0]);
+        dkBoolean: result:=TBooleanExpression.Create(BooleanData[0]);
+        else
+          raise ESQLParser.Create('Unsupported scalar type');
+        end;
+    finally
+      Data.Free;
+    end;
+  finally
+    Nested.Free;
+  end;
+end;
+
 function TSQLParser.ResolveWithAliases(const S:String; IsFunction:Boolean):TExpression;
 var
   Item : TDataCursorItem;
+  I : Integer;
   Name : String;
 begin
   if IsFunction then
@@ -1957,6 +2069,10 @@ begin
   else
   begin
     Name:=UnBracket(S);
+    for I:=0 to High(ScalarSQL) do
+        if SameText(Name,ScalarPrefix+IntToStr(I)) then
+           Exit(ScalarExpression(ScalarSQL[I]));
+
     for Item in IAliasItems do
         if Item.Active and (Item.Name<>'') and SameText(Item.Name,Name) then
         begin
@@ -1972,11 +2088,17 @@ end;
 
 function TSQLParser.ParseWhere(const AData:TDataItem; const AWhere:String;
                                const SelectItems:TDataCursorItems):TExpression;
+var Predicate : String;
 begin
-  if SelectItems=nil then
-     Exit(TDataFilter.FromString(AData,AWhere,ErrorProc));
+  Predicate:=FilterExpression(ExtractScalars(AWhere));
+  if (SelectItems=nil) and (ScalarSQL=nil) then
+     Exit(TDataFilter.FromString(AData,Predicate,ErrorProc));
 
-  result:=TDataFilter.VerifyLogical(ParseWithAliases(AData,AWhere,SelectItems),AWhere,ErrorProc);
+  try
+    result:=TDataFilter.VerifyLogical(ParseWithAliases(AData,Predicate,SelectItems),AWhere,ErrorProc);
+  finally
+    ScalarSQL:=nil;
+  end;
 end;
 
 function TSQLParser.ParseWithAliases(const AData:TDataItem; const Expression:String;
@@ -2522,18 +2644,35 @@ var
   end;
 
   procedure AddGroupBy(var AGroup:String);
-  var tmpPart : TDateTimePart;
-      tmp : TGroupBy;
-  begin
-    if not NeedsScalarParsing(AGroup) and TSQLParser.FindGroupByPart(AGroup,tmpPart) then
-    begin
-      tmp:=CreateGroup(AGroup);
+  var Part : TDateTimePart;
+      Group : TGroupBy;
+      Layout : TGroupByLayout;
+      Histogram : Boolean;
 
-      if tmp<>nil then
-         tmp.DatePart:=tmpPart;
-    end
-    else
-       CreateGroup(AGroup);
+    function Unwrap(const Name:String):Boolean;
+    var Arg,Func : String;
+    begin
+      Arg:=AGroup;
+      result:=GetFunction(Arg,Func) and SameText(Func,Name) and
+              (FunctionClose(AGroup,Pos('(',AGroup))=Length(AGroup));
+      if result then AGroup:=Trim(Arg);
+    end;
+
+  begin
+    if NeedsScalarParsing(AGroup) or not TSQLParser.FindGroupByPart(AGroup,Part) then
+       Part:=TDateTimePart.None;
+    Layout:=TGroupByLayout.Automatic;
+    if Unwrap('BI_ROWS') then Layout:=TGroupByLayout.Rows
+    else if Unwrap('BI_ITEMS') then Layout:=TGroupByLayout.Items;
+    Histogram:=Unwrap('BI_HISTOGRAM');
+
+    Group:=CreateGroup(AGroup);
+    if Group<>nil then
+    begin
+      Group.DatePart:=Part;
+      Group.Layout:=Layout;
+      Group.Histogram.Active:=Histogram;
+    end;
   end;
 
 var
@@ -2813,7 +2952,10 @@ var
       begin
         for Index:=0 to High(Expressions) do
           if (Aliases[Index]<>'') and SameText(Expressions[Index],Groups[I]) then
-             NeedsProjection:=True;
+             if (Copy(Groups[I],1,1)='(') and (I=Index) then
+                GroupNames[I]:=Aliases[Index]
+             else
+                NeedsProjection:=True;
         Continue;
       end;
       if Formulas[Index]<>Expressions[Index] then
@@ -2860,6 +3002,7 @@ var
       tmpExp : TExpression;
       tmpFirst : TDataItem;
       Measure : TMeasure;
+      ZeroMissing : Boolean;
       ArgumentParser : TSQLParser;
       Arguments : TTextArray;
       PercentileValue : Double;
@@ -2919,6 +3062,9 @@ var
         if tmpSum=nil then
            tmpSum:=TSummary.Create(nil);
 
+        ZeroMissing:=SameText(Copy(tmp,1,8),'BI_ZERO(') and (FunctionClose(tmp,8)=Length(tmp));
+        if ZeroMissing then tmp:=Copy(tmp,9,Length(tmp)-9);
+
         if NeedsScalarParsing(tmp) then
         begin
           tmpData:=nil;
@@ -2938,6 +3084,7 @@ var
         else
            Measure:=tmpSum.AddMeasure(tmpData,tmpAgg);
 
+        if ZeroMissing then Measure.Missing.AsZero:=True;
         if tmpAgg=TAggregate.Percentile then
            Measure.Percentile:=PercentileValue
         else if tmpAgg=TAggregate.GroupConcat then
@@ -3175,7 +3322,6 @@ var
       for I:=0 to High(Groups) do Groups[I]:=RewriteCases(Groups[I]);
       for I:=0 to High(OrderBy) do OrderBy[I]:=RewriteCases(OrderBy[I]);
       Having:=RewriteCases(Having);
-      Where:=FilterExpression(Where);
       if Offset<0 then Offset:=0;
 
       if ParseFrom then

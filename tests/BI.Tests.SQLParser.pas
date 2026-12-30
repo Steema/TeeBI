@@ -92,12 +92,16 @@ type
     procedure Summary;
     [Test]
     procedure ParseAll;
+    [Test]
+    procedure CompareNestedItems;
+    [Test]
+    procedure ScalarSubqueries;
   end;
 
 implementation
 
 uses
-  System.SysUtils, System.DateUtils, BI.Expression, BI.Compare, BI.Query, BI.Tests.SummarySamples, BI.Tests.SelectSamples;
+  System.SysUtils, System.DateUtils, BI.Expression, BI.Compare, BI.Query, BI.Tests.SummarySamples, BI.Tests.SQLRoundTrip;
 
 { TSQLParser_Test }
 
@@ -848,80 +852,75 @@ procedure TSQLParser_Test.TearDown;
 begin
 end;
 
-procedure TSQLParser_Test.ParseAll;
-
-  procedure TryExecuteSQL(const AData:TDataItem; const SQL:String);
-  var tmp : TDataItem;
-  begin
-    {$IFNDEF FIX}
-    tmp:=TBISQL.From(AData,SQL);
-    try
-    finally
-      tmp.Free;
-    end;
-    {$ENDIF}
-  end;
-
-  // Convert all Select samples to SQL
-  procedure ParseAllSelect;
-  var t : Integer;
-      tmp : TDataSelect;
-      SQL : String;
-  begin
-    for t:=0 to TSelectSamples.Count-1 do
-    begin
-      tmp:=TSelectSamples.CreateSelect(nil,t);
-      try
-        SQL:=TBISQL.From(tmp);
-        Assert.IsNotEmpty(SQL);
-
-        if t<>21 then // The generated nested source still needs to round trip.
-        begin
-          // Use different source data depending on the select example
-          if t=22 then
-             TryExecuteSQL(Samples.Movies,SQL)
-          else
-          if t=24 then
-             TryExecuteSQL(Samples.SumData1['Sum of Quantity'],SQL)
-          else
-          if t=27 then
-             TryExecuteSQL(Samples.SumData3['Count of Quantity'],SQL)
-          else
-          if t=28 then
-             TryExecuteSQL(Samples.movies['movies'],SQL)
-          else
-             TryExecuteSQL(Samples.Demo,SQL);
-        end;
-      finally
-        tmp.Free;
-      end;
-    end;
-  end;
-
-  // Convert all Summary samples to SQL
-  procedure ParseAllSummary;
-  var t : Integer;
-      tmp : TSummary;
-      SQL : String;
-  begin
-    for t:=0 to Samples.Count-1 do
-    begin
-      tmp:=Samples.CreateSummary(nil,t);
-      try
-        SQL:=TBISQL.From(tmp);
-        Assert.IsNotEmpty(SQL);
-
-        if not (t in [19]) then // <-- fix todo: "Order Details" not in "from" clause
-           TryExecuteSQL(Samples.Demo,SQL);
-      finally
-        tmp.Free;
-      end;
-    end;
-  end;
-
+procedure TSQLParser_Test.ScalarSubqueries;
+var Data : TDataItem;
 begin
-  ParseAllSelect;
-  ParseAllSummary;
+  Data:=TBISQL.From(Samples.Demo,'select UnitPrice from Products where '+
+       'UnitPrice >= (select max(UnitPrice) from Products) and '+
+       'UnitPrice > (select min(UnitPrice) from Products)');
+  try
+    Data.Load(True);
+    Assert.IsTrue(Data.Count>0);
+  finally
+    Data.Free;
+  end;
+
+  Assert.WillRaise(
+    procedure
+    var Invalid : TDataItem;
+    begin
+      Invalid:=TBISQL.From(Samples.Demo,'select UnitPrice from Products where '+
+        'UnitPrice > (select UnitPrice from Products)');
+      Invalid.Free;
+    end,ESQLParser);
+end;
+
+procedure TSQLParser_Test.CompareNestedItems;
+var A,B,X,Y : TDataItem;
+    Diff : TDifference;
+begin
+  A:=TDataItem.Create;
+  B:=TDataItem.Create;
+  Diff:=nil;
+  try
+    X:=A.Items.Add('Group',TDataKind.dkUnknown).Items.Add('Value',TDataKind.dkInt32);
+    Y:=B.Items.Add('Group',TDataKind.dkUnknown).Items.Add('Value',TDataKind.dkInt32);
+    X.Resize(2);
+    Y.Resize(2);
+    X.Int32Data[1]:=42;
+    Y.Int32Data[1]:=42;
+    Assert.IsTrue(TDataCompare.Same(A,B));
+    Y.Int32Data[1]:=43;
+    Assert.IsFalse(TDataCompare.Same(A,B));
+    Assert.IsFalse(TDataCompare.Same(A,B,Diff));
+    Assert.IsNotEmpty(Diff.Reason);
+    Assert.AreEqual(1,Diff.Items.Modified.Items.Count);
+    X.Missing[1]:=True;
+    Assert.IsFalse(TDataCompare.Same(A,B));
+    Y.Missing[1]:=True;
+    Assert.IsTrue(TDataCompare.Same(A,B));
+    Y.Name:='Other';
+    Assert.IsFalse(TDataCompare.Same(A,B));
+    Y.Name:=X.Name;
+    B.Items.Add('Extra',TDataKind.dkText);
+    Assert.IsFalse(TDataCompare.Same(A,B,Diff));
+    Assert.AreEqual(0,Diff.Items.Modified.Items.Count);
+    Assert.AreEqual(1,Diff.Items.Added.Items.Count);
+    Assert.AreEqual(2,B.Items.Count);
+  finally
+    Diff.Free;
+    B.Free;
+    A.Free;
+  end;
+end;
+
+procedure TSQLParser_Test.ParseAll;
+var Passed,Failed : Integer;
+    Errors : String;
+begin
+  RunSQLRoundTrips(Passed,Failed,Errors);
+  Assert.AreEqual(0,Failed,Errors);
+  Assert.IsTrue(Passed>0);
 end;
 
 initialization

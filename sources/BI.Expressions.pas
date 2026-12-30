@@ -154,6 +154,7 @@ type
     function ToString:String; override;
     function Value:TData; override;
 
+    class function TextFor(const Expr:TExpression; const Main:TDataItem):String; static;
     property Data:TDataItem read FData;
     property Hops:THops read FHops;
   end;
@@ -1251,6 +1252,32 @@ end;
 function TDataItemExpression.IsLogical: Boolean;
 begin
   result:=(Kind=TDataKind.dkBoolean);
+end;
+
+type
+  TExpressionContext=record
+    Main : TDataItem;
+    procedure Qualify(const Item:TExpression);
+  end;
+
+procedure TExpressionContext.Qualify(const Item:TExpression);
+begin
+  if Item is TDataItemExpression then
+     TDataItemExpression(Item).FMain:=Main;
+end;
+
+class function TDataItemExpression.TextFor(const Expr:TExpression; const Main:TDataItem):String;
+var Context : TExpressionContext;
+    CopyExpr : TExpression;
+begin
+  Context.Main:=Main;
+  CopyExpr:=TExpression.Clone(Expr);
+  try
+    CopyExpr.Traverse(Context.Qualify);
+    result:=CopyExpr.ToString;
+  finally
+    CopyExpr.Free;
+  end;
 end;
 
 function TDataItemExpression.ToString: String;

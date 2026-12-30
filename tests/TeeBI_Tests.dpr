@@ -52,6 +52,7 @@ uses
   BI.Tests.PDF in 'BI.Tests.PDF.pas',
   BI.Tests.Queries in 'BI.Tests.Queries.pas',
   BI.Tests.SQLParser in 'BI.Tests.SQLParser.pas',
+  BI.Tests.SQLRoundTrip in 'BI.Tests.SQLRoundTrip.pas',
   BI.Expressions.Samples in 'BI.Expressions.Samples.pas',
   BI.Tests.DataCursor in 'BI.Tests.DataCursor.pas';
 

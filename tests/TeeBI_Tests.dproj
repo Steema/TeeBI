@@ -225,6 +225,7 @@
         <DCCReference Include="BI.Tests.PDF.pas"/>
         <DCCReference Include="BI.Tests.Queries.pas"/>
         <DCCReference Include="BI.Tests.SQLParser.pas"/>
+        <DCCReference Include="BI.Tests.SQLRoundTrip.pas"/>
         <DCCReference Include="BI.Expressions.Samples.pas"/>
         <DCCReference Include="BI.Tests.DataCursor.pas"/>
         <BuildConfiguration Include="Base">

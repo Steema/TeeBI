@@ -46,6 +46,7 @@ type
 
   TDifference=class(TDataItem)
   public
+    Reason : String;
     Items : TItemDifferences;
     Rows  : TBaseDifferences;
 
@@ -69,11 +70,6 @@ type
   // Compare two TDataItem structures (including nested children items),
   // and return the differences both in structure and data in the Diff parameter.
   TDataCompare=record
-  private
-    class function Same(const Before,After:TDataItem; var Diff:TItemDifference):Boolean; overload; static;
-    class function Same(const Before,After:TDataItems; var Diff:TItemDifferences):Boolean; overload; static;
-
-    class function Same(const Before,After:TDataItem; var Diff:TBaseDifferences):Boolean; overload; static;
   public
     class function Compare(const A:TDataItem; const ARow:TInteger;
                            const B:TDataItem; const BRow:TInteger): Boolean; overload; static;
@@ -83,6 +79,7 @@ type
     class function Compare(const A:TDataArray; const ARow:TInteger;
                            const B:TDataArray; const BRow:TInteger): Boolean; overload; static;
 
+    class function Same(const Before,After:TDataItem; out Reason:String):Boolean; overload; static;
     class function Same(const Before,After:TDataItem):Boolean; overload; static;
     class function Same(const Before,After:TDataItem; var Diff:TDifference):Boolean; overload; static;
     class procedure Compare(const Before,After:TDataItem; const Dest:TDataItem); overload; static;
@@ -94,55 +91,6 @@ uses
   System.SysUtils;
 
 { TDataCompare }
-
-(* Unused (yet)
-class function TDataCompare.Same(const Before, After: TDataArray; const Diff:TDataDifferences):Boolean;
-
-  procedure AddData(var AData:TDataArray; const Data:TDataItem);
-  var L : Integer;
-  begin
-    L:=AData.Count;
-    SetLength(AData,L+1);
-    AData[L]:=Data;
-  end;
-
-  procedure AddModified(const ADiff:TDifference);
-  var L : Integer;
-  begin
-    L:=Length(Diff.Modified);
-    SetLength(Diff.Modified,L+1);
-    Diff.Modified[L]:=ADiff;
-  end;
-
-  function DataOf(const AData:TDataArray; const AName:String):TDataItem;
-  begin
-    result:=AData.Find(AName);
-  end;
-
-var t : Integer;
-    tmp : TDataItem;
-    tmpDiff : TDifference;
-begin
-  for t:=0 to High(Before)-1 do
-      if DataOf(After,Before[t].Name)=nil then
-         AddData(Diff.Removed,Before[t]);
-
-  for t:=0 to High(After)-1 do
-      if DataOf(Before,After[t].Name)=nil then
-         AddData(Diff.Added,After[t]);
-
-  for t:=0 to High(Before)-1 do
-  begin
-    tmp:=DataOf(After,Before[t].Name);
-
-    if tmp<>nil then
-       if not Same(Before[t],tmp,tmpDiff) then
-          AddModified(tmpDiff);
-  end;
-
-  result:=(Diff.Removed=nil) and (Diff.Added=nil) and (Diff.Modified=nil);
-end;
-*)
 
 // Compare a Value
 
@@ -174,111 +122,68 @@ end;
 type
   TDataItemAccess=class(TDataItem);
 
-class function TDataCompare.Same(const Before, After: TDataItem;
-                                 var Diff: TBaseDifferences): Boolean;
-
-   function Exists(const Origin:TDataItem; const AIndex:TInteger; const Dest:TDataItem):Boolean;
-   var t : TLoopInteger;
-       tt : Integer;
-       tmpFound : Boolean;
-   begin
-     if Origin.AsTable then
-     begin
-       for t:=0 to Dest.Count-1 do
-       begin
-         tmpFound:=True;
-
-         for tt:=0 to Origin.Items.Count-1 do
-             if not Compare(Origin.Items[tt],AIndex,Dest.Items[tt],t) then
-             begin
-               tmpFound:=False;
-               break;
-             end;
-
-         if tmpFound then
-            Exit(True);
-       end;
-
-       result:=False;
-     end
-     else
-     begin
-       for t:=0 to Dest.Count-1 do
-           if Compare(Origin,AIndex,Dest,t) then
-              Exit(True);
-
-       result:=False;
-     end;
-   end;
-
-   procedure FindRows(const ADest,A,B:TDataItem);
-   var t : TInteger;
-   begin
-     t:=0;
-
-     while t<A.Count do
-     begin
-        if not Exists(A,t,B) then
-        begin
-          ADest.Int64Data.Append(t);
-          TDataItemAccess(ADest).FCount:=ADest.Int64Data.Count;
-        end;
-
-        Inc(t);
-     end;
-   end;
-
-var t : TInteger;
-    tt : Integer;
+class function TDataCompare.Same(const Before, After: TDataItem): Boolean;
+var Reason : String;
 begin
-  result:=False;
-
-  Before.Load;
-  After.Load;
-
-  if (Before.Count=After.Count) and (Before.Missing.Count=After.Missing.Count) then
-  begin
-    t:=0;
-
-    while t<Before.Count do
-    begin
-      if Before.AsTable then
-      begin
-        for tt:=0 to Before.Items.Count-1 do
-            if not Compare(Before.Items[tt],After.Items[tt],t) then
-            begin
-              Diff.Modified.Int64Data.Append(t);
-              TDataItemAccess(Diff.Modified).FCount:=Diff.Modified.Int64Data.Count;
-            end;
-      end
-      else
-      if not Compare(Before,After,t) then
-      begin
-         Diff.Modified.Int64Data.Append(t);
-         TDataItemAccess(Diff.Modified).FCount:=Diff.Modified.Int64Data.Count;
-      end;
-
-      Inc(t);
-    end;
-
-    result:=Diff.Modified.Count=0;
-  end
-  else
-  if Before.Count<After.Count then
-     FindRows(Diff.Added,After,Before)
-  else
-     FindRows(Diff.Removed,Before,After);
+  result:=Same(Before,After,Reason);
 end;
 
-class function TDataCompare.Same(const Before, After: TDataItem): Boolean;
-var tmp : TDifference;
+function SameCell(const A,B:TDataItem; const Row:TInteger):Boolean;
 begin
-  tmp:=TDifference.Create;
-  try
-    result:=Same(Before,After,tmp);
-  finally
-    tmp.Free;
+  if (Row>=A.Count) or (Row>=B.Count) then Exit(A.Count=B.Count);
+  if A.Kind<>B.Kind then Exit(False);
+  if A.Missing[Row] or B.Missing[Row] then Exit(A.Missing[Row]=B.Missing[Row]);
+  result:=(A.Kind=TDataKind.dkUnknown) or TDataCompare.Compare(A,B,Row);
+end;
+
+class function TDataCompare.Same(const Before,After:TDataItem; out Reason:String):Boolean;
+
+  function Check(const A,B:TDataItem; const Path:String):Boolean;
+  var I : Integer;
+      R : TInteger;
+  begin
+    if A=B then Exit(True);
+    result:=False;
+    if (A=nil) or (B=nil) then
+       Reason:=Path+' missing item'
+    else
+    begin
+      A.Load(A.AsTable);
+      B.Load(B.AsTable);
+      if A.Name<>B.Name then
+         Reason:=Format('%s name "%s" <> "%s"',[Path,A.Name,B.Name])
+      else if (A.Kind<>B.Kind) or (A.AsTable<>B.AsTable) or
+              (A.Count<>B.Count) or (A.Items.Count<>B.Items.Count) then
+         Reason:=Format('%s kind/table/rows/items %d/%d/%d/%d <> %d/%d/%d/%d',
+           [Path,Ord(A.Kind),Ord(A.AsTable),A.Count,A.Items.Count,
+            Ord(B.Kind),Ord(B.AsTable),B.Count,B.Items.Count])
+      else
+      begin
+        R:=0;
+        while R<A.Count do
+        begin
+          if not SameCell(A,B,R) then
+          begin
+            if A.Missing[R]<>B.Missing[R] then
+               Reason:=Format('%s missing at row %d',[Path,R])
+            else
+               Reason:=Format('%s value at row %d',[Path,R]);
+            Exit;
+          end;
+          Inc(R);
+        end;
+
+        for I:=0 to A.Items.Count-1 do
+            if not Check(A.Items[I],B.Items[I],Path+'/'+IntToStr(I)+' '+A.Items[I].Name) then
+               Exit;
+        result:=True;
+      end;
+    end;
   end;
+
+begin
+  Reason:='';
+  result:=Check(Before,After,'root');
 end;
 
 class procedure TDataCompare.Compare(const Before, After, Dest: TDataItem);
@@ -307,62 +212,81 @@ begin
 end;
 
 class function TDataCompare.Same(const Before, After: TDataItem; var Diff: TDifference): Boolean;
-begin
-  result:=Same(Before.Items,After.Items,Diff.Items) and
-          Same(Before,After,Diff.Rows);
-end;
 
-class function TDataCompare.Same(const Before, After: TDataItems;
-                                 var Diff: TItemDifferences): Boolean;
-var t : Integer;
-    tmp : TDataItem;
-    tmpDiff : TItemDifference;
-begin
-  for t:=0 to Before.Count-1 do
-      if After.Names[Before[t].Name]=nil then
-         Diff.Removed.Items.Add(Before[t]);
-
-  for t:=0 to After.Count-1 do
-      if Before.Names[After[t].Name]=nil then
-         Diff.Added.Items.Add(After[t]);
-
-  for t:=0 to Before.Count-1 do
+  procedure AddRow(const Dest:TDataItem; const Index:TInteger);
   begin
-    tmp:=After.Names[Before[t].Name];
+    Dest.Int64Data.Append(Index);
+    TDataItemAccess(Dest).FCount:=Dest.Int64Data.Count;
+  end;
 
-    if tmp<>nil then
+  // A diff owns its entries. Adding the source item itself would reparent it.
+  procedure AddItem(const Dest,A,B:TDataItem);
+  var Entry : TItemDifference;
+  begin
+    Entry:=TItemDifference.Create;
+    Dest.Items.Add(Entry);
+    if B=nil then Entry.Item:=A else Entry.Item:=B;
+    Entry.Name:=Entry.Item.Name;
+    if (A<>nil) and (B<>nil) then
     begin
-      tmpDiff:=TItemDifference.Create;
-
-      if Same(Before[t],tmp,tmpDiff) then
-         tmpDiff.Free
-      else
-         Diff.Modified.Items.Add(tmpDiff);
+      Entry.SameKind:=A.Kind=B.Kind;
+      Entry.SameTable:=A.AsTable=B.AsTable;
     end;
   end;
 
-  result:=(Diff.Added.Items.Count=0) and (Diff.Removed.Items.Count=0) and
-          (Diff.Renamed=nil) and (Diff.Modified.Items.Count=0);
-end;
-
-class function TDataCompare.Same(const Before, After: TDataItem;
-                                 var Diff: TItemDifference): Boolean;
+var I : Integer;
+    R : TInteger;
+    A,B : TDataItem;
 begin
-  result:=False;
+  if Diff=nil then Diff:=TDifference.Create
+  else
+  begin
+    Diff.Items.Added.Clear;
+    Diff.Items.Removed.Clear;
+    Diff.Items.Modified.Clear;
+    Diff.Rows.Added.Resize(0);
+    Diff.Rows.Removed.Resize(0);
+    Diff.Rows.Modified.Resize(0);
+  end;
+  result:=Same(Before,After,Diff.Reason);
+  if result or (Before=nil) or (After=nil) then Exit;
 
-  Diff.Item:=After;
-  Diff.SameKind:=Before.Kind=After.Kind;
-  Diff.SameTable:=Before.AsTable=After.AsTable;
+  for I:=0 to Before.Items.Count-1 do
+  begin
+    A:=Before.Items[I];
+    B:=After.Items.Find(A.Name);
+    if B=nil then
+       AddItem(Diff.Items.Removed,A,nil)
+    else if (I>=After.Items.Count) or (After.Items[I]<>B) or not Same(A,B) then
+       AddItem(Diff.Items.Modified,A,B);
+  end;
 
-  if Diff.SameKind and Diff.SameTable then
-     if Before.Items.Count=After.Items.Count then
-        result:=True
-     else
-     begin
-       //Diff.Added
-       //Diff.Removed
-       //Diff.Modified
-     end;
+  for I:=0 to After.Items.Count-1 do
+  begin
+    B:=After.Items[I];
+    if Before.Items.Find(B.Name)=nil then
+       AddItem(Diff.Items.Added,nil,B);
+  end;
+
+  R:=0;
+  while (R<Before.Count) or (R<After.Count) do
+  begin
+    if R>=Before.Count then AddRow(Diff.Rows.Added,R)
+    else if R>=After.Count then AddRow(Diff.Rows.Removed,R)
+    else if not SameCell(Before,After,R) then AddRow(Diff.Rows.Modified,R)
+    else if Before.AsTable and After.AsTable then
+      for I:=0 to Before.Items.Count-1 do
+      begin
+        A:=Before.Items[I];
+        B:=After.Items.Find(A.Name);
+        if (B<>nil) and not SameCell(A,B,R) then
+        begin
+          AddRow(Diff.Rows.Modified,R);
+          Break;
+        end;
+      end;
+    Inc(R);
+  end;
 end;
 
 { TRowDifferences }
