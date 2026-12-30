@@ -2,7 +2,7 @@
 // filtering, grouping and sorting on the resulting typed columns.
 procedure MatchRows(const Dest,L,R,LKey,RKey:TDataItem);
 var Heads:TDictionary<String,NativeInt>;
-    Links:TNativeIntArray;
+    Links:array of NativeInt;
     I,J,N,Capacity:NativeInt;
     K:String;
 
