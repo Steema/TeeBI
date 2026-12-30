@@ -194,6 +194,8 @@ type
   end;
 
   TSQLLike=class(TSQLPredicate)
+  private
+    function GeneralValue:TData;
   public
     class function FromString(const S:String):TParameterExpression; override;
     function ToString:String; override;
@@ -674,6 +676,29 @@ begin
 end;
 
 function TSQLLike.Value:TData;
+var Col : TDataItemExpression;
+    Row : TInteger;
+begin
+  // Read text directly for a literal pattern without ESCAPE.
+  if (FParams<>nil) and (FParams.Count=3) and
+     (FParams[0] is TDataItemExpression) and
+     (FParams[1] is TTextExpression) and
+     (FParams[2] is TIntegerExpression) then
+  begin
+    Col:=TDataItemExpression(FParams[0]);
+    if (Col.Data<>nil) and (Col.Data.Kind=dkText) and (Col.Hops<>nil) then
+    begin
+      Row:=Col.Hops.Index;
+      if (Row=-1) or Col.Data.Missing[Row] then Exit(TExpression.Null);
+      Exit(Ord(MatchesLike(Col.Data.TextData[Row],TTextExpression(FParams[1]).Text,-1)
+               xor (TIntegerExpression(FParams[2]).Number<>0)));
+    end;
+  end;
+
+  result:=GeneralValue;
+end;
+
+function TSQLLike.GeneralValue:TData;
 var Subject,Pattern,Marker : TData;
     Escape,P : Integer;
     S : String;
