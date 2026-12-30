@@ -374,6 +374,8 @@ type
   TSummaryFilter=class(TDataExpression)
   private
     Items : Array of TSummaryExpression;
+    FCombined:TExpression;
+    FChanged:TNotifyEvent;
 
     ISummary : TSummary;
   protected
@@ -387,6 +389,7 @@ type
     procedure Add(const AExpression:String); overload;
 
     procedure Assign(const AFilter:TSummaryFilter);
+    property OnChange:TNotifyEvent read FChanged write FChanged;
 
     procedure Clear;
 
@@ -412,6 +415,28 @@ type
 
   // Returns a data structure from measures and dimensions.
   // This is similar to an SQL select query.
+  // Computed after grouping. Later expressions can use earlier names.
+  TCalculatedMeasures=class(TPersistent)
+  private
+    FNames,FExpressions:TTextArray;
+    FChanged:TNotifyEvent;
+    function GetCount:Integer;
+    function GetName(Index:Integer):String;
+    function GetExpression(Index:Integer):String;
+    procedure AppendTo(const Data:TDataItem);
+  public
+    // An explicit result list can omit intermediate aggregates.
+    ProjectOnly:Boolean;
+    OrderBy:TTextArray;
+    procedure Add(const Name,Expression:String);
+    procedure Assign(Source:TPersistent); override;
+    procedure Clear;
+    property Count:Integer read GetCount;
+    property Names[Index:Integer]:String read GetName;
+    property Expressions[Index:Integer]:String read GetExpression;
+    property OnChange:TNotifyEvent read FChanged write FChanged;
+  end;
+
   TSummary=class(TDataProvider)
   private
     FDescription : String;
@@ -419,6 +444,7 @@ type
     FRemove : TRemoveMissing;
     FUseFilter : Boolean;
     FHaving : TSummaryFilter;
+    FCalculated:TCalculatedMeasures;
 
     ActiveMeasures : TMeasures;
     ActiveMeasuresCount : Integer;
@@ -426,6 +452,7 @@ type
     ActiveBy : TGroupBys;
     ActiveByCount : Integer;
 
+    procedure CalculateGroups(const AData:TDataItem);
     procedure ApplyHaving(const AData:TDataItem);
     function BySameParent(const ABy:TGroupBy):TGroupBy;
     procedure DoRemoveMissing(const Data:TDataItem);
@@ -452,6 +479,10 @@ type
     SortBy : TSortItems;
 
     FilterEvent : TFilterEvent;
+    Start:TInteger;
+    Limit:TInteger; // -1 means no limit, 0 returns an empty result.
+    property Calculated:TCalculatedMeasures read FCalculated;
+    function AddPercentile(const AData:TDataItem; const Value:Double):TMeasure;
 
     Constructor Create(AOwner:TComponent); override;
     Destructor Destroy; override;
@@ -1261,6 +1292,8 @@ end;
 Constructor TSummary.Create(AOwner: TComponent);
 begin
   inherited;
+  FCalculated:=TCalculatedMeasures.Create;
+  Limit:=-1;
   FUseFilter:=True;
   FRemove:=TRemoveMissing.Create;
 end;
@@ -1268,6 +1301,7 @@ end;
 Destructor TSummary.Destroy;
 begin
   Clear;
+  FCalculated.Free;
   Hops.Free;
 
   FRemove.Free;
@@ -1277,6 +1311,9 @@ end;
 procedure TSummary.Clear;
 var t : Integer;
 begin
+  Calculated.Clear;
+  Start:=0;
+  Limit:=-1;
   for t:=0 to High(Measures) do
       Measures[t].Free;
 
@@ -1473,6 +1510,7 @@ var tmpMeasure : TMeasure;
     tmpGroupBy : TGroupBy;
     Summary : TSummary;
 begin
+  if Source=Self then Exit;
   Clear;
 
   if Source is TSummary then
@@ -1492,6 +1530,9 @@ begin
     FUseFilter:=Summary.UseFilter;
 
     Having:=Summary.FHaving;
+    Calculated.Assign(Summary.Calculated);
+    Start:=Summary.Start;
+    Limit:=Summary.Limit;
 
     SortBy:=Summary.SortBy;
   end;
@@ -1759,10 +1800,9 @@ begin
            AData.Delete(t); // delete row
       end;
 
-      Having.Reset;
-
     finally
       HavingHops.Free;
+      Having.Reset;
     end;
   end;
 end;
@@ -1845,7 +1885,112 @@ begin
   end;
 end;
 
+function TCalculatedMeasures.GetCount:Integer;
+begin
+  result:=Length(FNames);
+end;
+
+function TCalculatedMeasures.GetName(Index:Integer):String;
+begin
+  result:=FNames[Index];
+end;
+
+function TCalculatedMeasures.GetExpression(Index:Integer):String;
+begin
+  result:=FExpressions[Index];
+end;
+
+procedure TCalculatedMeasures.Add(const Name,Expression:String);
+var I:Integer;
+begin
+  if (Trim(Name)='') or (Trim(Expression)='') then
+     raise EBIException.Create('A calculated measure needs a name and expression');
+  I:=Count;
+  SetLength(FNames,I+1);
+  SetLength(FExpressions,I+1);
+  FNames[I]:=Name;
+  FExpressions[I]:=Expression;
+  if Assigned(FChanged) then FChanged(Self);
+end;
+
+procedure TCalculatedMeasures.Clear;
+begin
+  FNames:=nil;
+  FExpressions:=nil;
+  OrderBy:=nil;
+  ProjectOnly:=False;
+  if Assigned(FChanged) then FChanged(Self);
+end;
+
+procedure TCalculatedMeasures.Assign(Source:TPersistent);
+var Other:TCalculatedMeasures;
+begin
+  if Source is TCalculatedMeasures then
+  begin
+    Other:=TCalculatedMeasures(Source);
+    FNames:=Copy(Other.FNames);
+    FExpressions:=Copy(Other.FExpressions);
+    OrderBy:=Copy(Other.OrderBy);
+    ProjectOnly:=Other.ProjectOnly;
+    if Assigned(FChanged) then FChanged(Self);
+  end
+  else inherited;
+end;
+
+procedure TCalculatedMeasures.AppendTo(const Data:TDataItem);
+var I:Integer;
+    Column:TExpressionColumn;
+    Dest:TDataItem;
+begin
+  for I:=0 to Count-1 do
+  begin
+    if Data.Items.Find(Names[I])<>nil then
+       raise EBIException.Create('Duplicate calculated measure: '+Names[I]);
+    Column:=TExpressionColumn.Create(Data,TSQLParser.NormalizeExpression(Expressions[I]));
+    try
+      Column.Fill(Data);
+      Dest:=Data.Items.Add(Names[I],Column.Kind);
+      TDataItemAccess(Dest).CloneData(Column,0,Column.Count);
+    finally
+      Column.Free;
+    end;
+  end;
+end;
+
+function TSummary.AddPercentile(const AData:TDataItem; const Value:Double):TMeasure;
+begin
+  if not ((Value>=0) and (Value<=100)) then
+     raise EBIException.Create('Percentile must be between 0 and 100');
+  result:=AddMeasure(AData,TAggregate.Percentile);
+  result.Percentile:=Value;
+end;
+
 procedure TSummary.Calculate(const AData:TDataItem);
+var Rows:TDataItem;
+begin
+  if Calculated.ProjectOnly then
+  begin
+    Rows:=TDataItem.Create;
+    try
+      CalculateGroups(Rows);
+      TSQLParser.Project(Self,Rows,AData);
+    finally
+      Rows.Free;
+    end;
+  end
+  else
+  begin
+    CalculateGroups(AData);
+    if (Limit=0) or (Start>=AData.Count) then AData.Resize(0)
+    else
+    begin
+      if Start>0 then AData.Delete(0,Start);
+      if (Limit>0) and (Limit<AData.Count) then AData.Resize(Limit);
+    end;
+  end;
+end;
+
+procedure TSummary.CalculateGroups(const AData:TDataItem);
 
   function ByDestGroup(const AMeasure:TMeasure; const Start:Integer; var DestPos:Integer):TDataItem;
   var t : Integer;
@@ -2014,8 +2159,14 @@ procedure TSummary.Calculate(const AData:TDataItem);
 
     FillRedundant;
 
-    if (FHaving<>nil) and (FHaving.Items<>nil) then
-       ApplyHaving(AResult);
+    if not Calculated.ProjectOnly then
+    begin
+      if (Calculated.Count>0) and (ByCols<>nil) then
+         raise EBIException.Create('Calculated measures require row groups');
+      Calculated.AppendTo(AResult);
+      if (FHaving<>nil) and (FHaving.Items<>nil) then
+         ApplyHaving(AResult);
+    end;
 
     DoRemoveMissing(AResult);
 
@@ -3294,7 +3445,7 @@ var t : TLoopInteger;
     tmpMap : TDataMap;
 begin
   FDestData:=ADest;
-  FDestData.Name:=ToString;
+  if Name='' then FDestData.Name:=ToString else FDestData.Name:=Name;
 
 //  FDestData.Master:=FData; // <-- Pending fix aggregate calc
 
@@ -3712,6 +3863,7 @@ procedure TSummaryItem.Assign(Source:TPersistent);
 begin
   if Source is TSummaryItem then
   begin
+    FName:=TSummaryItem(Source).Name;
     FActive:=TSummaryItem(Source).Active;
     Self.Source:=TExpression.Clone(TSummaryItem(Source).Source);
     KeepSource:=False;
@@ -3808,10 +3960,10 @@ begin
 
     FExpression:=tmp.FExpression;
 
-    if tmp.FItem is TMeasure then
-       FItem:=TMeasure(tmp.FItem).Clone
-    else
-       FItem:=TGroupBy(tmp.FItem).Clone;
+    // The original item belongs to the source summary. Bind by its output
+    // name so that copies remain valid after the source has been freed.
+    if tmp.FItem<>nil then FExpression:=tmp.ToString;
+    FItem:=nil;
 
     IExpression.Free;
     IExpression:=nil;
@@ -3841,22 +3993,12 @@ begin
 end;
 
 function TSummaryExpression.ToString: String;
-var tmp : TDataItem;
+var FieldName:String;
 begin
-  if FItem=nil then
-     result:=FExpression
-  else
-  begin
-    if FItem is TMeasure then
-       tmp:=TMeasure(FItem).DestData
-    else
-    if FItem is TGroupBy then
-       tmp:=TGroupBy(FItem).FDestData
-    else
-       Exit('');
-
-    result:='{'+tmp.Name+'}'+FExpression;
-  end;
+  if FItem=nil then Exit(FExpression);
+  FieldName:=FItem.Name;
+  if FieldName='' then FieldName:=FItem.ToString;
+  result:='{'+FieldName+'}'+FExpression;
 end;
 
 function TSummaryExpression.Value: TData;
@@ -3871,6 +4013,7 @@ end;
 
 Destructor TSummaryFilter.Destroy;
 begin
+  FChanged:=nil;
   Clear;
   inherited;
 end;
@@ -3882,68 +4025,54 @@ begin
   L:=Length(Items);
   SetLength(Items,L+1);
   Items[L]:=TSummaryExpression.FromString(AItem,AExpression);
+  if Assigned(FChanged) then FChanged(Self);
 end;
 
 procedure TSummaryFilter.Add(const AExpression: String);
-var L : Integer;
 begin
-  L:=Length(Items);
-  SetLength(Items,L+1);
-  Items[L]:=TSummaryExpression.FromString(nil,AExpression);
+  Add(nil,AExpression);
 end;
 
 procedure TSummaryFilter.Assign(const AFilter: TSummaryFilter);
-var t,
-    L : Integer;
+var I:Integer;
 begin
+  if AFilter=Self then Exit;
   Clear;
-
-  L:=Length(AFilter.Items);
-  SetLength(Items,L);
-
-  for t:=0 to L-1 do
-      Items[t]:=TExpression.Clone(AFilter.Items[t]) as TSummaryExpression;
+  if AFilter=nil then Exit;
+  SetLength(Items,Length(AFilter.Items));
+  for I:=0 to High(Items) do
+      Items[I]:=TExpression.Clone(AFilter.Items[I]) as TSummaryExpression;
+  if Assigned(FChanged) then FChanged(Self);
 end;
 
 procedure TSummaryFilter.Clear;
-var tmp : TSummaryExpression;
+var Item:TSummaryExpression;
 begin
-  for tmp in Items do
-      tmp.{$IFDEF AUTOREFCOUNT}DisposeOf{$ELSE}Free{$ENDIF};
-
+  Reset;
+  for Item in Items do Item.Free;
   Items:=nil;
+  if Assigned(FChanged) then FChanged(Self);
 end;
 
-function TSummaryFilter.GetExpression(const AData: TDataItem): TExpression;
-var t,
-    L : Integer;
-    tmp : TExpression;
+function TSummaryFilter.GetExpression(const AData:TDataItem):TExpression;
+var Item:TSummaryExpression;
+    Part:TExpression;
 begin
-  L:=Length(Items);
-
-  if L=0 then
-     result:=nil
-  else
+  Reset;
+  for Item in Items do
   begin
-    result:=Items[0].GetExpression(AData);
-
-    if L>1 then
-       for t:=1 to L-1 do
-       begin
-         tmp:=Items[t].GetExpression(AData);
-         result:=TLogicalExpression.Create(result,TLogicalOperand.&And,tmp);
-       end;
+    Part:=Item.GetExpression(AData);
+    // Transfer ownership to the combined tree, including a single condition.
+    Item.IExpression:=nil;
+    if FCombined=nil then FCombined:=Part
+    else FCombined:=TLogicalExpression.Create(FCombined,TLogicalOperand.&And,Part);
   end;
+  result:=FCombined;
 end;
 
 procedure TSummaryFilter.Reset;
-var tmp : TSummaryExpression;
 begin
-  for tmp in Items do
-  begin
-    tmp.IExpression.Free;
-    tmp.IExpression:=nil;
-  end;
+  FreeAndNil(FCombined);
 end;
 
 class function TSummaryFilter.Resolve(const AData: TDataItem;

@@ -78,6 +78,8 @@ type
 
     function Parse(const ErrorProc:TBIErrorProc=nil):TDataProvider;
 
+    class function NormalizeExpression(const S:String):String; static;
+    class procedure Project(const Summary:TSummary; const Rows,AData:TDataItem); static;
     class procedure ParseSort(const AData:TDataItem; var ASort:TSortItems; const AOrder:TTextArray;
                               const SQL:Boolean=False;
                               const Error:TBIErrorProc=nil;
@@ -238,9 +240,22 @@ begin
   else result:=nil;
 end;
 
+function SQLArguments(const Params:TArrayExpression):String;
+var I:Integer;
+begin
+  result:='(';
+  if Params<>nil then
+     for I:=0 to Params.Count-1 do
+     begin
+       if I>0 then result:=result+', ';
+       result:=result+Params[I].ToString;
+     end;
+  result:=result+')';
+end;
+
 function TSQLNullTest.ToString:String;
 begin
-  result:='SQLNullTest'+inherited ToString;
+  result:='SQLNullTest'+SQLArguments(FParams);
 end;
 
 function TSQLNullTest.Value:TData;
@@ -260,7 +275,7 @@ end;
 
 function TSQLLike.ToString:String;
 begin
-  result:='SQLLike'+inherited ToString;
+  result:='SQLLike'+SQLArguments(FParams);
 end;
 
 // SQL '_' consumes one Unicode code point, including a UTF-16 surrogate pair.
@@ -339,7 +354,7 @@ end;
 
 function TSQLScalar.ToString:String;
 begin
-  result:=ScalarNames[Op]+inherited ToString;
+  result:=ScalarNames[Op]+SQLArguments(FParams);
 end;
 
 function CodePointCount(const S:String; const Stop:Integer):Integer;
@@ -470,7 +485,7 @@ end;
 
 function TSQLCase.ToString:String;
 begin
-  result:='SQLCase'+inherited ToString;
+  result:='SQLCase'+SQLArguments(FParams);
 end;
 
 // Arguments are [subject,] condition,value pairs and a final fallback.
@@ -692,7 +707,7 @@ end;
 
 function TSQLInList.ToString:String;
 begin
-  result:='SQLInList'+inherited ToString;
+  result:='SQLInList'+SQLArguments(FParams);
 end;
 
 function TSQLInList.Value:TData;
@@ -720,7 +735,7 @@ end;
 
 function TSQLBetween.ToString:String;
 begin
-  result:='SQLBetween'+inherited ToString;
+  result:='SQLBetween'+SQLArguments(FParams);
 end;
 
 function TSQLBetween.Value:TData;
@@ -1113,7 +1128,20 @@ var
       result:=result+', '+FloatToStr(AMeasure.Percentile,NumberFormat);
     end;
 
-    result:=result+')'+AsName(AMeasure.Name);
+    if (AMeasure.Aggregate=TAggregate.GroupConcat) and (AMeasure.Separator<>',') then
+       result:=result+', '+QuotedStr(AMeasure.Separator);
+
+    result:=result+')';
+  end;
+
+  function GroupField(const Group:TGroupBy):String;
+  var Field:TDataItem;
+  begin
+    Field:=Group.RealData;
+    if (Field=nil) or (Field is TExpressionColumn) then
+       result:='('+TDataItemExpression.TextFor(Group.Expression,ASummary.MainData)+')'
+    else
+       result:=NameOfItem(ASummary.MainData,Field,tmpData);
   end;
 
   function GroupBy(const By:TGroupBys; const AddAsName:Boolean):String;
@@ -1130,18 +1158,14 @@ var
 
       tmpReal:=By[t].RealData;
 
-      if (tmpReal=nil) or (tmpReal is TExpressionColumn) then
-      begin
-        if By[t].Expression<>nil then
-           tmp:='('+TDataItemExpression.TextFor(By[t].Expression,ASummary.MainData)+')';
-      end
-      else
-         tmp:=NameOfItem(ASummary.MainData,tmpReal,tmpData);
+      tmp:=GroupField(By[t]);
 
       if not AddAsName then
       begin
         if By[t].Histogram.Active then
-           tmp:='BI_HISTOGRAM('+tmp+')';
+           tmp:='BI_HISTOGRAM('+tmp+')'
+        else if not By[t].IncludeNulls and (tmpReal<>nil) and (tmpReal.Missing.Count>0) then
+           tmp:='BI_NON_NULL('+tmp+')';
         case By[t].Layout of
           TGroupByLayout.Rows: tmp:='BI_ROWS('+tmp+')';
           TGroupByLayout.Items: tmp:='BI_ITEMS('+tmp+')';
@@ -1162,7 +1186,74 @@ var
     end;
   end;
 
+  // Expand bound names only, never substrings inside identifiers or literals.
+  function Expand(const Formula:String; const Previous:TTextArray):String;
+  var I,J,K:Integer;
+      Token,Name:String;
+      Quote:Char;
+      M:TMeasure;
+  begin
+    result:='';
+    I:=1;
+    while I<=Length(Formula) do
+    begin
+      J:=I;
+      case Formula[I] of
+        '''','"','{':
+          begin
+            Quote:=Formula[I];
+            if Quote='{' then Quote:='}';
+            Inc(I);
+            while (I<=Length(Formula)) and (Formula[I]<>Quote) do Inc(I);
+            Inc(I);
+            if Quote<>'}' then
+            begin
+              result:=result+Copy(Formula,J,I-J);
+              Continue;
+            end;
+            Name:=Copy(Formula,J+1,I-J-2);
+          end;
+        'a'..'z','A'..'Z','_':
+          begin
+            repeat Inc(I) until (I>Length(Formula)) or
+              not CharInSet(Formula[I],['a'..'z','A'..'Z','0'..'9','_']);
+            Name:=Copy(Formula,J,I-J);
+          end;
+      else
+        result:=result+Formula[I];
+        Inc(I);
+        Continue;
+      end;
+      Token:=Copy(Formula,J,I-J);
+      if (I>Length(Formula)) or (Formula[I]<>'(') then
+      begin
+        for K:=0 to ASummary.By.Count-1 do
+            if (ASummary.By[K].Name<>'') and SameText(Name,ASummary.By[K].Name) then
+            begin
+              Token:=GroupField(ASummary.By[K]);
+              Break;
+            end;
+        for M in ASummary.Measures do
+            if SameText(Name,M.Name) or ((M.Name='') and SameText(Name,M.ToString)) then
+            begin
+              Token:=MeasureOf(M);
+              Break;
+            end;
+        for K:=0 to High(Previous) do
+            if SameText(Name,ASummary.Calculated.Names[K]) then
+            begin
+              Token:='('+Previous[K]+')';
+              Break;
+            end;
+      end;
+      result:=result+Token;
+    end;
+  end;
+
 var t : Integer;
+    Expanded:TTextArray;
+    Condition:String;
+    Calc:TCalculatedMeasures;
 begin
   if (ASummary=nil) or ((ASummary.Measures.Count=0) and (ASummary.By.Count=0)) then
      result:=''
@@ -1174,21 +1265,29 @@ begin
 
     result:='select';
 
-    if ASummary.By.Count>0 then
-       result:=result+GroupBy(ASummary.By,True);
-
-    if ASummary.Measures.Count>0 then
+    Calc:=ASummary.Calculated;
+    if not Calc.ProjectOnly then
     begin
       if ASummary.By.Count>0 then
-         result:=result+',';
-
+         result:=result+GroupBy(ASummary.By,True);
       for t:=0 to ASummary.Measures.Count-1 do
       begin
-        if t>0 then
-           result:=result+',';
-
-        result:=result+' '+MeasureOf(ASummary.Measures[t]);
+        if (t>0) or (ASummary.By.Count>0) then result:=result+',';
+        result:=result+' '+MeasureOf(ASummary.Measures[t])+AsName(ASummary.Measures[t].Name);
       end;
+    end;
+
+    for t:=0 to Calc.Count-1 do
+    begin
+      if (t>0) or not Calc.ProjectOnly then result:=result+',';
+      if Calc.ProjectOnly then
+         result:=result+' '+Expand(Calc.Expressions[t],nil)
+      else
+      begin
+        Expanded.Append(Expand(Calc.Expressions[t],Expanded));
+        result:=result+' '+Expanded[t];
+      end;
+      result:=result+AsName(Calc.Names[t]);
     end;
 
     result:=result+FromWhereFilter(ASummary.MainData,ASummary.Filter,tmpData);
@@ -1204,8 +1303,21 @@ begin
     if ASummary.By.Count>0 then
        result:=result+' group by'+GroupBy(ASummary.By,False);
 
+    Condition:=ASummary.Having.ToString;
+    if Calc.ProjectOnly then Condition:=Expand(Condition,nil);
+    if Condition<>'' then result:=result+' having '+Condition;
+
+    for t:=0 to High(Calc.OrderBy) do
+    begin
+      if t=0 then result:=result+' order by ' else result:=result+', ';
+      result:=result+Expand(Calc.OrderBy[t],nil);
+    end;
+
     if ASummary.SortBy.ActiveCount>0 then
        result:=result+' '+SQLOrderBy(ASummary.SortBy,ASummary.MainData,tmpData,nil);
+
+    if ASummary.Limit>=0 then result:=result+' limit '+IntToStr(ASummary.Limit);
+    if ASummary.Start>0 then result:=result+' offset '+IntToStr(ASummary.Start);
   end;
 end;
 
@@ -2126,29 +2238,6 @@ type
   TSummaryAccess=class(TSummary);
   TDataCursorAccess=class(TDataCursor);
 
-  // Calculate the measures once, then evaluate the SELECT list per summary row.
-  TSQLAggregateProvider=class(TDataProvider)
-  private
-    Summary : TSummary;
-    Rows : TDataItem;
-    Projection : TDataSelect;
-    Formulas, Names, OrderBy : TTextArray;
-    Having : String;
-    Limit, Offset : TInteger;
-  protected
-    procedure Load(const AData:TDataItem; const Children:Boolean); override;
-  public
-    Destructor Destroy; override;
-  end;
-
-Destructor TSQLAggregateProvider.Destroy;
-begin
-  Projection.Free;
-  Rows.Free;
-  Summary.Free;
-  inherited;
-end;
-
 // The general expression parser consumes the entire right operand. Make SQL
 // precedence and left associativity explicit before handing it the formula.
 // Rewrite nested CASE expressions before extracting aggregate calls.
@@ -2498,55 +2587,50 @@ begin
   if HasSQLPredicate(result) then result:=GroupSQLExpression(result,True);
 end;
 
-procedure TSQLAggregateProvider.Load(const AData:TDataItem; const Children:Boolean);
-var Parser : TSQLParser;
-    I : Integer;
-    Column : TDataItem;
-    Expr : TExpression;
+class function TSQLParser.NormalizeExpression(const S:String):String;
 begin
-  FreeAndNil(Projection);
-  FreeAndNil(Rows);
-  if Formulas=nil then
-  begin
-    // Plain summaries must be paged after grouping, HAVING and sorting.
-    AData.Clear;
-    Summary.Calculate(AData);
-    if (Limit=0) or (Offset>=AData.Count) then
-       AData.Resize(0)
-    else
-    begin
-      if Offset>0 then AData.Delete(0,Offset);
-      if (Limit>0) and (Limit<AData.Count) then AData.Resize(Limit);
-    end;
-    Exit;
-  end;
-  Rows:=Summary.Calculate;
+  result:=GroupSQLExpression(RewriteCases(S));
+end;
+
+class procedure TSQLParser.Project(const Summary:TSummary; const Rows,AData:TDataItem);
+var Parser:TSQLParser;
+    Projection:TDataSelect;
+    I:Integer;
+    Column:TDataItem;
+    Expr:TExpression;
+    Formula,Condition:String;
+begin
   Projection:=TDataSelect.Create(nil);
-  for I:=0 to High(Formulas) do
-  begin
-    Column:=Rows.Items.Find(Formulas[I]);
-    if Column<>nil then
-       Projection.Add(Column)
-    else
-    begin
-      Expr:=TDataExpression.FromString(Rows,GroupSQLExpression(Formulas[I]));
-      if Expr=nil then
-         raise ESQLParser.Create('Invalid summary expression: '+Names[I]);
-      Projection.Add(Expr,True);
-    end;
-    Projection.Items[I].Name:=Names[I];
-  end;
-  Parser:=TSQLParser.Create(Rows,'');
   try
-    if Having<>'' then
-       TDataCursorAccess(Projection).SetDirectFilter(Parser.ParseWhere(Rows,GroupSQLExpression(Having,True),Projection.Items));
-    TSQLParser.ParseSort(Rows,Projection.SortBy,OrderBy,True,nil,Projection.Items,True);
-    Projection.Start:=Offset;
-    if Limit>0 then Projection.Max:=Limit;
-    if Limit=0 then TDataCursorAccess(Projection).SetDirectFilter(TBooleanExpression.Create(False));
-    Projection.Calculate(AData);
+    for I:=0 to Summary.Calculated.Count-1 do
+    begin
+      Formula:=Summary.Calculated.Expressions[I];
+      Column:=Rows.Items.Find(Formula);
+      if Column<>nil then
+         Projection.Add(Column)
+      else
+      begin
+        Expr:=TDataExpression.FromString(Rows,GroupSQLExpression(Formula));
+        if Expr=nil then raise ESQLParser.Create('Invalid summary expression: '+Formula);
+        Projection.Add(Expr,True);
+      end;
+      Projection.Items[I].Name:=Summary.Calculated.Names[I];
+    end;
+    Parser:=TSQLParser.Create(Rows,'');
+    try
+      Condition:=Summary.Having.ToString;
+      if Condition<>'' then
+         TDataCursorAccess(Projection).SetDirectFilter(Parser.ParseWhere(Rows,GroupSQLExpression(Condition,True),Projection.Items));
+      ParseSort(Rows,Projection.SortBy,Summary.Calculated.OrderBy,True,nil,Projection.Items,True);
+      Projection.Start:=Summary.Start;
+      if Summary.Limit>0 then Projection.Max:=Summary.Limit;
+      if Summary.Limit=0 then TDataCursorAccess(Projection).SetDirectFilter(TBooleanExpression.Create(False));
+      Projection.Calculate(AData);
+    finally
+      Parser.Free;
+    end;
   finally
-    Parser.Free;
+    Projection.Free;
   end;
 end;
 
@@ -2647,7 +2731,9 @@ var
   var Part : TDateTimePart;
       Group : TGroupBy;
       Layout : TGroupByLayout;
-      Histogram : Boolean;
+      Histogram,IncludeNulls : Boolean;
+      I:Integer;
+      Selected:String;
 
     function Unwrap(const Name:String):Boolean;
     var Arg,Func : String;
@@ -2665,13 +2751,24 @@ var
     if Unwrap('BI_ROWS') then Layout:=TGroupByLayout.Rows
     else if Unwrap('BI_ITEMS') then Layout:=TGroupByLayout.Items;
     Histogram:=Unwrap('BI_HISTOGRAM');
+    IncludeNulls:=not Unwrap('BI_NON_NULL');
 
+    Selected:=AGroup;
+    if Part<>TDateTimePart.None then Selected:=Part.ToCode+'('+Selected+')';
     Group:=CreateGroup(AGroup);
     if Group<>nil then
     begin
+      Group.IncludeNulls:=IncludeNulls;
       Group.DatePart:=Part;
       Group.Layout:=Layout;
       Group.Histogram.Active:=Histogram;
+      if Formulas=nil then
+         for I:=0 to High(Expressions) do
+             if SameText(Expressions[I],Selected) and (Aliases[I]<>'') then
+             begin
+               Group.Name:=Aliases[I];
+               Break;
+             end;
     end;
   end;
 
@@ -3264,8 +3361,11 @@ var
       if GroupNames[t]='' then
          AddGroupBy(Groups[t])
       else
-         tmpSum.AddGroupBy(TDataExpression.FromString(FirstFrom,GroupSQLExpression(Groups[t]))).Name:=GroupNames[t];
-    for t:=0 to High(tmpSum.By) do tmpSum.By[t].IncludeNulls:=True;
+         with tmpSum.AddGroupBy(TDataExpression.FromString(FirstFrom,GroupSQLExpression(Groups[t]))) do
+         begin
+           Name:=GroupNames[t];
+           IncludeNulls:=True;
+         end;
   end;
 
   function TryCreateSelect(const ADistinct:Boolean):TDataSelect;
@@ -3289,7 +3389,6 @@ var
   procedure DoParse;
   var I:Integer;
       Distinct : Boolean;
-      Provider : TSQLAggregateProvider;
   begin
     FError:=ErrorProc;
 
@@ -3346,17 +3445,15 @@ var
         try
           result:=tmpSum;
           ParseGroups;
-          if (Formulas<>nil) or (Limit>=0) or (Offset>0) then
+          tmpSum.Start:=Offset;
+          tmpSum.Limit:=Limit;
+          if Formulas<>nil then
           begin
-            Provider:=TSQLAggregateProvider.Create(nil);
-            Provider.Summary:=tmpSum;
-            result:=Provider;
-            Provider.Formulas:=Formulas;
-            Provider.Names:=OutputNames;
-            Provider.Having:=Having;
-            Provider.OrderBy:=OrderBy;
-            Provider.Offset:=Offset;
-            Provider.Limit:=Limit;
+            tmpSum.Calculated.ProjectOnly:=True;
+            for I:=0 to High(Formulas) do
+                tmpSum.Calculated.Add(OutputNames[I],Formulas[I]);
+            tmpSum.Calculated.OrderBy:=OrderBy;
+            if Having<>'' then tmpSum.Having.Add(Having);
           end;
         except
           on Exception do

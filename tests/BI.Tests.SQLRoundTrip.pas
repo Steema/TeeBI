@@ -111,6 +111,235 @@ procedure RunSQLRoundTrips(out Passed,Failed:Integer; out Errors:String);
     end;
   end;
 
+  procedure CheckResult(const Expected,Actual:TDataItem);
+  var Reason:String;
+  begin
+    try
+      if not TDataCompare.Same(Expected,Actual,Reason) then
+         raise Exception.Create(Reason);
+    finally
+      Actual.Free;
+    end;
+  end;
+
+  procedure Inverse(const Source:TDataItem; const SQL:String);
+  var Original,Query:TBIQuery;
+      Expected:TDataItem;
+      Generated:String;
+  begin
+    try
+      Expected:=TBISQL.From(Source,SQL);
+      try
+        Expected.Load(True);
+        Query:=TBIQuery.Create(nil);
+        try
+          Original:=TBIQuery.Create(nil);
+          try
+            Original.Parse(Source,SQL);
+            CheckResult(Expected,Original.Calculate);
+            Query.Assign(Original);
+          finally
+            Original.Free;
+          end;
+          CheckResult(Expected,Query.Calculate);
+          CheckResult(Expected,Query.Calculate);
+          Generated:=TBISQL.From(Query);
+          CheckResult(Expected,TBISQL.From(Source,Generated));
+          Inc(Passed);
+        finally
+          Query.Free;
+        end;
+      finally
+        Expected.Free;
+      end;
+    except
+      on E:Exception do
+      begin
+        Inc(Failed);
+        Errors:=Errors+SQL+' | '+Generated+' | '+E.ClassName+' '+E.Message+sLineBreak;
+      end;
+    end;
+  end;
+
+  procedure Native(const Source:TDataItem);
+  var Summary:TSummary;
+      Query:TBIQuery;
+      Data,Revenue,Cost:TDataItem;
+      SQL:String;
+  begin
+    try
+      Summary:=TSummary.Create(nil);
+      Query:=TBIQuery.Create(nil);
+      try
+        Revenue:=Source['Amount'];
+        Cost:=Source['Cost'];
+        Summary.AddGroupBy(Source['Region']);
+        Summary.AddMeasure(Revenue,TAggregate.Sum).Name:='Revenue';
+        Summary.AddMeasure(Cost,TAggregate.Sum).Name:='Expenses';
+        Summary.Calculated.Add('Profit','Revenue - Expenses');
+        Summary.Calculated.Add('Margin','100 * Profit / Revenue');
+        Summary.Having.Add('Profit > 5');
+        Summary.Having.Add('Margin < 80');
+        Data:=Summary.Calculate;
+        try
+          if (Data.Count<>1) or (Data['Region'].TextData[0]<>'B') or
+             (Data['Profit'].NumberAt(0)<>15) or (Data['Margin'].NumberAt(0)<>75) then
+             raise Exception.Create('Wrong profit or margin');
+
+          Query.Dimensions.Add(Source['Region']);
+          Query.Measures.Add(Revenue,TAggregate.Sum).Alias:='Revenue';
+          Query.Measures.Add(Cost,TAggregate.Sum).Alias:='Expenses';
+          Query.Calculated.Add('Profit','Revenue - Expenses');
+          Query.Calculated.Add('Margin','100 * Profit / Revenue');
+          Query.Having.Add('Profit > 5');
+          Query.Having.Add('Margin < 80');
+          CheckResult(Data,Query.Calculate);
+          SQL:=TBISQL.From(Query);
+          CheckResult(Data,TBISQL.From(Source,SQL));
+          Query.Assign(Summary);
+          CheckResult(Data,Query.Calculate);
+          CheckResult(Data,Summary.Calculate);
+          Inc(Passed);
+        finally
+          Data.Free;
+        end;
+      finally
+        Query.Free;
+        Summary.Free;
+      end;
+    except
+      on E:Exception do
+      begin
+        Inc(Failed);
+        Errors:=Errors+'Native | '+SQL+' | '+E.ClassName+' '+E.Message+sLineBreak;
+      end;
+    end;
+  end;
+
+  procedure NativeOptions(const Source:TDataItem);
+  var Query:TBIQuery;
+      Data:TDataItem;
+      SQL:String;
+
+    procedure Verify;
+    begin
+      SQL:=TBISQL.From(Query);
+      CheckResult(Data,TBISQL.From(Source,SQL));
+      CheckResult(Data,Query.Calculate);
+      Inc(Passed);
+    end;
+
+  begin
+    Query:=TBIQuery.Create(nil);
+    try
+      try
+        Query.Measures.AddPercentile(Source['Amount'],25).Alias:='P25';
+        Query.Measures.AddGroupConcat(Source['Region'],'|').Alias:='Regions';
+        Data:=Query.Calculate;
+        try
+          if (Data['P25'].NumberAt(0)<>5) or (Data['Regions'].TextData[0]<>'A|A|B') then
+             raise Exception.Create('Wrong aggregate parameters');
+          Verify;
+        finally
+          Data.Free;
+        end;
+
+        Query.Clear;
+        Query.Dimensions.Add(Source['Amount']).Alias:='Price';
+        Query.SortBy.AddExpression(Source,'Amount + Cost',False);
+        Data:=Query.Calculate;
+        try
+          if Data['Price'].NumberAt(0)<>20 then raise Exception.Create('Wrong sort');
+          Verify;
+        finally
+          Data.Free;
+        end;
+
+        Query.Clear;
+        Query.Dimensions.Add(Source,'Amount * 2').Alias:='Tier';
+        Query.Measures.Add(Source['Cost'],TAggregate.Sum).Alias:='Total';
+        Data:=Query.Calculate;
+        try
+          if (Data.Count<>3) or (Data['Tier'].NumberAt(0)<>4) then
+             raise Exception.Create('Wrong calculated dimension');
+          Verify;
+        finally
+          Data.Free;
+        end;
+
+        Query.Clear;
+        Query.Dimensions.Add(Source['AreaKey']).Alias:='Area';
+        Query.Measures.Add(Source['Amount'],TAggregate.Sum).Alias:='Total';
+        Data:=Query.Calculate;
+        try
+          if Data.Count<>1 then raise Exception.Create('Unexpected null group');
+          Verify;
+        finally
+          Data.Free;
+        end;
+        Query.Dimensions[0].IncludeNulls:=True;
+        Data:=Query.Calculate;
+        try
+          if Data.Count<>2 then raise Exception.Create('Missing null group');
+          Verify;
+        finally
+          Data.Free;
+        end;
+      except
+        on E:Exception do
+        begin
+          Inc(Failed);
+          Errors:=Errors+'Options | '+SQL+' | '+E.ClassName+' '+E.Message+sLineBreak;
+        end;
+      end;
+    finally
+      Query.Free;
+    end;
+  end;
+
+  procedure AdditionalChecks;
+  var Source:TDataItem;
+  begin
+    Source:=TDataItem.Create(True);
+    try
+      Source.Name:='Sales';
+      Source.Items.Add('Region',TDataKind.dkText);
+      Source.Items.Add('Amount',TDataKind.dkInt32);
+      Source.Items.Add('Cost',TDataKind.dkInt32);
+      Source.Items.Add('AreaKey',TDataKind.dkText);
+      Source.Append(['A',2,1,'X']);
+      Source.Append(['A',8,5,'X']);
+      Source.Append(['B',20,5,'Y']);
+      Source['AreaKey'].Missing[2]:=True;
+
+      Native(Source);
+      Inverse(Source,'select Amount as Price');
+      Inverse(Source,'select Region, sum(Amount) as Total group by Region');
+      Inverse(Source,'select Region, sum(Amount) group by Region having {Sum of Amount} > 12');
+      Inverse(Source,'select Region, sum(Amount) group by Region limit 1 offset 1');
+      Inverse(Source,'select sum(Amount)/count(*) as Ratio');
+      Inverse(Source,'select percentile(Amount,25)');
+      Inverse(Source,'select group_concat(Region,''|'')');
+      Inverse(Source,'select Amount limit 0');
+      Inverse(Source,'select Amount where Region like ''A%''');
+      Inverse(Source,'select Amount where Amount in (2,8)');
+      Inverse(Source,'select Amount where Amount between 2 and 8');
+      Inverse(Source,'select Amount where Amount is not null');
+      Inverse(Source,'select Region, sum(Amount) as Total group by Region having Total>12 order by Total desc');
+      Inverse(Source,'select Region as Area, sum(Amount) as Total group by Region');
+      Inverse(Source,'select sum(Amount * Cost) as Weighted');
+      Inverse(Source,'select case when Amount>5 then 1 else 0 end as Flag');
+      Inverse(Source,'select Region, sum(Amount)/count(*) as AvgPrice group by Region having count(*)>0 order by AvgPrice desc limit 1');
+      Inverse(Source,'select Amount+Cost as Gross order by Amount+Cost desc');
+      Inverse(Source,'select Region, sum(Amount) as SalesTotal group by Region limit 0');
+      Inverse(Source,'select Amount*2 as Tier, sum(Cost) as Total group by Tier');
+      Inverse(Source,'select sum(Amount)-sum(Cost) as Profit, 100*(sum(Amount)-sum(Cost))/sum(Amount) as Margin');
+      NativeOptions(Source);
+    finally
+      Source.Free;
+    end;
+  end;
+
 var I : Integer;
 begin
   Passed:=0;
@@ -128,6 +357,7 @@ begin
     Run('QueryAggregate',I);
   end;
   Run('Sorted',Ord(TAggregate.Sum));
+  AdditionalChecks;
 end;
 
 end.

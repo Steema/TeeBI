@@ -56,12 +56,15 @@ type
   TQueryItem=class(TDataCollectionItem)
   private
     FEnabled: Boolean;
+    FAlias:String;
+    procedure SetAlias(const Value:String);
 
     procedure DoChanged(Sender:TObject);
     function GetQuery: TBIQuery;
     procedure SetEnabled(const Value: Boolean);
   protected
     procedure Changed; override;
+    property Alias:String read FAlias write SetAlias;
   public
     Constructor Create(Collection: TCollection); override;
 
@@ -78,6 +81,8 @@ type
   private
     FGroupBy : TGroupBy;
     FStyle: TDimensionStyle;
+    function GetIncludeNulls:Boolean;
+    procedure SetIncludeNulls(Value:Boolean);
 
     function GetDatePart:TDateTimePart;
     function GetExpression: TExpression;
@@ -103,6 +108,8 @@ type
 
     property Expression:TExpression read GetExpression write SetExpression;
   published
+    property Alias;
+    property IncludeNulls:Boolean read GetIncludeNulls write SetIncludeNulls default False;
     property DatePart:TDateTimePart read GetDatePart write SetDatePart default TDateTimePart.None;
     property Histogram:THistogram read GetHistogram write SetHistogram;
     property Style:TDimensionStyle read FStyle write SetStyle default TDimensionStyle.Automatic;
@@ -135,6 +142,7 @@ type
     function RealData:TDataItem;
     function ToString:String; override;
   published
+    property Alias;
     property Aggregate:TAggregate read GetAggregate write SetAggregate default TAggregate.Count;
     property Calculation : TMeasureCalculation read GetCalculation write SetCalculation;
     property Missing : TMeasureMissing read GetMissing write SetMissing;
@@ -199,6 +207,8 @@ type
                  const AMeasure:TAggregate;
                  const IsActive:Boolean=True): TQueryMeasure; overload;
 
+    function AddPercentile(const AData:TDataItem; const Value:Double):TQueryMeasure;
+    function AddGroupConcat(const AData:TDataItem; const Separator:String=','):TQueryMeasure;
     procedure Exchange(const A,B:TQueryMeasure);
     function IndexOf(const AMeasure:TQueryMeasure):Integer;
 
@@ -211,12 +221,14 @@ type
     FAscending: Boolean;
     FIgnoreTextCase: Boolean; // Default is False (ie: case-sensitive text order)
 
+    function GetExpression:TExpression;
     procedure SetAscending(const Value: Boolean);
     procedure SetIgnoreTextCase(const Value: Boolean);
   public
     Constructor Create(ACollection:TCollection); override;
 
     procedure Assign(Source:TPersistent); override;
+    property Expression:TExpression read GetExpression;
   published
     property Ascending:Boolean read FAscending write SetAscending default True;
     property IgnoreTextCase: Boolean read FIgnoreTextCase write SetIgnoreTextCase default True;
@@ -236,6 +248,8 @@ type
                      const Ascending:Boolean=True;
                      const IgnoreTextCase:Boolean=True):TQuerySortItem;
 
+    function AddExpression(const AData:TDataItem; const Formula:String;
+                           const Ascending:Boolean=True):TQuerySortItem;
     function ItemOf(const AData:TDataItem):TQuerySortItem;
 
     property Items[const Index:Integer]:TQuerySortItem read Get write Put; default;
@@ -253,6 +267,9 @@ type
     FDimensions: TQueryDimensions;
     FDistinct : Boolean;
     FFilter : TBIFilter;
+    FHaving:TSummaryFilter;
+    FCalculated:TCalculatedMeasures;
+    FLimitZero:Boolean;
     FMax : Int64;
     FMeasures: TQueryMeasures;
     FOnError : TErrorProc;
@@ -307,6 +324,8 @@ type
     procedure Refresh;
     function ToString:String; override;
 
+    property Calculated:TCalculatedMeasures read FCalculated;
+    property Having:TSummaryFilter read FHaving;
     property Main:TDataItem read IMain;
     property OnError:TErrorProc read FOnError write FOnError;
   published
@@ -346,6 +365,10 @@ begin
   FDimensions:=TQueryDimensions.Create(Self);
   FMeasures:=TQueryMeasures.Create(Self);
 
+  FHaving:=TSummaryFilter.Create;
+  FHaving.OnChange:=DoChanged;
+  FCalculated:=TCalculatedMeasures.Create;
+  FCalculated.OnChange:=DoChanged;
   FFilter:=TBIFilter.Create;
   TBIFilterAccess(FFilter).IChanged:=DoChanged;
 
@@ -355,6 +378,8 @@ end;
 Destructor TBIQuery.Destroy;
 begin
   FSort.Free;
+  FCalculated.Free;
+  FHaving.Free;
   FFilter.Free;
   FMeasures.Free;
   FDimensions.Free;
@@ -433,6 +458,9 @@ function TBIQuery.CreateProvider:TDataProvider;
            // The summary owns non-field expressions. Keep the query reusable.
            tmpMeasure:=ASum.Measures.Add(TExpression.Clone(tmp.Expression),tmp.Aggregate);
 
+        tmpMeasure.Name:=tmp.Alias;
+        tmpMeasure.Percentile:=tmp.Measure.Percentile;
+        tmpMeasure.Separator:=tmp.Measure.Separator;
         tmpMeasure.Calculation:=tmp.Measure.Calculation;
         tmpMeasure.Missing:=tmp.Measure.Missing;
       end;
@@ -448,13 +476,17 @@ function TBIQuery.CreateProvider:TDataProvider;
     begin
       tmp:=Dimensions[t];
 
-      if tmp.Enabled and (tmp.RealData<>nil) then
+      if tmp.Enabled and ((tmp.RealData<>nil) or (tmp.Expression<>nil)) then
       begin
         if tmp.Expression=nil then
            tmpDim:=ASum.By.Add(tmp.RealData)
+        else if tmp.Expression is TDataItemExpression then
+           tmpDim:=ASum.By.Add(tmp.Expression)
         else
-           tmpDim:=ASum.By.Add(tmp.Expression);
+           tmpDim:=ASum.By.Add(TExpression.Clone(tmp.Expression));
 
+        tmpDim.Name:=tmp.Alias;
+        tmpDim.IncludeNulls:=tmp.IncludeNulls;
         tmpDim.Layout:=tmp.Layout;
         tmpDim.DatePart:=tmp.GroupBy.DatePart;
         tmpDim.Histogram:=tmp.GroupBy.Histogram;
@@ -469,6 +501,10 @@ function TBIQuery.CreateProvider:TDataProvider;
 
     AddDimensions(result);
     AddMeasures(result);
+    result.Calculated.Assign(Calculated);
+    result.Having:=Having;
+    result.Start:=FStart;
+    if FLimitZero or (FMax>0) then result.Limit:=FMax;
 
     result.SortBy:=FSort.Sort;
 
@@ -484,7 +520,7 @@ function TBIQuery.CreateProvider:TDataProvider;
   begin
     result:=TDataSelect.Create(nil);
     result.Distinct:=FDistinct;
-    result.Max:=FMax;;
+    result.Max:=FMax;
     result.Start:=FStart;
 
     for t:=0 to Dimensions.Count-1 do
@@ -493,13 +529,12 @@ function TBIQuery.CreateProvider:TDataProvider;
 
       if tmp.Enabled then
       begin
-        if tmp.RealData=nil then
-        begin
-          if tmp.Expression<>nil then
-             result.Add(tmp.Expression,False);
-        end
-        else
-           result.Add(tmp.RealData);
+        if (tmp.Expression<>nil) and not (tmp.Expression is TDataItemExpression) then
+           result.Add(TExpression.Clone(tmp.Expression),True)
+        else if tmp.RealData<>nil then
+           result.Add(tmp.RealData)
+        else Continue;
+        result.Items[High(result.Items)].Name:=tmp.Alias;
       end;
     end;
 
@@ -634,6 +669,9 @@ procedure TBIQuery.Assign(Source: TPersistent);
       Dimensions:=AQuery.Dimensions;
       Measures:=AQuery.Measures;
       Filter:=AQuery.Filter;
+      Having.Assign(AQuery.Having);
+      Calculated.Assign(AQuery.Calculated);
+      FLimitZero:=AQuery.FLimitZero;
 
       RemoveMissing:=AQuery.RemoveMissing;
       FDistinct:=AQuery.Distinct;
@@ -659,12 +697,17 @@ procedure TBIQuery.Assign(Source: TPersistent);
 
     TBIFilterAccess(FFilter).ICustom:=TExpression.Clone(ASummary.Filter);
 
-    // !! ASummary.Having
+    Having.Assign(ASummary.Having);
+    Calculated.Assign(ASummary.Calculated);
+    FStart:=ASummary.Start;
+    FLimitZero:=ASummary.Limit=0;
+    if ASummary.Limit>0 then FMax:=ASummary.Limit;
     SortBy.CopyFrom(ASummary.SortBy);
   end;
 
   procedure AssignSelect(const ASelect:TDataSelect);
   var t : Integer;
+      Dim:TQueryDimension;
   begin
     Clear;
 
@@ -673,7 +716,17 @@ procedure TBIQuery.Assign(Source: TPersistent);
     FStart:=ASelect.Start;
 
     for t:=0 to ASelect.Items.Count-1 do
-        FDimensions.Add(ASelect.Items[t].Data,TDimensionStyle.Row,ASelect.Items[t].Active);
+    begin
+      if ASelect.Items[t].Data is TExpressionColumn then
+      begin
+        Dim:=Dimensions.AddItem(nil,TDimensionStyle.Row);
+        Dim.Expression:=TExpression.Clone(TExpressionColumn(ASelect.Items[t].Data).Expression);
+        Dim.Enabled:=ASelect.Items[t].Active;
+      end
+      else
+        Dim:=Dimensions.Add(ASelect.Items[t].Data,TDimensionStyle.Row,ASelect.Items[t].Active);
+      Dim.Alias:=ASelect.Items[t].Name;
+    end;
 
     SortBy.CopyFrom(ASelect.SortBy);
 
@@ -683,6 +736,7 @@ procedure TBIQuery.Assign(Source: TPersistent);
   end;
 
 begin
+  if Source=Self then Exit;
   if Source=nil then
      Clear
   else
@@ -701,7 +755,12 @@ end;
 function TBIQuery.Calculate: TDataItem;
 begin
   result:=TDataItem.Create;
-  Load(result,True);
+  try
+    Load(result,True);
+  except
+    result.Free;
+    raise;
+  end;
 end;
 
 class function TBIQuery.CanBeMeasure(const AData: TDataItem): Boolean;
@@ -722,6 +781,9 @@ begin
   FSort.Clear;
 
   FFilter.Clear;
+  Having.Clear;
+  Calculated.Clear;
+  FLimitZero:=False;
   RemoveMissing.Rows:=False;
   RemoveMissing.Columns:=False;
 
@@ -847,8 +909,9 @@ end;
 
 procedure TBIQuery.SetMax(const Value: Int64);
 begin
-  if MaxRows<>Value then
+  if (MaxRows<>Value) or FLimitZero then
   begin
+    FLimitZero:=False;
     FMax:=Value;
     Changed;
   end;
@@ -922,6 +985,7 @@ begin
 
   if Source is TQueryItem then
   begin
+    FAlias:=TQueryItem(Source).FAlias;
     FEnabled:=TQueryItem(Source).FEnabled;
     Data:=TQueryItem(Source).Data;
   end;
@@ -1106,8 +1170,10 @@ end;
 function TQueryDimensions.Add(const AGroupBy: TGroupBy): TQueryDimension;
 begin
   result:=(inherited Add) as TQueryDimension;
+  if AGroupBy.Expression is TDataItemExpression then result.Data:=AGroupBy.RealData;
+  result.Expression:=nil;
   result.GroupBy.Assign(AGroupBy);
-  result.Data:=AGroupBy.RealData;
+  result.Alias:=AGroupBy.Name;
 end;
 
 function TQueryDimensions.AddItem(const AData: TDataItem;
@@ -1146,7 +1212,7 @@ function TQueryDimensions.Add(const AData:TDataItem;
                               const AExpression:String;
                               const AStyle:TDimensionStyle): TQueryDimension;
 begin
-  result:=Add(nil,AStyle);
+  result:=AddItem(nil,AStyle);
   result.Expression:=TDataExpression.FromString(AData,AExpression);
 end;
 
@@ -1188,8 +1254,10 @@ end;
 function TQueryMeasures.Add(const AMeasure: TMeasure): TQueryMeasure;
 begin
   result:=(inherited Add) as TQueryMeasure;
+  if AMeasure.Expression is TDataItemExpression then result.Data:=AMeasure.RealData;
+  result.Expression:=nil;
   result.Measure.Assign(AMeasure);
-  result.Data:=AMeasure.RealData;
+  result.Alias:=AMeasure.Name;
 end;
 
 function TQueryMeasures.EnabledCount:Integer;
@@ -1275,15 +1343,55 @@ begin
   inherited;
 end;
 
+procedure TQueryItem.SetAlias(const Value:String);
+begin
+  if FAlias<>Value then
+  begin
+    FAlias:=Value;
+    Changed;
+  end;
+end;
+
+function TQueryDimension.GetIncludeNulls:Boolean;
+begin
+  result:=FGroupBy.IncludeNulls;
+end;
+
+procedure TQueryDimension.SetIncludeNulls(Value:Boolean);
+begin
+  if Value<>IncludeNulls then
+  begin
+    FGroupBy.IncludeNulls:=Value;
+    Changed;
+  end;
+end;
+
+function TQueryMeasures.AddPercentile(const AData:TDataItem; const Value:Double):TQueryMeasure;
+begin
+  if not ((Value>=0) and (Value<=100)) then
+     raise EBIException.Create('Percentile must be between 0 and 100');
+  result:=Add(AData,TAggregate.Percentile);
+  result.Measure.Percentile:=Value;
+  result.Changed;
+end;
+
+function TQueryMeasures.AddGroupConcat(const AData:TDataItem; const Separator:String):TQueryMeasure;
+begin
+  result:=Add(AData,TAggregate.GroupConcat);
+  result.Measure.Separator:=Separator;
+  result.Changed;
+end;
+
 procedure TQueryDimension.Assign(Source:TPersistent);
 begin
+  if Source=Self then Exit;
+  inherited;
   if Source is TQueryDimension then
   begin
+    FGroupBy.Expression:=nil;
     FGroupBy.Assign(TQueryDimension(Source).FGroupBy);
     FStyle:=TQueryDimension(Source).FStyle;
   end;
-
-  inherited;
 end;
 
 function TQueryDimension.GetDatePart: TDateTimePart;
@@ -1529,6 +1637,18 @@ begin
   end;
 end;
 
+function TQuerySort.AddExpression(const AData:TDataItem; const Formula:String;
+                                  const Ascending:Boolean):TQuerySortItem;
+var Column:TExpressionColumn;
+    Owner:IInterface;
+begin
+  Column:=TExpressionColumn.Create(AData,TSQLParser.NormalizeExpression(Formula));
+  Owner:=Column;
+  Column.Name:=Formula;
+  result:=AddSort(Column,Ascending,False);
+  result.FOwnedData:=Owner;
+end;
+
 procedure TQuerySort.CopyFrom(const ASort: TSortItems);
 var tmp : TSortItem;
 begin
@@ -1607,6 +1727,12 @@ begin
   inherited;
   FAscending:=True;
   FIgnoreTextCase:=True;
+end;
+
+function TQuerySortItem.GetExpression:TExpression;
+begin
+  if Data is TExpressionColumn then result:=TExpressionColumn(Data).Expression
+  else result:=nil;
 end;
 
 procedure TQuerySortItem.SetAscending(const Value: Boolean);

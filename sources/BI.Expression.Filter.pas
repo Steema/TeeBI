@@ -1397,6 +1397,13 @@ begin
 end;
 
 function TBIFilter.Filter: TExpression;
+
+  function CustomFilter:TExpression;
+  begin
+    if FText='' then result:=TExpression.Clone(ICustom)
+    else result:=Custom;
+  end;
+
 begin
   if Enabled then
   begin
@@ -1404,9 +1411,9 @@ begin
 
     if (FText<>'') or (ICustom<>nil) then
        if result=nil then
-          result:=Custom
+          result:=CustomFilter
        else
-          result:=TLogicalExpression.Create(result,TLogicalOperand.&And,Custom);
+          result:=TLogicalExpression.Create(result,TLogicalOperand.&And,CustomFilter);
   end
   else
     result:=nil;

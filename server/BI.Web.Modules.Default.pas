@@ -292,6 +292,9 @@ type
     Ascending : String;  // ascending, descending
     GroupDirection : String;
     HistogramBins : Integer;
+    Alias,Separator:String;
+    Percentile:Double;
+    IncludeNulls:Boolean;
     Title : String;
     Operation : String; // Count, Sum...
     // CaseSensitive : Boolean
@@ -317,7 +320,11 @@ begin
   if DateFormat<>'' then
      result:=DateFormat+'('+result+')';
 
-  if Operation<>'' then
+  if SameText(Operation,'percentile') then
+     result:='Percentile('+result+', '+FloatToStr(Percentile,TFormatSettings.Invariant)+')'
+  else if SameText(Operation,'groupconcat') then
+     result:='GROUP_CONCAT('+result+', '+QuotedStr(Separator)+')'
+  else if Operation<>'' then
      result:=Operation+'('+result+')';
 end;
 
@@ -363,6 +370,13 @@ procedure TDefaultModule.ProcessSingleData(const AData:TDataItem;
              if (result[L].HistogramBins<1) or (result[L].HistogramBins>1000) then
                 result[L].HistogramBins:=0;
           LItem.TryGetValue<string>('title',result[L].Title);
+          result[L].Alias:=LItem.GetValue<string>('alias','');
+          result[L].IncludeNulls:=LItem.GetValue<Boolean>('includeNulls',True);
+          result[L].Percentile:=LItem.GetValue<Double>('percentile',90);
+          result[L].Separator:=LItem.GetValue<string>('separator',',');
+          if not ((result[L].Percentile>=0) and (result[L].Percentile<=100)) or
+             (Length(result[L].Separator)>64) then
+             raise EArgumentException.Create('Invalid aggregate parameter');
 
           if LItem.TryGetValue<string>('distinct',tmp) then
              if tmp<>'' then
@@ -681,6 +695,78 @@ var T1 : TStopwatch;
         end;
       end;
 
+    function CalculateWithTitles(const AQuery:TBIQuery):TDataItem; forward;
+
+    function AdvancedResult(const Q:TBIQuery):TDataItem;
+    var Options:TJSONObject;
+        Calculated:TJSONArray;
+        Entry:TJSONValue;
+        Condition,SortName,Name,Formula:String;
+        Sort:TSortItems;
+        Column:TDataItem;
+        I,Offset,Limit:Integer;
+    begin
+      var Value:=TJSONObject.ParseJSONValue(Params.Values['advanced']);
+      try
+        if not (Value is TJSONObject) then raise EArgumentException.Create('Invalid query options');
+        Options:=TJSONObject(Value);
+        Offset:=Options.GetValue<Integer>('startRow',0);
+        Limit:=Options.GetValue<Integer>('maxRows',0);
+        if (Offset<0) or (Limit<0) then raise EArgumentException.Create('Invalid page');
+        Condition:=Options.GetValue<string>('having','');
+        SortName:=Options.GetValue<string>('sort','');
+        Calculated:=Options.GetValue('calculated') as TJSONArray;
+
+        if (Condition<>'') or (SortName<>'') or ((Calculated<>nil) and (Calculated.Count>0)) then
+        begin
+          if Measures=nil then raise EArgumentException.Create('A measure is required');
+          for I:=0 to High(Rows) do
+            if Q.Dimensions[I].Style=TDimensionStyle.Column then
+               raise EArgumentException.Create('Result expressions require row groups');
+          if Calculated<>nil then
+            for Entry in Calculated do
+            begin
+              Name:=Entry.GetValue<string>('name');
+              Formula:=Entry.GetValue<string>('expression');
+              if not IsValidIdent(Name) or (Length(Formula)>1024) then
+                 raise EArgumentException.Create('Invalid calculated measure');
+              Q.Calculated.Add(Name,Formula);
+            end;
+          if Condition<>'' then Q.Having.Add(Condition);
+        end
+        else
+        begin
+          Q.StartRow:=Offset;
+          Q.MaxRows:=Limit;
+          Exit(CalculateWithTitles(Q));
+        end;
+
+        result:=Q.Calculate;
+        try
+          if SortName<>'' then
+          begin
+            Column:=result.Items.Find(SortName);
+            if Column=nil then raise EArgumentException.Create('Unknown sort column');
+            Sort.Add(Column,not Options.GetValue<Boolean>('descending',False));
+            Sort.SortData(result);
+          end;
+          if Offset>=result.Count then result.Resize(0)
+          else if Offset>0 then result.Delete(0,Offset);
+          if (Limit>0) and (Limit<result.Count) then result.Resize(Limit);
+          // Display titles must not change the identifiers used by formulas.
+          for I:=0 to High(Rows) do
+            if Rows[I].Title<>'' then result.Items[I].Name:=Rows[I].Title;
+          for I:=0 to High(Measures) do
+            if Measures[I].Title<>'' then result.Items[Length(Rows)+I].Name:=Measures[I].Title;
+        except
+          result.Free;
+          raise;
+        end;
+      finally
+        Value.Free;
+      end;
+    end;
+
     function CalculateWithTitles(const AQuery:TBIQuery):TDataItem;
 
       function HasTitles(const AItems:TJsonItems):Boolean;
@@ -812,6 +898,13 @@ var T1 : TStopwatch;
       tmpBI:=TBIQuery.Create(nil);
       try
         tmpBI.Parse(tmpData,SQL);
+        for var I:=0 to High(Measures) do
+          tmpBI.Measures[I].Alias:=Measures[I].Alias;
+        for var I:=0 to High(Rows) do
+        begin
+          tmpBI.Dimensions[I].Alias:=Rows[I].Alias;
+          tmpBI.Dimensions[I].IncludeNulls:=Rows[I].IncludeNulls;
+        end;
 
         if Measures<>nil then
            for var GroupIndex:=0 to High(Rows) do
@@ -848,7 +941,9 @@ var T1 : TStopwatch;
           TBIDrill.ApplyCalendarPath(tmpBI,Calendar);
         end;
 
-        if (Format<>'') and (SameText(Format,'.auto') or SameText(Format,'.svg') or
+        if Params.Values['advanced']<>'' then
+          AddHistory('queryEx',SQL,ReturnNormal(AContext,Params,Format,AdvancedResult(tmpBI),'queryEx',SQL))
+        else if (Format<>'') and (SameText(Format,'.auto') or SameText(Format,'.svg') or
            (Params.Values['dimpath']<>'') or (Params.Values['dimpick']<>'')) and
            TDimensionCursor.Supports(tmpBI,Params) then
            ReturnDimensions(tmpBI)
