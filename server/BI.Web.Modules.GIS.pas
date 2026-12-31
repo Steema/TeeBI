@@ -252,6 +252,14 @@ begin
     if Action='repositories' then V:=Repositories
     else if Action='layers' then
     begin
+      if AContext.Params.Values['source'].Trim='' then
+      begin
+        AContext.SetStatusCode(400);
+        AContext.ContentType:='application/json; charset=utf-8';
+        AContext.ContentText:='{"error":"missing_source","message":"A GIS repository URL is required."}';
+        Exit;
+      end;
+
       Repo:=PublicRepository(AContext.Params.Values['source']);
       try
         V:=Catalog(Repo);

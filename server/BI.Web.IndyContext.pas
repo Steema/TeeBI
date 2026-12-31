@@ -40,6 +40,7 @@ type
     function ResponseSize:Int64; override;
     procedure ReturnFile(const AFile:String); override;
     procedure ReturnIcon(const AStream:TStream); override;
+    procedure SetStatusCode(const Code:Integer); override;
     procedure SetResponseHeader(const AName,AValue:String); override;
 
     procedure SetResponse(const AText: String); override;
@@ -114,6 +115,11 @@ begin
         result:=ResponseStream.Size
      else
         result:=Length(ContentText);
+end;
+
+procedure TBIIndyContext.SetStatusCode(const Code:Integer);
+begin
+  TIdHTTPResponseInfo(ResponseInfo).ResponseNo:=Code;
 end;
 
 procedure TBIIndyContext.SetResponseHeader(const AName, AValue: String);

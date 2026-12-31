@@ -35,6 +35,7 @@ type
     function ResponseSize: Int64; virtual; abstract;
     procedure ReturnFile(const AFile:String); virtual; abstract;
     procedure ReturnIcon(const AStream:TStream); virtual; abstract;
+    procedure SetStatusCode(const Code:Integer); virtual;
     procedure SetResponseHeader(const AName,AValue:String); virtual;
     procedure SetResponse(const AText: String); overload; virtual; abstract;
     procedure SetResponse(const AType: String; const AStream:TStream); overload; virtual; abstract;
@@ -47,6 +48,10 @@ implementation
 function TWebContext.Post(const AURL: String; const AParams: TStrings): String;
 begin
   result:='';
+end;
+
+procedure TWebContext.SetStatusCode(const Code:Integer);
+begin
 end;
 
 procedure TWebContext.SetResponseHeader(const AName, AValue: String);
