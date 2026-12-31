@@ -9,7 +9,7 @@ unit BI.JSON;
 interface
 
 uses
-  System.Classes, BI.Arrays, BI.DataItem, BI.DataSource, BI.Persist;
+  System.SysUtils, System.Classes, BI.Arrays, BI.DataItem, BI.DataSource, BI.Persist;
 
 type
   EBIJSON=class(EBIException);
@@ -87,6 +87,10 @@ type
   public
     Header : Boolean;
 
+    class function ISOText(const Value:TDateTime):String; static;
+    // Compact result with ordered column names and positional rows.
+    class procedure AppendTable(const B:TStringBuilder; const Data:TDataItem); static;
+
     class function AsString(const AData: TDataItem; const Header:Boolean): String; overload; static;
     class function FileFilter: TFileFilters; override;
     class function Supports(const Extension:String):Boolean; override;
@@ -95,7 +99,7 @@ type
 implementation
 
 uses
-  System.SysUtils,
+  System.Math, System.DateUtils,
   {$IFDEF FPC}
   BI.FPC, BI.JSON.FPC,
   {$ELSE}
@@ -594,6 +598,75 @@ begin
 end;
 
 { TBIJSONExport }
+
+class function TBIJSONExport.ISOText(const Value:TDateTime):String;
+begin
+  if (Trunc(Value)=0) and (Value>=0) then Result:=''
+  else Result:=FormatDateTime('yyyy"-"mm"-"dd',Value);
+
+  if (Result='') or (Frac(Value)<>0) then
+  begin
+    if Result<>'' then Result:=Result+' ';
+    Result:=Result+FormatDateTime('hh":"nn":"ss',Value);
+    if MilliSecondOf(Value)<>0 then Result:=Result+FormatDateTime('"."zzz',Value);
+  end;
+end;
+
+procedure Quoted(const B:TStringBuilder; const S:string);
+var C:Char;
+begin
+  B.Append('"');
+  for C in S do
+    case C of
+      '"','\': B.Append('\').Append(C);
+      #0..#31: B.Append('\u').Append(IntToHex(Ord(C),4));
+    else
+      B.Append(C);
+    end;
+  B.Append('"');
+end;
+
+procedure Number(const B:TStringBuilder; const X:Extended);
+begin
+  if IsNan(X) or IsInfinite(X) then B.Append('null')
+  else B.Append(FloatToStrF(X,ffGeneral,17,0,TFormatSettings.Invariant));
+end;
+
+class procedure TBIJSONExport.AppendTable(const B:TStringBuilder; const Data:TDataItem);
+var I,J:NativeInt;
+    Col:TDataItem;
+begin
+  B.Append('{"columns":[');
+  for J:=0 to Data.Items.Count-1 do
+  begin
+    if J>0 then B.Append(',');
+    Quoted(B,Data.Items[J].Name);
+  end;
+  B.Append('],"rows":[');
+  for I:=0 to Data.Count-1 do
+  begin
+    if I>0 then B.Append(',');
+    B.Append('[');
+    for J:=0 to Data.Items.Count-1 do
+    begin
+      if J>0 then B.Append(',');
+      Col:=Data.Items[J];
+      if Col.Missing[I] then B.Append('null')
+      else case Col.Kind of
+        dkInt32,dkInt64: B.Append(Col.DataToString(I));
+        dkSingle: Number(B,Col.SingleData[I]);
+        dkDouble: Number(B,Col.DoubleData[I]);
+        dkExtended: Number(B,Col.ExtendedData[I]);
+        dkDateTime: Quoted(B,ISOText(Col.DateTimeData[I]));
+        dkBoolean: if Col.BooleanData[I] then B.Append('true') else B.Append('false');
+      else
+        Quoted(B,Col.DataToString(I));
+      end;
+    end;
+    B.Append(']');
+  end;
+  B.Append(']}');
+end;
 
 // http://www.ietf.org/rfc/rfc4627.txt  Section: 2.5 (invalid characters)
 function TBIJSONExport.Escape(const S:String):String;

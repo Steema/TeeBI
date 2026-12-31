@@ -910,7 +910,7 @@ begin
   if Quote=#0 then
      result:=S
   else
-     result:=Quote+S+Quote;
+     result:=Quote+StringReplace(S,Quote,Quote+Quote,[rfReplaceAll])+Quote;
 end;
 
 function TBICSVExport.Row(const AIndex:TInteger; const AItems:TDataArray):String;

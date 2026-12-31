@@ -71,6 +71,7 @@ type
     procedure DoEmit(const AItems: TStrings); override;
   public
     var
+      EscapeText : Boolean;
       Borders : Boolean;
       Colorizers : TDataColorizers;
       Plain : Boolean;
@@ -541,6 +542,13 @@ begin
   end;
 end;
 
+function HTMLText(const S:String):String;
+begin
+  Result:=StringReplace(S,'&','&amp;',[rfReplaceAll]);
+  Result:=StringReplace(Result,'<','&lt;',[rfReplaceAll]);
+  Result:=StringReplace(Result,'>','&gt;',[rfReplaceAll]);
+end;
+
 function TBIHTMLExport.CellValue(const AItem:TDataItem; const AIndex:TInteger):String;
 begin
   if (not Plain) and (AItem.Kind=TDataKind.dkBoolean) then
@@ -558,7 +566,10 @@ begin
     end;
   end
   else
+  begin
     result:=DataToString(AItem,AIndex);
+    if EscapeText then result:=HTMLText(result);
+  end;
 end;
 
 function TBIHTMLExport.Row(const AIndex:TInteger; const AData:TDataArray):String;
@@ -747,7 +758,8 @@ function TBIHTMLExport.Headers(const AddSortIcons:Boolean):String;
         AddedSortIcons:=tmpSort<>'';
       end;
 
-      result:='<th'+ColSpan(SpanCount(AData))+CellAlign(AData,True)+'>'+AData.Name+tmpSort+'</th>';
+      if EscapeText then result:=HTMLText(AData.Name) else result:=AData.Name;
+      result:='<th'+ColSpan(SpanCount(AData))+CellAlign(AData,True)+'>'+result+tmpSort+'</th>';
     end;
 
   var Item : TDataItem;

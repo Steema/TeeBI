@@ -15,7 +15,7 @@ interface
 uses
   System.Classes, System.SysUtils,
   BI.DataSource, BI.DataItem, BI.Arrays, BI.Persist, BI.XMLData,
-  BI.Web, BI.Excel;
+  BI.Excel;
 
 type
   EExcelException=class(EBIException);

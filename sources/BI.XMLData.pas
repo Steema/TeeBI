@@ -76,6 +76,7 @@ type
     Destructor Destroy; override;
 
     class function CreateParser:TXmlEngine; static;
+    class function FromTableFile(const FileName:String):TDataItem; static;
 
     class function FileFilter: TFileFilters; override;
     function Import(const Folder:String; Recursive:Boolean=False):TDataArray; overload;
@@ -106,6 +107,7 @@ type
     procedure DoEmit(const AItems: TStrings); override;
   public
     Emit : TBIXMLEmit;
+    PlainValues : Boolean;
 
     class function FileFilter: TFileFilters; override;
     class function Supports(const Extension:String):Boolean; override;
@@ -448,6 +450,81 @@ begin
  result:=Xml.Parse(Text);
 end;
 
+// A flat XML table has one row element per record. Keep hierarchical
+// imports separate so SQL never treats a nested table as a scalar.
+class function TBIXML.FromTableFile(const FileName:String):TDataItem;
+var Reader:TBIXML;
+    Parser:TXmlEngine;
+    Table:TDataItem;
+    Row,Field,Count:Integer;
+    RowName:String;
+    Seen:TStringList;
+
+  procedure Put(const Key,Value:String);
+  var Col:TDataItem;
+      I:Integer;
+  begin
+    if Seen.IndexOf(Key)>=0 then raise EBIXML.Create('Duplicate XML field '+Key);
+    Seen.Add(Key);
+    Col:=Table.Items.Find(Key);
+    if Col=nil then
+    begin
+      Col:=Table.Items.Add(Key,Reader.GuessKind(Value));
+      Col.Resize(Count);
+      for I:=0 to Row-1 do Col.Missing[I]:=True;
+    end;
+    Reader.SetColumn(Col,Row,Value);
+  end;
+
+begin
+  Reader:=TBIXML.Create;
+  Seen:=nil;
+  try
+    Seen:=TStringList.Create;
+    Seen.Sorted:=True;
+    Parser:=CreateParser;
+    Reader.XML:=Parser;
+    Parser.LoadFromFile(FileName);
+    if not Parser.IsValid then raise EBIXML.Create('Invalid XML document');
+    Count:=Parser.Count;
+    Table:=TDataItem.Create(True);
+    try
+      Table.Name:=Parser.Name;
+      Table.Resize(Count);
+      for Row:=0 to Count-1 do
+      begin
+        Parser.Item(Row);
+        if Parser.HasText then raise EBIXML.Create('Expected XML rows with fields');
+        if Row=0 then RowName:=Parser.Name
+        else if RowName<>Parser.Name then raise EBIXML.Create('Expected repeated XML rows');
+        Seen.Clear;
+        for Field:=0 to Parser.AttributeCount-1 do
+          Put(Parser.AttributeName(Field),Parser.Attribute(Field));
+        for Field:=0 to Parser.Count-1 do
+        begin
+          Parser.Item(Field);
+          if (Parser.AttributeCount<>0) or ((Parser.Count>0) and not Parser.HasText) then
+             raise EBIXML.Create('Expected a scalar XML field: '+Parser.Name);
+          Put(Parser.Name,Parser.Text);
+          Parser.Parent;
+        end;
+        for Field:=0 to Table.Items.Count-1 do
+          if Seen.IndexOf(Table.Items[Field].Name)<0 then
+             Table.Items[Field].Missing[Row]:=True;
+        Parser.Parent;
+      end;
+      if Table.Items.Count=0 then raise EBIXML.Create('No XML fields found');
+      Result:=Table;
+    except
+      Table.Free;
+      raise;
+    end;
+  finally
+    Seen.Free;
+    Reader.Free;
+  end;
+end;
+
 function TBIXML.ImportText(const Text:String): TDataItem;
 begin
   result:=nil;
@@ -479,23 +556,18 @@ end;
 
 // Validate tag
 function XMLTag(const S:String):String;
+var I:Integer;
 begin
   {$IFDEF FPC}
-  result:=TFPCXML.Normalize(S);
+  Result:=TFPCXML.Normalize(S);
   {$ELSE}
-
-  if S='' then
-     result:='_'
-  else
-  begin
-    result:=S.Replace(' ','_');
-
-    if result.StartsWith('xml',True) then
-       result:='_'+result;
-
-    if (result.Chars[1]<>'_') and (not result.Chars[1].IsLetter) then
-       result:='_'+result;
-  end;
+  Result:=S;
+  if S='' then Exit('_');
+  for I:=1 to Length(S) do
+    if not (S[I].IsLetterOrDigit or CharInSet(S[I],['_','-','.'])) then
+       Result[I]:='_';
+  if Result.StartsWith('xml',True) or not ((Result[1]='_') or Result[1].IsLetter) then
+     Result:='_'+Result;
   {$ENDIF}
 end;
 
@@ -563,7 +635,8 @@ begin
         begin
           tmpC:=DataToString(Col,AIndex);
 
-          case Col.Kind of
+          if PlainValues then tmpC:=EscapeXML(tmpC)
+          else case Col.Kind of
             dkText     : tmpC:='"'+EscapeXML(tmpC)+'"';
             dkDateTime : tmpC:='"'+tmpC+'"';
           end;
@@ -647,7 +720,7 @@ begin
        AddHeader(Tab,Cursor.Data)
     else
     begin
-      tmpTag:=XMLTag(Data.Name);
+      if PlainValues then tmpTag:='rows' else tmpTag:=XMLTag(Data.Name);
 
       AItems.Add('<'+tmpTag+'>');
 

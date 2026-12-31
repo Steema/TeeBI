@@ -51,6 +51,9 @@ type
     property LocalOnly:Boolean read FLocalOnly write FLocalOnly;
     destructor Destroy; override;
     procedure Run(const Text:String; const Output:TSQLResultProc=nil);
+    function QueryJSON(const Text:String):String;
+    function QueryText(const Text,FormatName:String):String;
+    procedure ExportFile(const Text,FileName:String);
     procedure ImportFile(const Name,FileName:String);
     class function ISOText(const Value:TDateTime):String; static;
     class procedure Execute(const Text:String; const Output:TSQLResultProc=nil); static;
@@ -59,7 +62,9 @@ type
 
 implementation
 
-uses BI.Persist, BI.CSV, BI.JSON, SysUtils, Classes, Variants, DateUtils, Generics.Collections, BI.DataSource, BI.Expressions, BI.Expression;
+uses BI.Persist, BI.CSV, BI.JSON, BI.Markdown, BI.XMLData, BI.Html,
+     {$IFNDEF FPC}BI.GIS, BI.Excel.XLSX, System.IOUtils,{$ENDIF}
+     SysUtils, Classes, Variants, Generics.Collections, BI.DataSource, BI.Expressions, BI.Expression;
 
 type
   TFilterCursor=class(TDataCursor);
@@ -374,15 +379,7 @@ end;
 
 class function TSQLScript.ISOText(const Value:TDateTime):String;
 begin
-  if (Trunc(Value)=0) and (Value>=0) then Result:=''
-  else Result:=FormatDateTime('yyyy"-"mm"-"dd',Value);
-
-  if (Result='') or (Frac(Value)<>0) then
-  begin
-    if Result<>'' then Result:=Result+' ';
-    Result:=Result+FormatDateTime('hh":"nn":"ss',Value);
-    if MilliSecondOf(Value)<>0 then Result:=Result+FormatDateTime('"."zzz',Value);
-  end;
+  Result:=TBIJSONExport.ISOText(Value);
 end;
 
 // Parse fixed-width dates and times without consulting regional settings.
@@ -886,13 +883,12 @@ end;
 function ReadTable(const FileName:String):TDataItem;
 var Ext:String;
     Root:TDataItem;
+    Reader:TBIFileSourceClass;
 begin
   if not FileExists(FileName) then
      raise ESQLParser.Create('File not found: '+FileName);
   Ext:=ExtractFileExt(FileName);
-  if SameText(Ext,'.csv') then Result:=TBICSV.FromFile(FileName)
-  else if SameText(Ext,'.json') then Result:=TBIJSON.FromFile(FileName)
-  else if SameText(Ext,TDataItemPersistence.Extension) then
+  if SameText(Ext,TDataItemPersistence.Extension) then
      Result:=TDataItemPersistence.Load(FileName)
   else if SameText(Ext,TPersistence.Extension) then
   begin
@@ -905,7 +901,17 @@ begin
       raise;
     end;
   end
-  else raise ESQLParser.Create('Unsupported file type: '+Ext);
+  else
+  begin
+    // Only tabular readers. Never run a .sql file as a data source.
+    Reader:=TBIFileImporters.GuessExtension(Ext);
+    if not ((Reader=TBICSV) or (Reader=TBIJSON) or (Reader=TBIXML) or
+            (Reader=TBIMarkdown) or (Reader=TBIHTML)
+            {$IFNDEF FPC}or (Reader=TBIGeoJSON) or (Reader=TBIExcelXLSX){$ENDIF}) then
+       raise ESQLParser.Create('Unsupported file type: '+Ext);
+    if Reader=TBIXML then Result:=TBIXML.FromTableFile(FileName)
+    else Result:=Reader.FromFile(FileName);
+  end;
   if Result=nil then raise ESQLParser.Create('Cannot read '+FileName);
   if not Result.AsTable then
   begin
@@ -973,6 +979,8 @@ begin
     SQL:='';
   end;
 end;
+
+{$I BI.SQL.Script.Output.inc}
 
 class procedure TSQLScript.Execute(const Text:String; const Output:TSQLResultProc);
 var Script:TSQLScript;
