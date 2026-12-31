@@ -1,12 +1,13 @@
 // Match once, then gather columns into an exactly sized result. Keep the
 // left scan order and link duplicate right keys in their original order.
 procedure MatchRows(const Dest,L,R,LKey,RKey,Measure:TDataItem);
+type TRowIndices=array of NativeInt;
 var TextHeads:TDictionary<String,NativeInt>;
     IntHeads:TDictionary<Int64,NativeInt>;
-    Links,LeftRows,RightRows:TNativeIntArray;
+    Links,LeftRows,RightRows:TRowIndices;
     I,J,N,Capacity:NativeInt;
     K,Value,Remaining:Int64;
-    Slots:TNativeIntArray;
+    Slots:TRowIndices;
     Totals:TInt64Array;
     Target:TDataItem;
     Slot:NativeInt;
@@ -17,7 +18,7 @@ var TextHeads:TDictionary<String,NativeInt>;
     else Result:=Col.Int64Data[Row];
   end;
 
-  procedure Gather(const Source:TDataItem; const Rows:TNativeIntArray; const Offset:Integer);
+  procedure Gather(const Source:TDataItem; const Rows:TRowIndices; const Offset:Integer);
   var C:Integer;
       A,B:TDataItem;
       X:NativeInt;
