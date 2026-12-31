@@ -1152,7 +1152,7 @@ var
 
 procedure CreateSQLFormat;
 begin
-  SQLFormatSettings := TFormatSettings.Create;
+  SQLFormatSettings := {$IFDEF FPC}DefaultFormatSettings{$ELSE}TFormatSettings.Create{$ENDIF};
   SQLFormatSettings.DateSeparator := '-';
   SQLFormatSettings.TimeSeparator := ':';
   SQLFormatSettings.ShortDateFormat := 'yyyy-mm-dd';

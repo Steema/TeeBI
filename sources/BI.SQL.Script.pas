@@ -62,7 +62,7 @@ type
 
 implementation
 
-uses BI.Persist, BI.CSV, BI.JSON, BI.Markdown, BI.XMLData, BI.Html,
+uses BI.Persist, BI.CSV, BI.JSON, BI.Markdown, BI.XMLData, {$IFNDEF TEEBI_HEADLESS}BI.Html,{$ENDIF}
      {$IFNDEF FPC}BI.GIS, BI.Excel.XLSX, System.IOUtils,{$ENDIF}
      SysUtils, Classes, Variants, Generics.Collections, BI.DataSource, BI.Expressions, BI.Expression;
 
@@ -250,7 +250,7 @@ var I:Integer;
     Buffer:TStringBuilder;
 begin
   if Length(Params)<>ParamCount then raise ESQLParser.Create('SQL parameter count mismatch');
-  Format:=TFormatSettings.Create;
+  Format:={$IFDEF FPC}DefaultFormatSettings{$ELSE}TFormatSettings.Create{$ENDIF};
   Format.DecimalSeparator:='.';
   SetLength(Literals,ParamCount);
   for I:=0 to High(Params) do
@@ -599,7 +599,7 @@ begin
     Count:=Length(Columns);
     for I:=0 to Count-1 do Columns[I]:=I;
   end;
-  Format:=TFormatSettings.Create;
+  Format:={$IFDEF FPC}DefaultFormatSettings{$ELSE}TFormatSettings.Create{$ENDIF};
   Format.DecimalSeparator:='.';
   SetLength(Values,Table.Items.Count);
   SetLength(Missing,Length(Values));
@@ -906,7 +906,7 @@ begin
     // Only tabular readers. Never run a .sql file as a data source.
     Reader:=TBIFileImporters.GuessExtension(Ext);
     if not ((Reader=TBICSV) or (Reader=TBIJSON) or (Reader=TBIXML) or
-            (Reader=TBIMarkdown) or (Reader=TBIHTML)
+            (Reader=TBIMarkdown) {$IFNDEF TEEBI_HEADLESS}or (Reader=TBIHTML){$ENDIF}
             {$IFNDEF FPC}or (Reader=TBIGeoJSON) or (Reader=TBIExcelXLSX){$ENDIF}) then
        raise ESQLParser.Create('Unsupported file type: '+Ext);
     if Reader=TBIXML then Result:=TBIXML.FromTableFile(FileName)

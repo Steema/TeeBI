@@ -9,7 +9,7 @@ unit BI.JSON;
 interface
 
 uses
-  System.SysUtils, System.Classes, BI.Arrays, BI.DataItem, BI.DataSource, BI.Persist;
+  {System.}SysUtils, {System.}Classes, BI.Arrays, BI.DataItem, BI.DataSource, BI.Persist;
 
 type
   EBIJSON=class(EBIException);
@@ -99,7 +99,7 @@ type
 implementation
 
 uses
-  System.Math, System.DateUtils,
+  {System.}Math, {System.}DateUtils,
   {$IFDEF FPC}
   BI.FPC, BI.JSON.FPC,
   {$ELSE}
@@ -627,9 +627,19 @@ begin
 end;
 
 procedure Number(const B:TStringBuilder; const X:Extended);
+{$IFDEF FPC}
+var F:TFormatSettings;
+{$ENDIF}
 begin
   if IsNan(X) or IsInfinite(X) then B.Append('null')
-  else B.Append(FloatToStrF(X,ffGeneral,17,0,TFormatSettings.Invariant));
+  else
+  begin
+    {$IFDEF FPC}
+    F:=DefaultFormatSettings;
+    F.DecimalSeparator:='.';
+    {$ENDIF}
+    B.Append(FloatToStrF(X,ffGeneral,17,0,{$IFDEF FPC}F{$ELSE}TFormatSettings.Invariant{$ENDIF}));
+  end;
 end;
 
 class procedure TBIJSONExport.AppendTable(const B:TStringBuilder; const Data:TDataItem);

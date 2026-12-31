@@ -2715,7 +2715,7 @@ procedure TMeasure.Accumulate(const Index,ByIndex,By2: TInteger);
         dkInt64: CheckMinMax(Int64(tmp));
        dkSingle: CheckMinMax(Single(tmp));
        dkDouble: CheckMinMax(Double(tmp));
-     dkExtended: CheckMinMax(Extended(tmp));
+     dkExtended: CheckMinMax({$IFDEF HASEXTENDED}Extended{$ELSE}Double{$ENDIF}(tmp));
      dkDateTime: CheckMinMax(TDateTime(tmp));
          dkText: CheckMinMax(String(tmp));
       dkBoolean: CheckMinMax(Boolean(tmp));

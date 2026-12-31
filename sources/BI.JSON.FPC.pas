@@ -77,8 +77,8 @@ function TFPCJSON.ObjectChild(const Index:Integer):String;
 begin
   Push;
 
-  JSON:=TJSONObject(JSON).Items[Index];
   result:=TJSONObject(JSON).Names[Index];
+  JSON:=TJSONObject(JSON).Items[Index];
 end;
 
 procedure TFPCJSON.Push;
@@ -146,7 +146,7 @@ end;
 procedure TFPCJSON.Parse(const Text:String);
 var P : TJSONParser;
 begin
-  JSON.Free;
+  FreeAndNil(JSON);
 
   P:=TJSONParser.Create(Text);
   try

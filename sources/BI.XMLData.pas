@@ -30,7 +30,7 @@ interface
 
 
 uses
-  System.Classes,
+  {System.}Classes,
   BI.Arrays, BI.DataItem, BI.DataSource;
 
 type
@@ -116,7 +116,7 @@ type
 implementation
 
 uses
-  System.SysUtils,
+  {System.}SysUtils,
   {$IFDEF FPC}
   BI.XMLData.FPC,
   {$ELSE}

@@ -9,13 +9,13 @@ unit BI.CSV;
 interface
 
 uses
-  System.Classes, System.Types,
+  {System.}Classes, {System.}Types,
   {$IFDEF FPC}
   BI.FPC,
   {$ELSE}
   System.Diagnostics,
   {$ENDIF}
-  System.SysUtils, BI.DataItem, BI.DataSource, BI.Arrays, BI.Arrays.Strings,
+  {System.}SysUtils, BI.DataItem, BI.DataSource, BI.Arrays, BI.Arrays.Strings,
   BI.Persist;
 
 type

@@ -451,6 +451,7 @@ type
     class function TryConvert(const Value:String):Boolean; overload; static; inline;
   end;
 
+{$IFNDEF TEEBI_HEADLESS}
   // Returns True when some of the Values of a TDataItem is suitable to be grouped as "Other" 
   TBIChartOthersCalculator=class
   public
@@ -458,6 +459,7 @@ type
                             const Pie,Auto:Boolean; out VisibleRows,OtherRows:TArray<Integer>;
                             out Small:Double; out Caption:String):Boolean; static;
   end;
+{$ENDIF}
 
 implementation
 
@@ -477,7 +479,7 @@ uses
   Posix.Unistd,
   {$ENDIF}
 
-  {System.}Masks,
+  {$IFNDEF TEEBI_HEADLESS}{System.}Masks,{$ENDIF}
 
   {$IFDEF FPC}
   BI.FPC,
@@ -491,6 +493,7 @@ uses
   {$IFNDEF FPC}
   System.Generics.Collections,
   System.Generics.Defaults,
+
   {$ENDIF}
 
   BI.Arrays.Strings,
@@ -865,7 +868,7 @@ var
 *)
 begin
   if TFile.Exists(FileName) then
-     Result := TFile.GetSize(FileName)
+     Result := TFile.{$IFNDEF FPC}GetSize{$ELSE}Size{$ENDIF}(FileName)
   else
      Result := -1;
 
@@ -1141,7 +1144,7 @@ var tmp : TBIFileSourceClass;
 begin
   tmpExtension:=TPath.GetExtension(AFileName);
 
-  tmp:=FindImporterClass(tmpExtension);
+  tmp:=FindImporterClass(AFileName);
 
   if tmp=nil then
      result:=nil
@@ -1166,7 +1169,7 @@ function TBIFileSource.ImportFile(const FileName: String): TDataArray;
 var tmp : TBIFileSourceClass;
     tmpImport : TBIFileSource;
 begin
-  tmp:=FindImporterClass(TPath.GetExtension(FileName));
+  tmp:=FindImporterClass(FileName);
 
   if tmp=nil then
      result:=nil
@@ -3962,6 +3965,7 @@ begin
     ADest.CopyFrom(ADestPos,ASource,AIndex);
 end;
 
+{$IFNDEF TEEBI_HEADLESS}
 resourcestring
   SChartOthers = 'Others (%d)';
 
@@ -4105,6 +4109,7 @@ begin
 
   result:=True;
 end;
+{$ENDIF}
 
 type
   TBINativeImporter=class(TBIFileSource)

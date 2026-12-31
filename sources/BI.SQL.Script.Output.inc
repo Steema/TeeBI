@@ -35,16 +35,18 @@ begin
   begin
     Kind:=TBIExporters.GuessExtension(Ext);
     if not ((Kind=TBICSVExport) or (Kind=TBIJSONExport) or
-            (Kind=TBIXMLExport) or (Kind=TBIHTMLExport) or (Kind=TBIMarkdownExport)) then
+            (Kind=TBIXMLExport) {$IFNDEF TEEBI_HEADLESS}or (Kind=TBIHTMLExport){$ENDIF} or (Kind=TBIMarkdownExport)) then
        raise ESQLParser.Create('Unsupported output format: '+Ext);
     Writer:=Kind.Create;
     if (Kind=TBICSVExport) and SameText(Ext,'.tsv') then TBICSVExport(Writer).Delimiter:=#9;
     if Kind=TBIXMLExport then TBIXMLExport(Writer).PlainValues:=True;
+    {$IFNDEF TEEBI_HEADLESS}
     if Kind=TBIHTMLExport then
     begin
       TBIHTMLExport(Writer).Plain:=True;
       TBIHTMLExport(Writer).EscapeText:=True;
     end;
+    {$ENDIF}
   end;
 end;
 

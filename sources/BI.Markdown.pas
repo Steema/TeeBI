@@ -9,7 +9,7 @@ unit BI.Markdown;
 interface
 
 uses
-  System.Classes, BI.DataItem, BI.DataSource, BI.Arrays;
+  {System.}Classes, BI.DataItem, BI.DataSource, BI.Arrays;
 
 type
   TBIMarkdown=class(TBITextSource)
@@ -33,7 +33,7 @@ type
 implementation
 
 uses
-  System.SysUtils, BI.CSV;
+  {System.}SysUtils, BI.CSV;
 
 class function TBIMarkdown.FileFilter:TFileFilters;
 begin

@@ -27,7 +27,7 @@ var X : TBIXML; Data : TDataArray;
 *)
 
 uses
-  System.Classes, BI.XMLData, XMLRead, DOM;
+  Classes, BI.XMLData, XMLRead, DOM;
 
 type
   TFPCXML=class(TXMLEngine)
@@ -157,7 +157,7 @@ end;
 
 function TFPCXML.Text:String;
 begin
-  result:=Node.NodeValue;
+  result:=Node.TextContent;
 end;
 
 function TFPCXML.HasText:Boolean;

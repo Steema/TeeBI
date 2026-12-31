@@ -88,7 +88,7 @@ implementation
 {$ENDIF}
 
 uses
-  {System.}SysUtils, {System.}Masks,
+  {System.}SysUtils, {$IFDEF TEEBI_HEADLESS}BI.FPC,{$ELSE}{System.}Masks,{$ENDIF}
 
   {$IFDEF FPC}
   // MTProcs <-- DoParallel

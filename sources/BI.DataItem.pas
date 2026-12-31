@@ -1742,7 +1742,14 @@ procedure TDataItem.CreateMasterIndex;
 
 var Map : TDataMap;
     tmpMaster : TDataItem;
+    {$IFDEF FPC}
+    {$DEFINE BI_INDEX_TEMP}
+    {$ELSE}
     {$IF CompilerVersion<=25}
+    {$DEFINE BI_INDEX_TEMP}
+    {$ENDIF}
+    {$ENDIF}
+    {$IFDEF BI_INDEX_TEMP}
     tmp : TDataArray;
     {$ENDIF}
 begin
@@ -1759,7 +1766,7 @@ begin
   begin
     // Resolve through the master's map, retaining original row positions.
 
-    {$IF CompilerVersion>25}
+    {$IFNDEF BI_INDEX_TEMP}
     IMaster.Index:=CreateIndexMulti([Self]);
     {$ELSE}
     SetLength(tmp,1);

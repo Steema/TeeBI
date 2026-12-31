@@ -9,7 +9,7 @@ unit BI.FPC;
 interface
 
 uses
-  SysUtils, Classes, Graphics, StreamEx, BI.Arrays.Strings;
+  SysUtils, Classes, StreamEx, BI.Arrays.Strings;
 
 type
   TProc<T>=procedure(const Value:T);
@@ -50,7 +50,7 @@ type
   TDirectory=record
   public
     class function Exists(const AFolder:String):Boolean; static;
-    class function GetFiles(const APath,APattern:String):TStringArray; static;
+    class function GetFiles(const APath:String; const APattern:String='*'):TStringArray; static;
     class function GetDirectories(const AFolder:String):TStringArray; static;
     class procedure Move(const AFromDir,AToDir:String); static; static;
   end;
@@ -75,6 +75,16 @@ type
 
     property FileName[Index:Integer]:String read Get;
   end;
+
+  {$IFDEF TEEBI_HEADLESS}
+  TMask=class
+  private
+    Pattern:String;
+  public
+    constructor Create(const Value:String);
+    function Matches(const S:String):Boolean;
+  end;
+  {$ENDIF}
 
   TColor=type Cardinal;
 
@@ -112,7 +122,22 @@ implementation
 
 uses
   //StrUtils,
-  Masks, LazFileUtils, zipper;
+  zipper;
+
+{$IFDEF TEEBI_HEADLESS}
+function fnmatch(Pattern,Subject:PChar; Flags:Integer):Integer; cdecl; external 'c';
+
+constructor TMask.Create(const Value:String);
+begin
+  inherited Create;
+  Pattern:=Value;
+end;
+
+function TMask.Matches(const S:String):Boolean;
+begin
+  Result:=fnmatch(PChar(Pattern),PChar(S),0)=0;
+end;
+{$ENDIF}
 
 function TStopWatch.ElapsedMilliseconds:Int64;
 begin
@@ -201,7 +226,12 @@ end;
 
 class function TFile.Size(const AFileName: String): Int64;
 begin
-  result:=FileSizeUtf8(AFileName);
+  with TFileStream.Create(AFileName,fmOpenRead or fmShareDenyNone) do
+  try
+    result:=Size;
+  finally
+    Free;
+  end;
 end;
 
 { TZipFile }
@@ -273,33 +303,25 @@ begin
   RenameFile(AFromDir,AToDir);
 end;
 
-class function TDirectory.GetFiles(const APath, APattern: String): TStringArray;
+class function TDirectory.GetFiles(const APath:String; const APattern:String): TStringArray;
 var tmp : TSearchRec;
     L : Integer;
-    Mask: TMask;
+
 begin
   result:=nil;
 
-  if FindFirstUTF8(APath+'\*.*',faAnyFile,tmp)=0 then
-  begin
-    Mask:=TMask.Create(APattern);
-    try
-      repeat
-        if (tmp.Attr and FaDirectory) <> FaDirectory then
-        begin
-          if Mask.Matches(tmp.Name) then
-          begin
-            L:=Length(result);
-            SetLength(result,L+1);
-            result[L]:=tmp.Name;
-          end;
-        end;
-      until FindNextUTF8(tmp)<>0;
-    finally
-      Mask.Free;
-    end;
-
-    FindCloseUTF8(tmp);
+  if FindFirst(IncludeTrailingPathDelimiter(APath)+APattern,faAnyFile,tmp)=0 then
+  try
+    repeat
+      if (tmp.Attr and faDirectory)=0 then
+      begin
+        L:=Length(result);
+        SetLength(result,L+1);
+        result[L]:=tmp.Name;
+      end;
+    until FindNext(tmp)<>0;
+  finally
+    FindClose(tmp);
   end;
 end;
 
@@ -309,7 +331,7 @@ var tmp : TSearchRec;
 begin
   result:=nil;
 
-  if FindFirstUTF8(AFolder+'\*.*',faAnyFile,tmp)=0 then
+  if FindFirst(IncludeTrailingPathDelimiter(AFolder)+'*',faAnyFile,tmp)=0 then
   begin
     repeat
       if (tmp.Attr and FaDirectory) = FaDirectory then
@@ -321,9 +343,9 @@ begin
           result[L]:=tmp.Name;
         end;
       end;
-    until FindNextUTF8(tmp)<>0;
+    until FindNext(tmp)<>0;
 
-    FindCloseUTF8(tmp);
+    FindClose(tmp);
   end;
 end;
 

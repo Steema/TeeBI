@@ -204,7 +204,7 @@ end;
 
 function TSystemCompression.ExtractFiles(const AFileName, AFolder, APassword:String;
                                          const AError:TCompressionError;
-                                         const CreateSubDirs:Boolean):TStringArray;
+                                         const CreateSubDirs:Boolean):TArrayOfStrings;
 
   procedure DoError;
   var tmp : String;

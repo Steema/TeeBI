@@ -468,7 +468,7 @@ begin
   if not VarIsFloat(V) then Exit(VarToStr(V));
   F:=FormatSettings;
   F.DecimalSeparator:='.';
-  result:=FloatToStr(V,F);
+  result:=FloatToStr({$IFDEF FPC}Extended(V){$ELSE}V{$ENDIF},F);
   if (Pos('.',result)=0) and (Pos('E',result)=0) then result:=result+'.0';
 end;
 

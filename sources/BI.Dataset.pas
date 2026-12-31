@@ -859,7 +859,7 @@ procedure TBIDataset.InternalInitFieldDefs;
     begin
       for t:=Fields.Count-1 downto 0 do
       begin
-        if FieldDefs.IndexOf(Fields[t].{$IFDEF LCL}FieldName{$ELSE}FullName{$ENDIF})=-1 then
+        if FieldDefs.IndexOf(Fields[t].{$IFDEF FPC}FieldName{$ELSE}FullName{$ENDIF})=-1 then
            Fields.Remove(Fields[t]);
       end;
     end;
