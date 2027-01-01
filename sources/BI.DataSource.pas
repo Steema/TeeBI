@@ -295,6 +295,9 @@ type
     class function GetFileSize(const FileName:String):Int64; static;
     class function GuessFromContent(const S:TStrings):TBIFileSourceClass; static;
 
+    class function TempFolder:String; static;
+    class procedure DeleteFolder(const Folder:String); static;
+    class function GetFilesFrom(const Folder,IncludePattern,ExcludePattern:String; Recursive:Boolean):TStringDynArray; static;
     class function IncludedFiles(const AStore:String; const ADef:TDataDefinition):TStringDynArray; static;
 
     function Import(const Folder,IncludePattern,ExcludePattern:String; Recursive:Boolean):TDataArray; overload;
@@ -537,7 +540,7 @@ begin
      result:=TDataItem.Create(AData);
 end;
 
-function GetFilesFrom(const Folder,IncludePattern,ExcludePattern:String; Recursive:Boolean):TStringDynArray;
+class function TBIFileSource.GetFilesFrom(const Folder,IncludePattern,ExcludePattern:String; Recursive:Boolean):TStringDynArray;
 type
   TMaskArray=Array of TMask;
 
@@ -717,6 +720,30 @@ end;
 
 { TBIFileSource }
 
+class function TBIFileSource.TempFolder:String;
+var ID:TGUID;
+begin
+  if CreateGUID(ID)<>0 then
+     raise EBIException.Create('Cannot create a temporary folder');
+  Result:=TPath.Combine(TPath.GetTempPath,'TeeBI-'+GUIDToString(ID));
+  if not CreateDir(Result) then RaiseLastOSError;
+end;
+
+class procedure TBIFileSource.DeleteFolder(const Folder:String);
+{$IFDEF FPC}
+var Name:String;
+begin
+  for Name in TDirectory.GetDirectories(Folder) do
+      DeleteFolder(TPath.Combine(Folder,Name));
+  for Name in TDirectory.GetFiles(Folder,'*') do
+      SysUtils.DeleteFile(TPath.Combine(Folder,Name));
+  if not RemoveDir(Folder) then RaiseLastOSError;
+{$ELSE}
+begin
+  TDirectory.Delete(Folder,True);
+{$ENDIF}
+end;
+
 function TBIFileSource.ImportZip(const FileName:String):TDataArray;
 
   function Password:String;
@@ -727,40 +754,14 @@ function TBIFileSource.ImportZip(const FileName:String):TDataArray;
        result:=IDefinition['ZipPassword'];
   end;
 
-  {$IFDEF FPC}
-  procedure DeleteFolder(const Folder:String);
-  var Name : String;
-  begin
-    for Name in TDirectory.GetDirectories(Folder) do
-        DeleteFolder(TPath.Combine(Folder,Name));
-
-    for Name in TDirectory.GetFiles(Folder,'*') do
-        SysUtils.DeleteFile(TPath.Combine(Folder,Name));
-
-    if not RemoveDir(Folder) then
-       RaiseLastOSError;
-  end;
-  {$ENDIF}
-
-var ID : TGUID;
-    Folder : String;
+var Folder:String;
 begin
-  if CreateGUID(ID)<>0 then
-     raise EBIException.Create('Cannot create a temporary ZIP folder');
-
-  Folder:=TPath.Combine(TPath.GetTempPath,'TeeBI-Zip-'+GUIDToString(ID));
-  if not CreateDir(Folder) then
-     RaiseLastOSError;
-
+  Folder:=TempFolder;
   try
     TCompression.ExtractToFolder(FileName,Folder,Password,CallOnError);
     result:=ImportFolder(Folder);
   finally
-    {$IFDEF FPC}
     DeleteFolder(Folder);
-    {$ELSE}
-    TDirectory.Delete(Folder,True);
-    {$ENDIF}
   end;
 end;
 

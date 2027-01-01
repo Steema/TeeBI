@@ -69,6 +69,8 @@ type
     Constructor Create(const AData:TDataItem; const AText:String);
 
     function Calculate(const ErrorProc:TBIErrorProc=nil):TDataItem;
+    class var DisableRemoteFiles:Boolean;
+    class function ReadTable(const FileName:String; const Query:String=''):TDataItem; static;
     class function DataFrom(const AProvider:TDataProvider): TDataItem; static;
 
     class function FindAggregate(var S:String; out Agg:TAggregate):Boolean; static;
@@ -151,7 +153,326 @@ uses
   {$IFDEF FPC}
   BI.FPC,
   {$ENDIF}
+  BI.CSV, BI.JSON, BI.Markdown, BI.XMLData, BI.Convert, BI.Compression,
+  {$IFNDEF TEEBI_HEADLESS}BI.Html,{$ENDIF}
+  {$IFNDEF FPC}BI.GIS, BI.Excel.XLSX, System.IOUtils, BI.Web,{$ELSE}fphttpclient, opensslsockets, zipper,{$ENDIF}
   {System.}SysUtils, {System.}Variants, BI.Languages.English, BI.Query;
+
+function Tabular(const Reader:TBIFileSourceClass):Boolean;
+begin
+  Result:=((Reader=TBICSV) or (Reader=TBIJSON) or (Reader=TBIXML) or
+            (Reader=TBIMarkdown) {$IFNDEF TEEBI_HEADLESS}or (Reader=TBIHTML){$ENDIF}
+            {$IFNDEF FPC}or (Reader=TBIGeoJSON) or (Reader=TBIExcelXLSX){$ENDIF});
+end;
+
+function ReadSingleTable(const FileName:String):TDataItem;
+var Ext:String;
+    Root:TDataItem;
+    Reader:TBIFileSourceClass;
+begin
+  if not FileExists(FileName) then
+     raise ESQLParser.Create('File not found: '+FileName);
+  Ext:=ExtractFileExt(FileName);
+  if SameText(Ext,TDataItemPersistence.Extension) then
+     Result:=TDataItemPersistence.Load(FileName)
+  else if SameText(Ext,TPersistence.Extension) then
+  begin
+    Result:=TPersistence.Load(FileName);
+    try
+      if Result=nil then raise ESQLParser.Create('Cannot load schema '+FileName);
+      TDataPersistence.Load(ChangeFileExt(FileName,TDataPersistence.Extension),Result,False);
+    except
+      Result.Free;
+      raise;
+    end;
+  end
+  else
+  begin
+    // Only tabular readers. Never run a .sql file as a data source.
+    Reader:=TBIFileImporters.GuessExtension(Ext);
+    if not Tabular(Reader) then
+       raise ESQLParser.Create('Unsupported file type: '+Ext);
+    if Reader=TBIXML then Result:=TBIXML.FromTableFile(FileName)
+    else Result:=Reader.FromFile(FileName);
+  end;
+  if Result=nil then raise ESQLParser.Create('Cannot read '+FileName);
+  if not Result.AsTable then
+  begin
+    Root:=Result;
+    try
+      if (Root.Items.Count<>1) or not Root.Items[0].AsTable then
+         raise ESQLParser.Create('Expected a single table: '+FileName);
+      Result:=Root.Items[0];
+      Root.Items.Delete(Result);
+    finally
+      Root.Free;
+    end;
+  end;
+end;
+
+
+procedure AppendTable(const Dest,Source:TDataItem; const Path:String);
+var I,J,Offset:Integer;
+    A,B:TDataItem;
+    Kind:TDataKind;
+begin
+  Offset:=Dest.Count;
+  for I:=0 to Source.Items.Count-1 do
+  begin
+    A:=Source.Items[I];
+    B:=Dest.Items.Find(A.Name);
+    if B=nil then
+    begin
+      B:=Dest.Items.Add(A.Name,A.Kind);
+      B.Resize(Offset);
+      for J:=0 to Offset-1 do B.Missing[J]:=True;
+    end
+    else if A.Kind<>B.Kind then
+    begin
+      if (A.Kind in [dkInt32,dkInt64]) and (B.Kind in [dkInt32,dkInt64]) then
+         Kind:=dkInt64
+      else if (A.Kind in [dkInt32..dkExtended]) and (B.Kind in [dkInt32..dkExtended]) then
+         Kind:=dkDouble
+      else
+         raise ESQLParser.Create('Incompatible column '+A.Name+' in '+Path);
+      if not TDataKindConvert.Convert(A,Kind) or not TDataKindConvert.Convert(B,Kind) then
+         raise ESQLParser.Create('Cannot convert column '+A.Name+' in '+Path);
+    end;
+  end;
+
+  Dest.Resize(Offset+Source.Count);
+  for I:=0 to Dest.Items.Count-1 do
+  begin
+    B:=Dest.Items[I];
+    A:=Source.Items.Find(B.Name);
+    for J:=0 to Source.Count-1 do
+        if A=nil then B.Missing[Offset+J]:=True
+        else B.CopyFrom(Offset+J,A,J);
+  end;
+end;
+
+// Only explicit identifiers request provenance. Ignore quoted paths and SQL literals.
+function SourceFields(const SQL:String):String;
+var I,First:Integer;
+    Quoted:Boolean;
+begin
+  Result:='';
+  if Pos('_',SQL)=0 then Exit;
+  Quoted:=False;
+  I:=1;
+  while I<=Length(SQL) do
+  begin
+    if SQL[I]='''' then Quoted:=not Quoted;
+    if not Quoted and CharInSet(SQL[I],['a'..'z','A'..'Z','_','0'..'9']) then
+    begin
+      First:=I;
+      repeat Inc(I) until (I>Length(SQL)) or not CharInSet(SQL[I],['a'..'z','A'..'Z','_','0'..'9']);
+      if SQL[First]='_' then Result:=Result+' '+LowerCase(Copy(SQL,First,I-First))+' ';
+    end
+    else Inc(I);
+  end;
+end;
+
+procedure AddOrigin(const Data:TDataItem; const Fields,Path,Archive,URL:String);
+
+  procedure Add(const Name,Value:String);
+  var Col:TDataItem;
+      I:Integer;
+  begin
+    if (Pos(' '+Name+' ',Fields)=0) or (Data.Items.Find(Name)<>nil) then Exit;
+    if Name='_row_number' then Col:=Data.Items.Add(Name,dkInt32)
+    else Col:=Data.Items.Add(Name,dkText);
+    Col.Resize(Data.Count);
+    for I:=0 to Data.Count-1 do
+      if Name='_row_number' then Col.Int32Data[I]:=I+1
+      else if Value='' then Col.Missing[I]:=True
+      else Col.TextData[I]:=Value;
+  end;
+
+begin
+  Add('_filename',ExtractFileName(Path));
+  Add('_filepath',Path);
+  Add('_folder',ExtractFileDir(Path));
+  Add('_extension',Copy(ExtractFileExt(Path),2,MaxInt));
+  Add('_archive',Archive);
+  Add('_url',URL);
+  Add('_row_number','');
+end;
+
+function ReadLocal(const FileName,Fields,Root,Archive,URL:String):TDataItem;
+
+  function ReadPart(const Name:String):TDataItem;
+  var Logical:String;
+  begin
+    Result:=ReadSingleTable(Name);
+    if Fields<>'' then
+    try
+      Logical:=Copy(Name,Length(Root)+1,MaxInt);
+      if (URL<>'') and (Archive='') then
+      begin
+        Logical:=StringReplace(URL,'/',PathDelim,[rfReplaceAll]);
+        if Pos('?',Logical)>0 then SetLength(Logical,Pos('?',Logical)-1);
+      end;
+      AddOrigin(Result,Fields,Logical,Archive,URL);
+    except
+      Result.Free;
+      raise;
+    end;
+  end;
+
+var Path,Folder,Mask,Name,Ext:String;
+    Recursive:Boolean;
+    Files:TStringList;
+    Part:TDataItem;
+begin
+  Path:=StringReplace(FileName,'/',PathDelim,[rfReplaceAll]);
+  if DirectoryExists(Path) then
+  begin
+    Folder:=Path;
+    Mask:='';
+  end
+  else
+  begin
+    Mask:=ExtractFileName(Path);
+    Folder:=ExtractFileDir(Path);
+    if (Pos('*',Path)=0) and (Pos('?',Path)=0) then
+       Exit(ReadPart(Path));
+  end;
+  Recursive:=ExtractFileName(Folder)='**';
+  if Recursive then Folder:=ExtractFileDir(Folder);
+  if Folder='' then Folder:='.';
+  Files:=TStringList.Create;
+  try
+    for Name in TBIFileSource.GetFilesFrom(Folder,Mask,'',Recursive) do
+    begin
+      Ext:=ExtractFileExt(Name);
+      if SameText(Ext,TDataItemPersistence.Extension) or SameText(Ext,TPersistence.Extension) or
+         Tabular(TBIFileImporters.GuessExtension(Ext)) then Files.Add(Name);
+    end;
+    if Files.Count=0 then raise ESQLParser.Create('No matching tables: '+Path);
+    Files.CaseSensitive:=True;
+    Files.Sort;
+    Result:=nil;
+    try
+      for Name in Files do
+      begin
+        Part:=ReadPart(Name);
+        if Result=nil then Result:=Part
+        else
+        try
+          AppendTable(Result,Part,Name);
+        finally
+          Part.Free;
+        end;
+      end;
+    except
+      Result.Free;
+      raise;
+    end;
+  finally
+    Files.Free;
+  end;
+end;
+
+function DownloadTable(const URL,Folder,Ext:String):String;
+var Output:TFileStream;
+begin
+  if not (SameText(Ext,'.zip') or SameText(Ext,TDataItemPersistence.Extension) or
+          Tabular(TBIFileImporters.GuessExtension(Ext))) then
+     raise ESQLParser.Create('Unsupported URL extension: '+Ext);
+  Result:=TPath.Combine(Folder,'download'+Ext);
+  Output:=TFileStream.Create(Result,fmCreate);
+  try
+    {$IFDEF FPC}
+    TFPHTTPClient.SimpleGet(URL,Output);
+    {$ELSE}
+    TBIURLSource.DownloadTo(URL,Output);
+    {$ENDIF}
+  finally
+    Output.Free;
+  end;
+end;
+
+function ReadArchive(const Path,Member,Fields,Archive,URL:String):TDataItem;
+var Folder:String;
+    {$IFDEF FPC}
+    Zip:TUnZipper;
+    I:Integer;
+    Entry:String;
+    {$ENDIF}
+begin
+  if (Copy(Member,1,1)='/') or (Pos(':',Member)>0) or
+     (Pos('/../','/'+Member+'/')>0) then
+     raise ESQLParser.Create('Invalid ZIP member: '+Member);
+  Folder:=TBIFileSource.TempFolder;
+  try
+    {$IFDEF FPC}
+    Zip:=TUnZipper.Create;
+    try
+      Zip.FileName:=Path;
+      Zip.OutputPath:=IncludeTrailingPathDelimiter(Folder);
+      Zip.Examine;
+      for I:=0 to Zip.Entries.Count-1 do
+      begin
+        Entry:=StringReplace(Zip.Entries[I].ArchiveFileName,'\','/',[rfReplaceAll]);
+        if (Entry='') or (Entry[1]='/') or (Pos(':',Entry)>0) or
+           (Pos('/../','/'+Entry+'/')>0) or Zip.Entries[I].IsLink then
+           raise ESQLParser.Create('Invalid ZIP entry: '+Entry);
+      end;
+      Zip.UnZipAllFiles;
+    finally
+      Zip.Free;
+    end;
+    {$ELSE}
+    TCompression.ExtractToFolder(Path,Folder);
+    {$ENDIF}
+    Result:=ReadLocal(IncludeTrailingPathDelimiter(Folder)+Member,Fields,
+                      IncludeTrailingPathDelimiter(Folder),Archive,URL);
+  finally
+    TBIFileSource.DeleteFolder(Folder);
+  end;
+end;
+
+class function TSQLParser.ReadTable(const FileName:String; const Query:String):TDataItem;
+var Path,Member,Ext,Temp,Fields,URL,Archive:String;
+    Remote:Boolean;
+    P:Integer;
+begin
+  Remote:=SameText(Copy(FileName,1,7),'http://') or SameText(Copy(FileName,1,8),'https://');
+  Path:=StringReplace(FileName,'\','/',[rfReplaceAll]);
+  if Remote then
+  begin
+    P:=Pos('?',Path);
+    if (P>0) and (Pos('.zip/',LowerCase(Copy(Path,1,P)))=0) then SetLength(Path,P-1);
+  end;
+  Member:='';
+  P:=Pos('.zip/',LowerCase(Path));
+  if P>0 then
+  begin
+    Member:=Copy(Path,P+5,MaxInt);
+    SetLength(Path,P+3);
+  end;
+  Ext:=ExtractFileExt(Path);
+  Fields:=SourceFields(Query);
+  Archive:=Path;
+  URL:='';
+  Temp:='';
+  try
+    if Remote then
+    begin
+      if DisableRemoteFiles then raise ESQLParser.Create('Remote files are disabled');
+      Temp:=TBIFileSource.TempFolder;
+      if P=0 then Path:=FileName;
+      URL:=Path;
+      Path:=DownloadTable(URL,Temp,Ext);
+    end;
+    if SameText(Ext,'.zip') then
+       Result:=ReadArchive(StringReplace(Path,'/',PathDelim,[rfReplaceAll]),Member,Fields,Archive,URL)
+    else Result:=ReadLocal(Path,Fields,'','',URL);
+  finally
+    if Temp<>'' then TBIFileSource.DeleteFolder(Temp);
+  end;
+end;
 
 type
   TSQLCase=class(TTypedParameterExpression)
@@ -3274,6 +3595,14 @@ var
 
       if Assigned(FOnGetData) then
          FOnGetData(FromData[t],tmp);
+
+      SourceText:=FromData[t];
+      if (tmp=nil) and (Length(SourceText)>=2) and (SourceText[1]='''') and
+         (SourceText[Length(SourceText)]='''') then
+      begin
+        tmp:=ReadTable(AnsiDequotedStr(SourceText,''''),FText);
+        tmpOwnedFrom.Add(tmp);
+      end;
 
       if (tmp=nil) and (FData<>nil) then
          tmp:=SearchInData(UnBracket(FromData[t]));

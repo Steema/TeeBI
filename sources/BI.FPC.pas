@@ -125,7 +125,11 @@ uses
   zipper;
 
 {$IFDEF TEEBI_HEADLESS}
+{$IFDEF MSWINDOWS}
+function PathMatchSpecA(Path,Spec:PAnsiChar):LongBool; stdcall; external 'shlwapi.dll';
+{$ELSE}
 function fnmatch(Pattern,Subject:PChar; Flags:Integer):Integer; cdecl; external 'c';
+{$ENDIF}
 
 constructor TMask.Create(const Value:String);
 begin
@@ -135,7 +139,11 @@ end;
 
 function TMask.Matches(const S:String):Boolean;
 begin
+  {$IFDEF MSWINDOWS}
+  Result:=PathMatchSpecA(PAnsiChar(S),PAnsiChar(Pattern));
+  {$ELSE}
   Result:=fnmatch(PChar(Pattern),PChar(S),0)=0;
+  {$ENDIF}
 end;
 {$ENDIF}
 
@@ -359,7 +367,7 @@ end;
 
 Constructor TStreamReader.CreateFile(const AFileName:String);
 begin
-  inherited Create(TFileStream.Create(AFileName,fmOpenRead+fmShareDenyWrite));
+  inherited Create(TFileStream.Create(AFileName,fmOpenRead+fmShareDenyWrite),4096,True);
 end;
 
 function TStreamReader.EndOfStream:Boolean;

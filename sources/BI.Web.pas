@@ -209,6 +209,7 @@ type
     class function FileFilter:TFileFilters; override;
     class function From(const AURL:String):TDataItem; static;
     function FromStrings(const URL:String; const S:TStrings):TDataArray;
+    class procedure DownloadTo(const URL:String; const Dest:TStream); static;
     class function StreamFrom(const URL: String): TStream; static;
     function Import(const URL:String):TDataArray;
     class function Supports(const Extension:String):Boolean; override;
@@ -1162,23 +1163,39 @@ begin
   end;
 end;
 
-class function TBIURLSource.StreamFrom(const URL: String): TStream;
-var h : TBIHTTP;
+class procedure TBIURLSource.DownloadTo(const URL:String; const Dest:TStream);
+var Client:TBIHTTP;
+    {$IFDEF HASHTTPCLIENT}
+    Status:Integer;
+    {$ENDIF}
 begin
   {$IFDEF HASHTTPCLIENT}
-  h:=TBIHttpClient.Create(nil); // force usage of System.Net
+  Client:=TBIHttpClient.Create(nil);
   {$ELSE}
-  h:=TBIHttp.Engine.Create(nil); // current default Engine
+  Client:=TBIHttp.Engine.Create(nil);
   {$ENDIF}
   try
-    result:=TMemoryStream.Create;
-
-    h.Get(URL,result);
-
-    if result.Size>0 then
-       result.Position:=0;
+    {$IFDEF HASHTTPCLIENT}
+    Status:=TBIHttpClient(Client).Http.Get(URL,Dest).StatusCode;
+    if (Status<200) or (Status>=300) then
+       raise EBIException.CreateFmt('HTTP request failed (%d)',[Status]);
+    {$ELSE}
+    Client.Get(URL,Dest);
+    {$ENDIF}
   finally
-    h.Free;
+    Client.Free;
+  end;
+end;
+
+class function TBIURLSource.StreamFrom(const URL: String): TStream;
+begin
+  Result:=TMemoryStream.Create;
+  try
+    DownloadTo(URL,Result);
+    Result.Position:=0;
+  except
+    Result.Free;
+    raise;
   end;
 end;
 

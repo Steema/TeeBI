@@ -2,6 +2,65 @@
 
 This reference covers Win64 Release and includes a Win32 Release comparison for the mixed-type workload from a working tree with type support and parser changes after the base commit below. The [input hashes](tests/sql-results/snapshot.json) identify the Pascal units, include files and test inputs used for this run.
 
+## Query files directly with TSQLParser
+
+Use a single-quoted source in FROM. The parser owns the input tables for the
+lifetime of the result provider. No DLL, script object or callback is required.
+An application-supplied OnGetData callback still gets the first opportunity
+to resolve the source. Double any apostrophes inside SQL string literals.
+
+```pascal
+Parser:=TSQLParser.Create(nil,
+  'select _filename, sum(Amount) from ''sales/**/*.csv'' group by _filename');
+try
+  Data:=Parser.Calculate;
+finally
+  Parser.Free;
+end;
+try
+  Data.Load;
+  // Consume the rows here.
+finally
+  Data.Free;
+end;
+```
+
+| FROM source | Rows read |
+| --- | --- |
+| `'sales.csv'` | One table |
+| `'sales/'` | All supported tables directly inside the folder |
+| `'sales/202?-*.csv'` | Matching file names at this level |
+| `'sales/**/*.csv'` | Matching files at this level and below |
+| `'sales.zip'` | Supported tables at the archive root |
+| `'sales.zip/2026/orders.csv'` | A specific member |
+| `'sales.zip/**/*.json'` | JSON files throughout the archive |
+| `'https://example.org/orders.csv'` | One HTTP or HTTPS download |
+| `'https://example.org/sales.zip/*.csv'` | Matching files in a downloaded ZIP |
+
+Paths are relative to the process working directory unless absolute. Use
+`*` for any sequence and `?` for one character in the final file name.
+Place `**/` immediately before that name to recurse. Mask case sensitivity
+depends on the platform. HTTP directories and nested archives are unsupported.
+Folder scans skip unsupported extensions, including SQL scripts. Each matching
+file must contain one table. No matches or incompatible columns raise errors.
+
+Rows are appended in sorted path order with duplicates preserved. Columns
+match by name, missing cells become NULL and new columns appear at the end.
+Mixed integer widths promote to Int64 and mixed floating point and integer
+values to Double. Use ORDER BY for a defined query result order.
+
+A plain SELECT * keeps the file schema. Explicitly reference `_filename`,
+`_filepath`, `_folder`, `_extension`, `_archive`, `_url` or `_row_number`
+to materialize provenance. Row numbers start at one in each file. Paths
+inside ZIPs are relative to the archive root. Unavailable metadata is NULL.
+Existing columns take precedence over generated names.
+
+Run only trusted SQL against trusted sources. Downloads and ZIP extraction
+use temporary disk space. The full archive is extracted before filtering.
+There are no built-in size quotas. Set `TSQLParser.DisableRemoteFiles:=True`
+before running queries to disable HTTP and HTTPS across the process.
+Local paths still use the host process permissions. FPC HTTPS needs OpenSSL.
+
 ## Execution model
 
 TeeBI SQL evaluates queries against in-memory TeeBI data. The [script interpreter](sources/BI.SQL.Script.pas) reads statements in sequence and maintains tables for the script. It handles mutations directly. For SELECT it passes the statement and tables to TBISQL.From in the [SQL parser](sources/BI.SQL.pas). The parser builds TeeBI selection or [summary](sources/BI.Summary.pas) objects using [expressions](sources/BI.Expression.pas). The script loads the result as a [TDataItem](sources/BI.DataItem.pas) table, invokes the output callback and frees the result. Consumers that need the rows later must copy them during the callback.

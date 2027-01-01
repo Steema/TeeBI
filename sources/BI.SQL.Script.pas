@@ -25,7 +25,7 @@ type
   private
     Tables,Imports,Files,FJoined:TDataItem;
     FLocalOnly:Boolean;
-    SQL,Token:String;
+    SQL,Token,SelectText:String;
     P,Start:Integer;
     procedure Resolve(const Name:String; out Data:TDataItem);
     procedure Next;
@@ -822,8 +822,9 @@ begin
       else if (FromPos>0) and SameText(Token,'JOIN') then Break;
     Next;
   end;
+  SelectText:=Trim(Copy(SQL,First,Start-First));
   if SameText(Token,'JOIN') then Text:=JoinSQL(First,FromPos)
-  else Text:=Trim(Copy(SQL,First,Start-First));
+  else Text:=SelectText;
   Result:=TBISQL.From(Tables,Text,Resolve);
   if Result=nil then raise ESQLParser.Create('Invalid SELECT');
   try
@@ -880,60 +881,13 @@ begin
   inherited;
 end;
 
-function ReadTable(const FileName:String):TDataItem;
-var Ext:String;
-    Root:TDataItem;
-    Reader:TBIFileSourceClass;
-begin
-  if not FileExists(FileName) then
-     raise ESQLParser.Create('File not found: '+FileName);
-  Ext:=ExtractFileExt(FileName);
-  if SameText(Ext,TDataItemPersistence.Extension) then
-     Result:=TDataItemPersistence.Load(FileName)
-  else if SameText(Ext,TPersistence.Extension) then
-  begin
-    Result:=TPersistence.Load(FileName);
-    try
-      if Result=nil then raise ESQLParser.Create('Cannot load schema '+FileName);
-      TDataPersistence.Load(ChangeFileExt(FileName,TDataPersistence.Extension),Result,False);
-    except
-      Result.Free;
-      raise;
-    end;
-  end
-  else
-  begin
-    // Only tabular readers. Never run a .sql file as a data source.
-    Reader:=TBIFileImporters.GuessExtension(Ext);
-    if not ((Reader=TBICSV) or (Reader=TBIJSON) or (Reader=TBIXML) or
-            (Reader=TBIMarkdown) {$IFNDEF TEEBI_HEADLESS}or (Reader=TBIHTML){$ENDIF}
-            {$IFNDEF FPC}or (Reader=TBIGeoJSON) or (Reader=TBIExcelXLSX){$ENDIF}) then
-       raise ESQLParser.Create('Unsupported file type: '+Ext);
-    if Reader=TBIXML then Result:=TBIXML.FromTableFile(FileName)
-    else Result:=Reader.FromFile(FileName);
-  end;
-  if Result=nil then raise ESQLParser.Create('Cannot read '+FileName);
-  if not Result.AsTable then
-  begin
-    Root:=Result;
-    try
-      if (Root.Items.Count<>1) or not Root.Items[0].AsTable then
-         raise ESQLParser.Create('Expected a single table: '+FileName);
-      Result:=Root.Items[0];
-      Root.Items.Delete(Result);
-    finally
-      Root.Free;
-    end;
-  end;
-end;
-
 procedure TSQLScript.ImportFile(const Name,FileName:String);
 var Data:TDataItem;
 begin
   if Name='' then raise ESQLParser.Create('Missing table name');
   if (Tables.Items.Find(Name)<>nil) or (Imports.Items.Find(Name)<>nil) then
      raise ESQLParser.Create('Duplicate name '+Name);
-  Data:=ReadTable(FileName);
+  Data:=TSQLParser.ReadTable(FileName);
   try
     Data.Name:=Name;
     Imports.Items.Add(Data);
@@ -947,7 +901,7 @@ procedure TSQLScript.Resolve(const Name:String; out Data:TDataItem);
 begin
   if (Length(Name)>=2) and (Name[1]='''') and (Name[Length(Name)]='''') then
   begin
-    Data:=ReadTable(AnsiDequotedStr(Name,''''));
+    Data:=TSQLParser.ReadTable(AnsiDequotedStr(Name,''''),SelectText);
     if Files=nil then Files:=TDataItem.Create;
     Files.Items.Add(Data);
   end
