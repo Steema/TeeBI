@@ -72,6 +72,8 @@ type
                               const APassword:String='';
                               const AError:TCompressionError=nil):TStringArray; overload; static; inline;
 
+    class procedure ExtractTar(const Path,Folder:String; const Member:String='**/*'); static;
+    class procedure ExtractGZip(const Path,Target:String); static;
     class procedure ExtractToFolder(const AFileName, AFolder:String;
                                     const APassword:String='';
                                     const AError:TCompressionError=nil); static;
@@ -115,7 +117,9 @@ uses
   {System.}SysUtils,
 
   {$IFNDEF FPC}
-  System.IOUtils,
+  System.IOUtils, System.ZLib, System.Masks,
+  {$ELSE}
+  zstream,
   {$ENDIF}
 
   BI.Languages.English, BI.UI, BI.Arrays;
@@ -288,6 +292,146 @@ class function TCompression.DeCompress(const AFileName:String;
                                        const AError:TCompressionError=nil):TArrayOfStrings{TStringArray};
 begin
   result:=IPlugin.DeCompress(AFileName,APassword,AError);
+end;
+
+// Read POSIX USTAR into a fresh private directory. Never materialize links.
+class procedure TCompression.ExtractTar(const Path,Folder:String; const Member:String);
+var Header:array[0..511] of Byte;
+
+  function Field(Start,Count:Integer):String;
+  var I:Integer;
+  begin
+    Result:='';
+    for I:=Start to Start+Count-1 do
+    begin
+      if Header[I]=0 then Break;
+      Result:=Result+Char(Header[I]);
+    end;
+  end;
+
+  function Octal(Start,Count:Integer):Int64;
+  var C:Char;
+      S:String;
+  begin
+    S:=Trim(Field(Start,Count));
+    if S='' then raise EStreamError.Create('Missing TAR number');
+    Result:=0;
+    for C in S do
+    begin
+      if not CharInSet(C,['0'..'7']) then raise EStreamError.Create('Invalid TAR number');
+      Result:=Result*8+Ord(C)-48;
+    end;
+  end;
+
+var Input,Output:TFileStream;
+    Name,Prefix,Target,Pattern,Base:String;
+    Mask:TMask;
+    Size,Next:Int64;
+    I,Sum:Integer;
+    Recursive:Boolean;
+begin
+  Pattern:=StringReplace(Member,'/',PathDelim,[rfReplaceAll]);
+  Base:=ExtractFilePath(Pattern);
+  Recursive:=ExtractFileName(ExcludeTrailingPathDelimiter(Base))='**';
+  if Recursive then Base:=ExtractFilePath(ExcludeTrailingPathDelimiter(Base));
+  Pattern:=ExtractFileName(Pattern);
+  if Pattern='' then Pattern:='*';
+  Mask:=TMask.Create(Pattern);
+  try
+    Input:=TFileStream.Create(Path,fmOpenRead or fmShareDenyWrite);
+    try
+      while True do
+      begin
+        Input.ReadBuffer(Header,512);
+        Sum:=0;
+        for I:=0 to 511 do Inc(Sum,Header[I]);
+        if Sum=0 then
+        begin
+          Input.ReadBuffer(Header,512);
+          for I:=0 to 511 do
+            if Header[I]<>0 then raise EStreamError.Create('Invalid TAR terminator');
+          Break;
+        end;
+        for I:=148 to 155 do Inc(Sum,32-Integer(Header[I]));
+        if (Sum<>Octal(148,8)) or (Field(257,6)<>'ustar') then
+           raise EStreamError.Create('Invalid or unsupported USTAR header');
+        if not (Header[156] in [0,48,53]) then
+           raise EStreamError.Create('Unsupported TAR entry type');
+        Name:=Field(0,100);
+        Prefix:=Field(345,155);
+        if Prefix<>'' then Name:=Prefix+'/'+Name;
+        while Copy(Name,1,2)='./' do Delete(Name,1,2);
+        Size:=Octal(124,12);
+        Next:=Input.Position+((Size+511) div 512)*512;
+        if Next>Input.Size then raise EStreamError.Create('Truncated TAR entry');
+        if Header[156]<>53 then
+        begin
+          if (Name='') or (Name[1]='/') or (Name[Length(Name)]='/') or (Pos('\',Name)>0) or (Pos(':',Name)>0) or
+             (Pos('./',Name+'/')>0) or (Pos(' /',Name+'/')>0) or (Pos('//',Name)>0) then
+             raise EStreamError.Create('Invalid TAR path');
+          Name:=StringReplace(Name,'/',PathDelim,[rfReplaceAll]);
+          if ((Recursive and SameText(Copy(Name,1,Length(Base)),Base)) or
+              SameText(ExtractFilePath(Name),Base)) and Mask.Matches(ExtractFileName(Name)) then
+          begin
+            Target:=IncludeTrailingPathDelimiter(Folder)+Name;
+            if FileExists(Target) then raise EStreamError.Create('Duplicate TAR entry');
+            ForceDirectories(ExtractFileDir(Target));
+            Output:=TFileStream.Create(Target,fmCreate);
+            try
+              if Size>0 then Output.CopyFrom(Input,Size);
+            finally
+              Output.Free;
+            end;
+          end;
+        end;
+        Input.Position:=Next;
+      end;
+    finally
+      Input.Free;
+    end;
+  finally
+    Mask.Free;
+  end;
+end;
+
+class procedure TCompression.ExtractGZip(const Path,Target:String);
+var Input,Output:TFileStream;
+    Stream:TStream;
+    Buffer:array[0..16383] of Byte;
+    N:Integer;
+    Expected:Cardinal;
+begin
+  Input:=TFileStream.Create(Path,fmOpenRead or fmShareDenyWrite);
+  try
+    Input.ReadBuffer(Buffer,3);
+    if (Input.Size<18) or (Buffer[0]<>$1F) or (Buffer[1]<>$8B) or (Buffer[2]<>8) then
+       raise EStreamError.Create('Invalid GZIP header');
+    Input.Position:=Input.Size-4;
+    Input.ReadBuffer(Expected,4);
+    Input.Position:=0;
+    {$IFDEF FPC}
+    Stream:=TGZFileStream.Create(Path,gzOpenRead);
+    {$ELSE}
+    Stream:=TZDecompressionStream.Create(Input,31);
+    {$ENDIF}
+    try
+      Output:=TFileStream.Create(Target,fmCreate);
+      try
+        repeat
+          N:=Stream.Read(Buffer,SizeOf(Buffer));
+          if N<0 then raise EStreamError.Create('Invalid GZIP data');
+          if N>0 then Output.WriteBuffer(Buffer,N);
+        until N=0;
+        if Cardinal(Output.Size)<>Expected then raise EStreamError.Create('Invalid GZIP size');
+      finally
+        Output.Free;
+      end;
+    finally
+      Stream.Free;
+    end;
+  finally
+    Input.Free;
+  end;
 end;
 
 class procedure TCompression.ExtractToFolder(const AFileName, AFolder, APassword:String;

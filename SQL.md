@@ -61,6 +61,44 @@ There are no built-in size quotas. Set `TSQLParser.DisableRemoteFiles:=True`
 before running queries to disable HTTP and HTTPS across the process.
 Local paths still use the host process permissions. FPC HTTPS needs OpenSSL.
 
+## Dynamic PIVOT with GROUP BY
+
+Each grouping expression can specify its axis. This example returns twelve
+month rows and one column per year, with no static list of years.
+
+```sql
+SELECT SUM(Amount) AS Total FROM OrdersByDate
+GROUP BY MONTH(SoldOn) ROWS, YEAR(SoldOn) COLUMNS
+```
+
+With a suffix on any dimension, other dimensions default to ROWS. For example,
+`GROUP BY Region, SalesYear COLUMNS` puts Region on rows. Swap the suffixes
+to transpose the grid. Multiple COLUMNS dimensions build nested headings.
+Use plain aggregates such as SUM and COUNT. The COLUMNS syntax rejects
+HAVING and calculations on aggregate results. Filters can leave empty bins.
+
+TSQLParser and TBIQuery use the existing TSummary engine. No SQL library
+is required in Delphi. For an existing empty TBIQuery and a Sales table
+with separate Region and SalesYear fields, the equivalent native setup is
+
+```pascal
+Query.Dimensions.Add(Sales['Region'], TDimensionStyle.Row);
+Query.Dimensions.Add(Sales['SalesYear'], TDimensionStyle.Column);
+Query.Measures.Add(Sales['Amount'], TAggregate.Sum).Alias := 'Total';
+SQL := TBISQL.From(Query);
+```
+
+SQL generation maps Row and Column to ROWS and COLUMNS. Queries without
+suffixes retain automatic layout. The parser also accepts BI_ROWS and
+BI_ITEMS, which the generator keeps for mixed automatic and explicit
+native layouts. SQLRoundTrip checks both directions.
+
+Native results retain the measure, dimension and value hierarchy.
+TSQLScript and the shared library expose scalar columns instead. A single
+measure uses headings such as 2024 and 2025. Multiple measures use headings
+such as Total_2024 and N_2024. Nested keys use underscores. A missing key
+gets a NULL heading. Empty SUM cells are null and empty COUNT cells are zero.
+
 ## Execution model
 
 TeeBI SQL evaluates queries against in-memory TeeBI data. The [script interpreter](sources/BI.SQL.Script.pas) reads statements in sequence and maintains tables for the script. It handles mutations directly. For SELECT it passes the statement and tables to TBISQL.From in the [SQL parser](sources/BI.SQL.pas). The parser builds TeeBI selection or [summary](sources/BI.Summary.pas) objects using [expressions](sources/BI.Expression.pas). The script loads the result as a [TDataItem](sources/BI.DataItem.pas) table, invokes the output callback and frees the result. Consumers that need the rows later must copy them during the callback.

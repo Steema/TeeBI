@@ -233,6 +233,21 @@ procedure RunSQLRoundTrips(out Passed,Failed:Integer; out Errors:String);
     Query:=TBIQuery.Create(nil);
     try
       try
+        Query.Dimensions.Add(Source['Region'],TDimensionStyle.Row);
+        Query.Dimensions.Add(Source['Cost'],TDimensionStyle.Column);
+        Query.Measures.Add(Source['Amount'],TAggregate.Sum).Alias:='Total';
+        Data:=Query.Calculate;
+        try
+          Verify;
+          if (Pos(' ROWS',UpperCase(SQL))=0) or (Pos(' COLUMNS',UpperCase(SQL))=0) then
+             raise Exception.Create('Missing dimension layout');
+          if Data['Total'].Items[0].Items[1].NumberAt(1)<>20 then
+             raise Exception.Create('Wrong pivot cell');
+        finally
+          Data.Free;
+        end;
+
+        Query.Clear;
         Query.Measures.AddPercentile(Source['Amount'],25).Alias:='P25';
         Query.Measures.AddGroupConcat(Source['Region'],'|').Alias:='Regions';
         Data:=Query.Calculate;
@@ -334,6 +349,13 @@ procedure RunSQLRoundTrips(out Passed,Failed:Integer; out Errors:String);
       Inverse(Source,'select Region, sum(Amount) as SalesTotal group by Region limit 0');
       Inverse(Source,'select Amount*2 as Tier, sum(Cost) as Total group by Tier');
       Inverse(Source,'select sum(Amount)-sum(Cost) as Profit, 100*(sum(Amount)-sum(Cost))/sum(Amount) as Margin');
+      Inverse(Source,'select sum(Amount) as Total group by Region, Cost columns');
+      Inverse(Source,'select sum(Amount) group by Region COLUMNS, Cost ROWS');
+      Inverse(Source,'select sum(Amount) group by Region ROWS, Cost ROWS');
+      Inverse(Source,'select sum(Amount), count(*) group by Region columns, Cost columns');
+      Inverse(Source,'select Region as Area, sum(Amount) as Total group by Area, Cost columns');
+      Inverse(Source,'select sum(Amount) group by BI_ROWS(Region), BI_ITEMS(Cost)');
+      Inverse(Source,'select sum(Amount) group by BI_ROWS(Region), Cost');
       NativeOptions(Source);
     finally
       Source.Free;

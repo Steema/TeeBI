@@ -378,7 +378,7 @@ end;
 function DownloadTable(const URL,Folder,Ext:String):String;
 var Output:TFileStream;
 begin
-  if not (SameText(Ext,'.zip') or SameText(Ext,TDataItemPersistence.Extension) or
+  if not (SameText(Ext,'.tar') or SameText(Ext,'.tgz') or SameText(Ext,'.gz') or SameText(Ext,'.zip') or SameText(Ext,TDataItemPersistence.Extension) or
           Tabular(TBIFileImporters.GuessExtension(Ext))) then
      raise ESQLParser.Create('Unsupported URL extension: '+Ext);
   Result:=TPath.Combine(Folder,'download'+Ext);
@@ -394,8 +394,32 @@ begin
   end;
 end;
 
+// Ignore the optional embedded filename. Only the source suffix selects a reader.
+function ReadGZip(const Path,Fields,Archive,URL:String):TDataItem;
+var Folder,Name,Ext,Target:String;
+begin
+  Name:=ExtractFileName(ChangeFileExt(StringReplace(Archive,'/',PathDelim,[rfReplaceAll]),''));
+  Ext:=ExtractFileExt(Name);
+  if not Tabular(TBIFileImporters.GuessExtension(Ext)) then
+     raise ESQLParser.Create('Unsupported GZIP content: '+Name);
+  Folder:=TBIFileSource.TempFolder;
+  try
+    Target:=TPath.Combine(Folder,'data'+Ext);
+    TCompression.ExtractGZip(Path,Target);
+    Result:=ReadSingleTable(Target);
+    try
+      if Fields<>'' then AddOrigin(Result,Fields,Name,Archive,URL);
+    except
+      Result.Free;
+      raise;
+    end;
+  finally
+    TBIFileSource.DeleteFolder(Folder);
+  end;
+end;
+
 function ReadArchive(const Path,Member,Fields,Archive,URL:String):TDataItem;
-var Folder:String;
+var Folder,Temp:String;
     {$IFDEF FPC}
     Zip:TUnZipper;
     I:Integer;
@@ -403,26 +427,41 @@ var Folder:String;
     {$ENDIF}
 begin
   if (Copy(Member,1,1)='/') or (Pos(':',Member)>0) or
-     (Pos('/../','/'+Member+'/')>0) then
-     raise ESQLParser.Create('Invalid ZIP member: '+Member);
+     (Pos('./',Member+'/')>0) or (Pos(' /',Member+'/')>0) then
+     raise ESQLParser.Create('Invalid archive member: '+Member);
   Folder:=TBIFileSource.TempFolder;
   try
-    {$IFDEF FPC}
-    Zip:=TUnZipper.Create;
-    try
-      Zip.FileName:=Path;
-      Zip.OutputPath:=IncludeTrailingPathDelimiter(Folder);
-      Zip.Examine;
-      for I:=0 to Zip.Entries.Count-1 do
-      begin
-        Entry:=StringReplace(Zip.Entries[I].ArchiveFileName,'\','/',[rfReplaceAll]);
-        if (Entry='') or (Entry[1]='/') or (Pos(':',Entry)>0) or
-           (Pos('/../','/'+Entry+'/')>0) or Zip.Entries[I].IsLink then
-           raise ESQLParser.Create('Invalid ZIP entry: '+Entry);
+    if SameText(ExtractFileExt(Path),'.tar') then
+       TCompression.ExtractTar(Path,Folder,Member)
+    else if not SameText(ExtractFileExt(Path),'.zip') then
+    begin
+      Temp:=TBIFileSource.TempFolder;
+      try
+        TCompression.ExtractGZip(Path,TPath.Combine(Temp,'data.tar'));
+        TCompression.ExtractTar(TPath.Combine(Temp,'data.tar'),Folder,Member);
+      finally
+        TBIFileSource.DeleteFolder(Temp);
       end;
-      Zip.UnZipAllFiles;
-    finally
-      Zip.Free;
+    end
+    else
+    {$IFDEF FPC}
+    begin
+      Zip:=TUnZipper.Create;
+      try
+        Zip.FileName:=Path;
+        Zip.OutputPath:=IncludeTrailingPathDelimiter(Folder);
+        Zip.Examine;
+        for I:=0 to Zip.Entries.Count-1 do
+        begin
+          Entry:=StringReplace(Zip.Entries[I].ArchiveFileName,'\','/',[rfReplaceAll]);
+          if (Entry='') or (Entry[1]='/') or (Pos(':',Entry)>0) or
+             (Pos('/../','/'+Entry+'/')>0) or Zip.Entries[I].IsLink then
+             raise ESQLParser.Create('Invalid ZIP entry: '+Entry);
+        end;
+        Zip.UnZipAllFiles;
+      finally
+        Zip.Free;
+      end;
     end;
     {$ELSE}
     TCompression.ExtractToFolder(Path,Folder);
@@ -441,18 +480,26 @@ var Path,Member,Ext,Temp,Fields,URL,Archive:String;
 begin
   Remote:=SameText(Copy(FileName,1,7),'http://') or SameText(Copy(FileName,1,8),'https://');
   Path:=StringReplace(FileName,'\','/',[rfReplaceAll]);
-  if Remote then
-  begin
-    P:=Pos('?',Path);
-    if (P>0) and (Pos('.zip/',LowerCase(Copy(Path,1,P)))=0) then SetLength(Path,P-1);
-  end;
   Member:='';
-  P:=Pos('.zip/',LowerCase(Path));
+  P:=Pos('/',Path);
+  while P>0 do
+  begin
+    if Remote and (Pos('?',Path)>0) and (Pos('?',Path)<P) then
+    begin
+      P:=0;
+      Break;
+    end;
+    Ext:=ExtractFileExt(Copy(Path,1,P-1));
+    if SameText(Ext,'.zip') or SameText(Ext,'.tar') or SameText(Ext,'.tgz') or
+       ((P>7) and SameText(Copy(Path,P-7,7),'.tar.gz')) then Break;
+    P:=Pos('/',Path,P+1);
+  end;
   if P>0 then
   begin
-    Member:=Copy(Path,P+5,MaxInt);
-    SetLength(Path,P+3);
-  end;
+    Member:=Copy(Path,P+1,MaxInt);
+    SetLength(Path,P-1);
+  end
+  else if Remote and (Pos('?',Path)>0) then SetLength(Path,Pos('?',Path)-1);
   Ext:=ExtractFileExt(Path);
   Fields:=SourceFields(Query);
   Archive:=Path;
@@ -467,8 +514,10 @@ begin
       URL:=Path;
       Path:=DownloadTable(URL,Temp,Ext);
     end;
-    if SameText(Ext,'.zip') then
+    if SameText(Ext,'.tar') or SameText(Ext,'.tgz') or SameText(Ext,'.zip') or
+       SameText(Copy(Archive,Length(Archive)-6,7),'.tar.gz') then
        Result:=ReadArchive(StringReplace(Path,'/',PathDelim,[rfReplaceAll]),Member,Fields,Archive,URL)
+    else if SameText(Ext,'.gz') then Result:=ReadGZip(Path,Fields,Archive,URL)
     else Result:=ReadLocal(Path,Fields,'','',URL);
   finally
     if Temp<>'' then TBIFileSource.DeleteFolder(Temp);
@@ -1495,8 +1544,13 @@ var
   var t : Integer;
       tmp : String;
       tmpReal : TDataItem;
+      Automatic : Boolean;
   begin
     result:='';
+    // Legacy wrappers preserve unspecified native dimensions in mixed layouts.
+    Automatic:=False;
+    for t:=0 to By.Count-1 do
+      if By[t].Layout=TGroupByLayout.Automatic then Automatic:=True;
 
     for t:=0 to By.Count-1 do
     begin
@@ -1513,10 +1567,11 @@ var
            tmp:='BI_HISTOGRAM('+tmp+')'
         else if not By[t].IncludeNulls and (tmpReal<>nil) and (tmpReal.Missing.Count>0) then
            tmp:='BI_NON_NULL('+tmp+')';
-        case By[t].Layout of
-          TGroupByLayout.Rows: tmp:='BI_ROWS('+tmp+')';
-          TGroupByLayout.Items: tmp:='BI_ITEMS('+tmp+')';
-        end;
+        if Automatic then
+          case By[t].Layout of
+            TGroupByLayout.Rows: tmp:='BI_ROWS('+tmp+')';
+            TGroupByLayout.Items: tmp:='BI_ITEMS('+tmp+')';
+          end;
       end;
 
       if By[t].DatePart=TDateTimePart.None then
@@ -1524,8 +1579,14 @@ var
       else
          result:=result+' '+By[t].DatePart.ToCode+'('+tmp+')';
 
-      if AddAsName then
-         if (By[t].Name='') and (tmpReal is TExpressionColumn) and
+      if not AddAsName then
+      begin
+        if not Automatic then case By[t].Layout of
+          TGroupByLayout.Rows: result:=result+' ROWS';
+          TGroupByLayout.Items: result:=result+' COLUMNS';
+        end;
+      end
+      else if (By[t].Name='') and (tmpReal is TExpressionColumn) and
             (tmp<>'('+By[t].Expression.ToString+')') then
             result:=result+' as {'+By[t].Expression.ToString+'}'
          else
@@ -2984,6 +3045,8 @@ end;
 function TSQLParser.Parse(const ErrorProc:TBIErrorProc=nil): TDataProvider;
 var
   tmpSum : TSummary;
+  HasColumns : Boolean;
+  Layouts : array of TGroupByLayout;
   Expressions, Aliases, Formulas, OutputNames, GroupNames : TTextArray;
   tmpFrom,
   tmpOwnedFrom : TDataArray;
@@ -3074,10 +3137,9 @@ var
       result:=tmpSum.AddGroupBy(tmp);
   end;
 
-  procedure AddGroupBy(var AGroup:String);
+  procedure AddGroupBy(var AGroup:String; Layout:TGroupByLayout);
   var Part : TDateTimePart;
       Group : TGroupBy;
-      Layout : TGroupByLayout;
       Histogram,IncludeNulls : Boolean;
       I:Integer;
       Selected:String;
@@ -3094,7 +3156,6 @@ var
   begin
     if NeedsScalarParsing(AGroup) or not TSQLParser.FindGroupByPart(AGroup,Part) then
        Part:=TDateTimePart.None;
-    Layout:=TGroupByLayout.Automatic;
     if Unwrap('BI_ROWS') then Layout:=TGroupByLayout.Rows
     else if Unwrap('BI_ITEMS') then Layout:=TGroupByLayout.Items;
     Histogram:=Unwrap('BI_HISTOGRAM');
@@ -3129,6 +3190,44 @@ var
 
   Having,
   Where : String;
+
+  // Read orientation before resolving GROUP BY aliases and ordinals.
+  procedure ReadLayouts;
+  var I,P:Integer;
+      S,Axis:String;
+      Explicit:Boolean;
+  begin
+    Explicit:=False;
+    SetLength(Layouts,Length(Groups));
+    for I:=0 to High(Groups) do
+    begin
+      S:=Groups[I];
+      P:=LastDelimiter(' ',S);
+      if P<2 then Continue;
+      Axis:=Copy(S,P+1,MaxInt);
+      if not (SameText(Axis,'ROWS') or SameText(Axis,'COLUMNS')) then Continue;
+      if CharInSet(S[P-1],['+','-','*','/','%','=']) then Continue;
+      if SameText(Axis,'ROWS') then Layouts[I]:=TGroupByLayout.Rows
+      else
+      begin
+        Layouts[I]:=TGroupByLayout.Items;
+        HasColumns:=True;
+      end;
+      Explicit:=True;
+      Groups[I]:=Trim(Copy(S,1,P-1));
+      P:=LastDelimiter(' ',Groups[I]);
+      if P>0 then
+      begin
+        Axis:=Copy(Groups[I],P+1,MaxInt);
+        if SameText(Axis,'ROWS') or SameText(Axis,'COLUMNS') then
+           raise ESQLParser.Create('Only one layout per GROUP BY dimension');
+      end;
+    end;
+    // Keep TeeBI's automatic layout for legacy queries without suffixes.
+    if Explicit then
+       for I:=0 to High(Layouts) do
+           if Layouts[I]=TGroupByLayout.Automatic then Layouts[I]:=TGroupByLayout.Rows;
+  end;
 
   procedure ParseText;
   type
@@ -3398,7 +3497,7 @@ var
           if (Aliases[Index]<>'') and SameText(Expressions[Index],Groups[I]) then
              if (Copy(Groups[I],1,1)='(') and (I=Index) then
                 GroupNames[I]:=Aliases[Index]
-             else
+             else if not HasColumns then
                 NeedsProjection:=True;
         Continue;
       end;
@@ -3411,7 +3510,7 @@ var
         Formulas[Index]:=GroupNames[I];
         NeedsProjection:=True;
       end
-      else if Aliases[Index]<>'' then NeedsProjection:=True;
+      else if not HasColumns and (Aliases[Index]<>'') then NeedsProjection:=True;
     end;
 
     // Include measures used only by HAVING or ORDER BY in the summary.
@@ -3714,10 +3813,11 @@ var
   begin
     for t:=Low(Groups) to High(Groups) do
       if GroupNames[t]='' then
-         AddGroupBy(Groups[t])
+         AddGroupBy(Groups[t],Layouts[t])
       else
          with tmpSum.AddGroupBy(TDataExpression.FromString(FirstFrom,GroupSQLExpression(Groups[t]))) do
          begin
+           Layout:=Layouts[t];
            Name:=GroupNames[t];
            IncludeNulls:=True;
          end;
@@ -3772,6 +3872,8 @@ var
          Exit;
 
       ParseText;
+      HasColumns:=False;
+      ReadLayouts;
       for I:=0 to High(Expressions) do Expressions[I]:=RewriteCases(Expressions[I]);
       for I:=0 to High(Groups) do Groups[I]:=RewriteCases(Groups[I]);
       for I:=0 to High(OrderBy) do OrderBy[I]:=RewriteCases(OrderBy[I]);
@@ -3783,6 +3885,12 @@ var
         try
           ExtractMeasures;
           TrySummary;
+          if HasColumns then
+            begin
+              if tmpSum=nil then raise ESQLParser.Create('COLUMNS requires an aggregate');
+              if (Formulas<>nil) or (Having<>'') then
+                 raise ESQLParser.Create('COLUMNS requires plain aggregates without HAVING');
+            end;
         except
           on Exception do
           begin

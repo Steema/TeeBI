@@ -64,7 +64,7 @@ implementation
 
 uses BI.Persist, BI.CSV, BI.JSON, BI.Markdown, BI.XMLData, {$IFNDEF TEEBI_HEADLESS}BI.Html,{$ENDIF}
      {$IFNDEF FPC}BI.GIS, BI.Excel.XLSX, System.IOUtils,{$ENDIF}
-     SysUtils, Classes, Variants, Generics.Collections, BI.DataSource, BI.Expressions, BI.Expression;
+     BI.Summary, SysUtils, Classes, Variants, Generics.Collections, BI.DataSource, BI.Expressions, BI.Expression;
 
 type
   TFilterCursor=class(TDataCursor);
@@ -128,6 +128,9 @@ end;
 procedure TScriptTable.InvalidateIndexes(const Column:TDataItem);
 var I:Integer;
 begin
+  if Column=nil then
+    for I:=0 to Items.Count-1 do Items[I].DestroyStats
+  else Column.DestroyStats;
   for I:=0 to High(Indexes) do
     if (Column=nil) or (Indexes[I].Column=Column) then Indexes[I].Order:=nil;
 end;
@@ -568,7 +571,6 @@ var Table:TScriptTable;
       end;
       Table.Keys.Add(Key,Table.Count);
     end;
-    Table.InvalidateIndexes;
     Table.Append(Values);
     for K:=0 to High(Values) do
       if Missing[K] then Table.Items[K].Missing[Table.Count-1]:=True;
@@ -611,6 +613,7 @@ begin
     Source:=SelectRows;
     try
       if Source.Items.Count<>Count then raise ESQLParser.Create('INSERT column count mismatch');
+      Table.InvalidateIndexes;
       for Row:=0 to Source.Count-1 do
       begin
         for J:=0 to Count-1 do
@@ -634,6 +637,7 @@ begin
     Exit;
   end;
   Expect('VALUES');
+  Table.InvalidateIndexes;
   repeat
     Expect('(');
     for J:=0 to Count-1 do
@@ -805,6 +809,55 @@ end;
 
 {$I BI.SQL.Script.Join.inc}
 
+// Scripts and file exports need scalar fields. Native queries retain the
+// measure / dimension / value hierarchy produced by TSummary.
+procedure FlattenPivot(const Data:TDataItem);
+
+  procedure Append(const Node:TDataItem; const Prefix:String);
+  var Child,Axis:TDataItem;
+      Name:String;
+  begin
+    Axis:=Node.Items[0];
+    while Axis.Items.Count>0 do
+    begin
+      Child:=Axis.Items[0];
+      Name:=Child.Name;
+      if Name='' then Name:='NULL';
+      if Prefix<>'' then Name:=Prefix+'_'+Name;
+      if Child.AsTable then
+         Append(Child,Name);
+      Axis.Items.Delete(Child);
+      if Child.AsTable then Child.Free
+      else
+      begin
+        Child.Name:=Data.Items.UniqueName(Name);
+        Data.Items.Add(Child);
+      end;
+    end;
+  end;
+
+var I,Measures:Integer;
+    Item:TDataItem;
+    Prefix:String;
+begin
+  if not (Data.Provider is TSummary) then Exit;
+  Measures:=TSummary(Data.Provider).Measures.Count;
+  I:=Data.Items.Count-Measures;
+  if (Measures=0) or (I<0) or not Data.Items[I].AsTable then Exit;
+  while Measures>0 do
+  begin
+    Item:=Data.Items[I];
+    if TSummary(Data.Provider).Measures.Count>1 then Prefix:=Item.Name else Prefix:='';
+    Data.Items.Delete(Item);
+    try
+      Append(Item,Prefix);
+    finally
+      Item.Free;
+    end;
+    Dec(Measures);
+  end;
+end;
+
 function TSQLScript.SelectRows:TDataItem;
 var First,Depth,FromPos:Integer;
     Text:String;
@@ -829,6 +882,7 @@ begin
   if Result=nil then raise ESQLParser.Create('Invalid SELECT');
   try
     Result.Load(Result.AsTable);
+    FlattenPivot(Result);
   except
     Result.Free;
     raise;

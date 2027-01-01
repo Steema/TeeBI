@@ -3459,7 +3459,8 @@ begin
       tmpMap:=FData.DataMap;
 
       for t:=0 to tmpMap.Count-1 do
-          ADest.Items[t].Name:=tmpMap.AsString(t);
+          ADest.Items[t+Ord(FNullBin)].Name:=tmpMap.AsString(t);
+      if FNullBin then ADest.Items[0].Name:='NULL';
     end;
   end
   else

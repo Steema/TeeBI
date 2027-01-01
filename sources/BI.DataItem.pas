@@ -351,8 +351,6 @@ type
     // Temporary. To avoid broadcasting when removing children items, see usage
     IDestroying : Boolean;
 
-    procedure DestroyStats;
-
     function FindMapRow(const AMap:TDataMap; const ARow:TLoopInteger; out AIndex:TNativeInteger):Boolean; overload;
     function FindMapRow(const ARow:TLoopInteger; out AIndex:TNativeInteger):Boolean; overload; inline;
 
@@ -471,6 +469,9 @@ type
 
     procedure Clear;
     procedure ClearData(const Recursive:Boolean=False);
+
+    // Invalidate cached statistics and group keys after bulk edits.
+    procedure DestroyStats;
 
     function Compare(const A,B:TInteger; const IgnoreTextCase:Boolean=False):Integer;
     procedure CopyFrom(const DestIndex:TInteger;
