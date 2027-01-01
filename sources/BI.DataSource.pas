@@ -281,7 +281,7 @@ type
     function DoImportStream(const AExtension:String; const AStream:TStream):TDataArray; virtual;
     function FindImporterClass(const AFileName:String):TBIFileSourceClass;
     function ImportOneFile(const AFile:String):TDataArray;
-    function ImportZip(const FileName:String):TDataArray;
+    function ImportArchive(const FileName:String):TDataArray;
     procedure TaskImport(Sender:TObject);
   public
     class function DataFromFiles(const AFiles:TStringDynArray; const Local:Boolean): TDataItem; static;
@@ -744,7 +744,7 @@ begin
 {$ENDIF}
 end;
 
-function TBIFileSource.ImportZip(const FileName:String):TDataArray;
+function TBIFileSource.ImportArchive(const FileName:String):TDataArray;
 
   function Password:String;
   begin
@@ -754,11 +754,24 @@ function TBIFileSource.ImportZip(const FileName:String):TDataArray;
        result:=IDefinition['ZipPassword'];
   end;
 
-var Folder:String;
+var Folder,Name,Target:String;
 begin
   Folder:=TempFolder;
   try
-    TCompression.ExtractToFolder(FileName,Folder,Password,CallOnError);
+    if SameText(ExtractFileExt(FileName),'.zip') then
+       TCompression.ExtractToFolder(FileName,Folder,Password,CallOnError)
+    else if SameText(ExtractFileExt(FileName),'.tar') then
+       TCompression.ExtractTar(FileName,Folder)
+    else
+    begin
+      Name:=ChangeFileExt(ExtractFileName(FileName),'');
+      if SameText(ExtractFileExt(FileName),'.tgz') then
+         Name:=Name+'.tar';
+      if (Name='') or (Name='.') or (Name='..') then
+         raise EBIException.Create('Invalid GZIP file name');
+      Target:=TPath.Combine(Folder,Name);
+      TCompression.ExtractGZip(FileName,Target);
+    end;
     result:=ImportFolder(Folder);
   finally
     DeleteFolder(Folder);
@@ -809,8 +822,8 @@ var tmp : String;
 begin
   tmp:=TPath.GetExtension(FileName);
 
-  if SameText(tmp,'.zip') then
-     result:=ImportZip(FileName)
+  if TBIFileSource.Supports(tmp) then
+     result:=ImportArchive(FileName)
   else
   if SameText(tmp,TDataPersistence.Extension) then
      result:=DataArrayFrom(TDataItemPersistence.Load(FileName))
@@ -1247,11 +1260,13 @@ class function TBIFileSource.FileFilter:TFileFilters;
 begin
   result:=nil;
   result.Add('Zip files','*.zip');
+  result.Add('TAR and GZIP files','*.tar;*.gz;*.tgz');
 end;
 
 class function TBIFileSource.Supports(const Extension: String): Boolean;
 begin
-  result:=SameText(Extension,'.zip');
+  result:=SameText(Extension,'.zip') or SameText(Extension,'.tar') or
+          SameText(Extension,'.gz') or SameText(Extension,'.tgz');
 end;
 
 { TBITextSource }
