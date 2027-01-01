@@ -28,6 +28,7 @@ end;
 | FROM source | Rows read |
 | --- | --- |
 | `'sales.csv'` | One table |
+| `'sales.pdf'` | Best aligned text table detected by TPDFSource (Delphi) |
 | `'report.xlsx/Last Month'` | One populated worksheet with a single contiguous table |
 | `'report.html/sales'` | HTML table with id or name sales |
 | `'report.htm/Table2'` | Second HTML table in document order if no table is named Table2 |

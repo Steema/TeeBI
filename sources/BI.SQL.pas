@@ -155,7 +155,7 @@ uses
   {$ENDIF}
   BI.CSV, BI.JSON, BI.Markdown, BI.XMLData, BI.Convert, BI.Compression,
   {$IFNDEF TEEBI_HEADLESS}BI.Html,{$ENDIF}
-  {$IFNDEF FPC}BI.GIS, BI.Excel.XLSX, System.IOUtils, BI.Web,{$ELSE}fphttpclient, opensslsockets, zipper,{$ENDIF}
+  {$IFNDEF FPC}BI.GIS, BI.Excel.XLSX, BI.PDF, System.IOUtils, BI.Web,{$ELSE}fphttpclient, opensslsockets, zipper,{$ENDIF}
   {System.}SysUtils, {System.}Variants, BI.Languages.English, BI.Query;
 
 function Tabular(const Reader:TBIFileSourceClass):Boolean;
@@ -163,7 +163,7 @@ begin
   Result:=((Reader=TBIINI) or (Reader=TBIYAML) or (Reader=TBITOML) or
             (Reader=TBICSV) or (Reader=TBIJSON) or (Reader=TBIXML) or
             (Reader=TBIMarkdown) {$IFNDEF TEEBI_HEADLESS}or (Reader=TBIHTML){$ENDIF}
-            {$IFNDEF FPC}or (Reader=TBIGeoJSON) or (Reader=TBIExcelXLSX){$ENDIF});
+            {$IFNDEF FPC}or (Reader=TBIGeoJSON) or (Reader=TBIExcelXLSX) or (Reader=TPDFSource){$ENDIF});
 end;
 
 // Select from the importer's original array before FromData unwraps singletons.
