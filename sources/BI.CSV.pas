@@ -1,6 +1,6 @@
 {*********************************************}
 {  TeeBI Software Library                     }
-{  CSV (TSV) data import and export           }
+{  CSV/TSV I/O and INI, YAML, TOML import    }
 {  Copyright (c) 2015-2026 by Steema Software }
 {  All Rights Reserved                        }
 {*********************************************}
@@ -84,6 +84,29 @@ type
     function ImportFile(const AFileName:String):TDataArray; override;
     function ImportText(const AText:String):TDataItem;
 
+    class function Supports(const Extension:String):Boolean; override;
+  end;
+
+  TBIConfigSource=class(TBITextSource)
+  public
+    function Import(const Strings:TStrings):TDataArray; override;
+  end;
+
+  TBIINI=class(TBIConfigSource)
+  public
+    class function FileFilter:TFileFilters; override;
+    class function Supports(const Extension:String):Boolean; override;
+  end;
+
+  TBIYAML=class(TBIConfigSource)
+  public
+    class function FileFilter:TFileFilters; override;
+    class function Supports(const Extension:String):Boolean; override;
+  end;
+
+  TBITOML=class(TBIConfigSource)
+  public
+    class function FileFilter:TFileFilters; override;
     class function Supports(const Extension:String):Boolean; override;
   end;
 
@@ -894,6 +917,350 @@ begin
           SameText(Extension,'.TSV');
 end;
 
+class function TBIINI.FileFilter:TFileFilters;
+begin
+  result:=nil;
+  result.Add('INI files','*.ini');
+end;
+
+class function TBIINI.Supports(const Extension:String):Boolean;
+begin
+  result:=SameText(Extension,'.INI');
+end;
+
+class function TBIYAML.FileFilter:TFileFilters;
+begin
+  result:=nil;
+  result.Add('YAML files','*.yaml;*.yml');
+end;
+
+class function TBIYAML.Supports(const Extension:String):Boolean;
+begin
+  result:=SameText(Extension,'.YAML') or SameText(Extension,'.YML');
+end;
+
+class function TBITOML.FileFilter:TFileFilters;
+begin
+  result:=nil;
+  result.Add('TOML files','*.toml');
+end;
+
+class function TBITOML.Supports(const Extension:String):Boolean;
+begin
+  result:=SameText(Extension,'.TOML');
+end;
+
+// One table per document. Keep scalar text until all column types are known.
+function TBIConfigSource.Import(const Strings:TStrings):TDataArray;
+type
+  TCell=record
+    Row,Column:Integer;
+    Value:String;
+  end;
+var
+  Names,Sections:TStringList;
+  Cells:array of TCell;
+  Kinds:array of TDataKind;
+  LastRow:array of Integer;
+  Count,Row,Line:Integer;
+  HasFields:Boolean;
+  YAML,INI:Boolean;
+  Settings:TFormatSettings;
+
+  procedure Invalid;
+  begin
+    raise EBICSV.CreateFmt('Invalid or unsupported configuration at line %d',[Line+1]);
+  end;
+
+  function Scalar(const S:String; out Quoted:Boolean):String;
+  var I:Integer;
+      Q:Char;
+  begin
+    Quoted:=(S<>'') and ((S[1]='"') or (S[1]=''''));
+    if not Quoted then
+       Exit(S);
+
+    Q:=S[1];
+    if (Length(S)<2) or (S[Length(S)]<>Q) then Invalid;
+    result:='';
+    I:=2;
+    while I<Length(S) do
+    begin
+      if S[I]=Q then
+      begin
+        Inc(I);
+        if not YAML or (Q<>'''') or (I>=Length(S)) or (S[I]<>Q) then Invalid;
+      end
+      else if (S[I]='\') and (Q='"') and not INI then
+      begin
+        Inc(I);
+        if I>=Length(S) then Invalid;
+        case S[I] of
+          'n':result:=result+#10;
+          'r':result:=result+#13;
+          't':result:=result+#9;
+          '\','"':result:=result+S[I];
+        else Invalid;
+        end;
+        Inc(I);
+        Continue;
+      end;
+      result:=result+S[I];
+      Inc(I);
+    end;
+  end;
+
+  procedure AddCell(const Key,Raw:String; const ForceText:Boolean=False);
+  var C:Integer;
+      N:Int64;
+      F:Double;
+      K:TDataKind;
+      V:String;
+      Quoted:Boolean;
+  begin
+    if Key='' then Invalid;
+    HasFields:=True;
+    C:=Names.IndexOf(Key);
+    if C<0 then
+    begin
+      if Names.Count>=Length(Kinds) then Invalid;
+      C:=Names.Add(Key);
+      LastRow[C]:=-1;
+      Kinds[C]:=dkUnknown;
+    end;
+    if LastRow[C]=Row then Invalid;
+    LastRow[C]:=Row;
+    if ForceText then
+    begin
+      V:=Raw;
+      Quoted:=True;
+    end
+    else V:=Scalar(Raw,Quoted);
+    K:=dkText;
+    if not Quoted then
+    begin
+      if YAML and ((V='') or SameText(V,'null') or (V='~')) then Exit;
+      if (V='') and not INI then Invalid;
+      if not INI and (V<>'') and CharInSet(V[1],['[','{','&','*','!','|','>','%']) then Invalid;
+      if SameText(V,'true') or SameText(V,'false') then K:=dkBoolean
+      else if TryStrToInt64(V,N) then K:=dkInt64
+      else if TryStrToFloat(V,F,Settings) and (V<>'') and
+              CharInSet(V[1],['0'..'9','+','-','.']) then K:=dkDouble;
+    end;
+    if Kinds[C]=dkUnknown then Kinds[C]:=K
+    else if Kinds[C]<>K then
+      if (Kinds[C] in [dkInt64,dkDouble]) and (K in [dkInt64,dkDouble]) then
+         Kinds[C]:=dkDouble
+      else Kinds[C]:=dkText;
+
+    if Int64(Row+1)*Names.Count>10000000 then Invalid;
+    if Count=Length(Cells) then SetLength(Cells,Count*2+32);
+    Cells[Count].Row:=Row;
+    Cells[Count].Column:=C;
+    Cells[Count].Value:=V;
+    Inc(Count);
+  end;
+
+  procedure NewRow;
+  begin
+    if (Row>=0) and not HasFields then Invalid;
+    HasFields:=False;
+    Inc(Row);
+  end;
+
+  function StripComment(const S:String):String;
+  var I:Integer;
+      Q:Char;
+  begin
+    Q:=#0;
+    I:=1;
+    while I<=Length(S) do
+    begin
+      if Q<>#0 then
+      begin
+        if S[I]=Q then Q:=#0
+        else if (Q='"') and (S[I]='\') and not INI then Inc(I);
+      end
+      else if ((S[I]='#') or (INI and (S[I]=';'))) and
+              ((I=1) or not (INI or YAML) or (S[I-1]<=' ')) then
+         Exit(TrimRight(Copy(S,1,I-1)))
+      else if (S[I]='"') or (S[I]='''') then Q:=S[I];
+      Inc(I);
+    end;
+    result:=TrimRight(S);
+  end;
+
+  // A bare YAML key is null unless followed by a child block.
+  function HasChildren(const Indent:Integer):Boolean;
+  var I:Integer;
+      S:String;
+  begin
+    for I:=Line+1 to Strings.Count-1 do
+    begin
+      S:=StripComment(Strings[I]);
+      if S<>'' then
+         Exit((Length(S)-Length(TrimLeft(S))>Indent) or
+              ((Row<0) and (Copy(TrimLeft(S),1,2)='- ')));
+    end;
+    result:=False;
+  end;
+
+  procedure Parse;
+  var S,Key,V,Group,Prefix:String;
+      I,P,Indent,Depth,ListIndent,Base:Integer;
+      Sequence,Quoted:Boolean;
+      Levels:array[0..63] of Integer;
+      Paths:array[0..63] of String;
+  begin
+    Depth:=0;
+    ListIndent:=-1;
+    Base:=-1;
+    Group:='';
+    for I:=0 to Strings.Count-1 do
+    begin
+      Line:=I;
+      S:=StripComment(Strings[I]);
+      if S='' then Continue;
+      Indent:=Length(S)-Length(TrimLeft(S));
+      S:=TrimLeft(S);
+      Prefix:='';
+      if YAML then
+      begin
+        if (S='---') and (Row<0) then Continue;
+        Sequence:=(S='-') or (Copy(S,1,2)='- ');
+        if Sequence then
+        begin
+          if ListIndent<0 then
+          begin
+            if (Row>=0) or (Depth>1) then Invalid;
+            ListIndent:=Indent;
+          end;
+          if Indent<>ListIndent then Invalid;
+          NewRow;
+          Depth:=0;
+          Delete(S,1,1);
+          Base:=-1;
+          if S='' then Continue;
+          Inc(Indent,1+Length(S)-Length(TrimLeft(S)));
+          S:=TrimLeft(S);
+        end
+        else if Indent<=ListIndent then Invalid;
+        if Base<0 then Base:=Indent;
+        while (Depth>0) and (Indent<=Levels[Depth-1]) do Dec(Depth);
+        if Depth>0 then Prefix:=Paths[Depth-1]
+        else if Indent<>Base then Invalid;
+        P:=Pos(':',S);
+        if P=0 then Invalid;
+        if (P<Length(S)) and (S[P+1]>' ') then Invalid;
+        Key:=Scalar(Trim(Copy(S,1,P-1)),Quoted);
+        if (Key='') or (Key='<<') or (Copy(Key,1,2)='- ') then Invalid;
+        Key:=Prefix+Key;
+        if (P=Length(S)) and HasChildren(Indent) then
+        begin
+          if Depth>=Length(Paths) then Invalid;
+          Levels[Depth]:=Indent;
+          Paths[Depth]:=Key+'.';
+          Inc(Depth);
+          Continue;
+        end;
+      end
+      else
+      begin
+        if S[1]='[' then
+        begin
+          Sequence:=Copy(S,1,2)='[[';
+          if S[Length(S)]<>']' then Invalid;
+          if Sequence then
+          begin
+            if INI or (S[Length(S)-1]<>']') then Invalid;
+            Key:=Trim(Copy(S,3,Length(S)-4));
+            if (Row>=0) and (Group<>Key) then Invalid;
+            Group:=Key;
+          end
+          else
+          begin
+            if Group<>'' then Invalid;
+            Key:=Trim(Copy(S,2,Length(S)-2));
+            if Sections.IndexOf(Key)>=0 then Invalid;
+            Sections.Add(Key);
+          end;
+          if Key='' then Invalid;
+          NewRow;
+          if not Sequence then AddCell('Section',Key,True);
+          Continue;
+        end;
+        P:=Pos('=',S);
+        if P=0 then Invalid;
+        Key:=Scalar(Trim(Copy(S,1,P-1)),Quoted);
+      end;
+      if Row<0 then NewRow;
+      V:=Trim(Copy(S,P+1,MaxInt));
+      AddCell(Key,V);
+    end;
+    if (Row<0) or not HasFields then Invalid;
+  end;
+
+  function BuildTable:TDataItem;
+  var I,J:Integer;
+      Col:TDataItem;
+  begin
+    if Int64(Row+1)*Names.Count>10000000 then Invalid;
+    result:=TDataItem.Create(True);
+    try
+      for I:=0 to Names.Count-1 do
+      begin
+        if Kinds[I]=dkUnknown then Kinds[I]:=dkText;
+        result.Items.Add(Names[I],Kinds[I]);
+      end;
+      result.Resize(Row+1);
+      for I:=0 to Names.Count-1 do
+      begin
+        Col:=result.Items[I];
+        for J:=0 to Row do Col.Missing[J]:=True;
+      end;
+      for I:=0 to Count-1 do
+        with Cells[I] do
+        begin
+          Col:=result.Items[Column];
+          Col.Missing[Row]:=False;
+          case Col.Kind of
+            dkInt64:Col.Int64Data[Row]:=StrToInt64(Value);
+            dkDouble:Col.DoubleData[Row]:=StrToFloat(Value,Settings);
+            dkBoolean:Col.BooleanData[Row]:=SameText(Value,'true');
+            dkText:Col.TextData[Row]:=Value;
+          end;
+        end;
+    except
+      result.Free;
+      raise;
+    end;
+  end;
+
+begin
+  YAML:=Self is TBIYAML;
+  INI:=Self is TBIINI;
+  Settings:={$IFDEF FPC}DefaultFormatSettings{$ELSE}TFormatSettings.Create{$ENDIF};
+  Settings.DecimalSeparator:='.';
+  Settings.ThousandSeparator:=#0;
+  HasFields:=False;
+  Row:=-1;
+  Line:=0;
+  Count:=0;
+  SetLength(Kinds,1024);
+  SetLength(LastRow,1024);
+  Names:=TStringList.Create;
+  Sections:=TStringList.Create;
+  try
+    Sections.Sorted:=True;
+    Parse;
+    SetLength(result,1);
+    result[0]:=BuildTable;
+  finally
+    Sections.Free;
+    Names.Free;
+  end;
+end;
+
 { TBICSVExport }
 
 Constructor TBICSVExport.Create;
@@ -1043,8 +1410,14 @@ end;
 
 initialization
   TBIFileImporters.RegisterClass(TBICSV);
+  TBIFileImporters.RegisterClass(TBIINI);
+  TBIFileImporters.RegisterClass(TBIYAML);
+  TBIFileImporters.RegisterClass(TBITOML);
   TBIExporters.RegisterClass(TBICSVExport);
 finalization
   TBIExporters.UnRegisterClass(TBICSVExport);
   TBIFileImporters.UnRegisterClass(TBICSV);
+  TBIFileImporters.UnRegisterClass(TBIINI);
+  TBIFileImporters.UnRegisterClass(TBIYAML);
+  TBIFileImporters.UnRegisterClass(TBITOML);
 end.

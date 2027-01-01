@@ -57,6 +57,8 @@ type
     procedure CSVHeader;
     [Test]
     procedure CSVTabs;
+    [Test]
+    procedure ConfigurationFiles;
 
     [Test]
     procedure JSON;
@@ -124,6 +126,36 @@ end;
 
 const
   CRLF=#13#10;
+
+procedure TImporting_Test.ConfigurationFiles;
+var Data:TDataItem;
+begin
+  Data:=TBIINI.FromText('[a]'+CRLF+'port=80'+CRLF+'[b]'+CRLF+'ssl=true');
+  try
+    Assert.AreEqual('b',Data[0].TextData[1]);
+    Assert.AreEqual<Int64>(80,Data[1].Int64Data[0]);
+    Assert.IsTrue(Data[1].Missing[1]);
+    Assert.IsTrue(Data[2].BooleanData[1]);
+  finally
+    Data.Free;
+  end;
+
+  Data:=TBIYAML.FromText('items:'+CRLF+'  - code: "001"'+CRLF+'  - code: null');
+  try
+    Assert.AreEqual('001',Data[0].TextData[0]);
+    Assert.IsTrue(Data[0].Missing[1]);
+  finally
+    Data.Free;
+  end;
+
+  Data:=TBITOML.FromText('[[items]]'+CRLF+'n=1'+CRLF+'[[items]]'+CRLF+'n=2.5');
+  try
+    Assert.AreEqual<Int64>(2,Data.Count);
+    Assert.IsTrue(Data[0].DoubleData[1]=2.5);
+  finally
+    Data.Free;
+  end;
+end;
 
 procedure TImporting_Test.CSVHeader;
 var Data : TDataItem;

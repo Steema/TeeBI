@@ -32,6 +32,29 @@ BIChart1.Data := StockByCategory;
 
 Open [TeeBI_StartHere.dproj](demos/start_here/TeeBI_StartHere.dproj) in RAD Studio to run the full example, including sample-file lookup and data cleanup.
 
+## Import INI, YAML and TOML
+
+Include `BI.CSV` in your uses clause. Call `TBIINI.FromFile('sites.ini')`,
+`TBIYAML.FromFile('products.yml')` (also `.yaml`) or
+`TBITOML.FromFile('products.toml')`. Free the returned `TDataItem` after use.
+Each reader also accepts strings via `FromText`.
+
+Each file produces one table. INI and TOML sections become rows with a
+`Section` column. Keys before the first section form a separate row.
+For TOML, a series of `[[products]]` tables with the same name also works.
+YAML accepts a mapping or a block list of records, optionally under one
+root key. Nested mapping keys become dotted column names.
+
+Use simple scalar values on a single line. Numbers and booleans are inferred
+per column. Quote identifiers such as `"001"` to preserve leading zeros.
+Absent keys and YAML nulls become missing values. Column names are matched
+case-insensitively. Duplicate keys in a row raise an error.
+
+These readers cover a tabular subset. Avoid YAML anchors, aliases, tags,
+flow collections, multiline values and multiple documents, and TOML arrays,
+inline tables and multiple groups of array tables. Limits are 1,024 columns,
+10 million table cells and 64 nested YAML mapping levels.
+
 ## Explore further
 
 [More demos](demos) · [API reference](https://www.steema.com/docs/TeeBIVCLReference.htm) · [Release notes](docs/releasenotes.md)

@@ -160,7 +160,8 @@ uses
 
 function Tabular(const Reader:TBIFileSourceClass):Boolean;
 begin
-  Result:=((Reader=TBICSV) or (Reader=TBIJSON) or (Reader=TBIXML) or
+  Result:=((Reader=TBIINI) or (Reader=TBIYAML) or (Reader=TBITOML) or
+            (Reader=TBICSV) or (Reader=TBIJSON) or (Reader=TBIXML) or
             (Reader=TBIMarkdown) {$IFNDEF TEEBI_HEADLESS}or (Reader=TBIHTML){$ENDIF}
             {$IFNDEF FPC}or (Reader=TBIGeoJSON) or (Reader=TBIExcelXLSX){$ENDIF});
 end;
