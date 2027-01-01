@@ -166,7 +166,58 @@ begin
             {$IFNDEF FPC}or (Reader=TBIGeoJSON) or (Reader=TBIExcelXLSX){$ENDIF});
 end;
 
-function ReadSingleTable(const FileName:String):TDataItem;
+// Select from the importer's original array before FromData unwraps singletons.
+function ReadSelectedTable(const Reader:TBIFileSourceClass;
+                           const FileName,Selector:String):TDataItem;
+var Source:TBIFileSource;
+    Tables:TDataArray;
+    {$IFNDEF TEEBI_HEADLESS}
+    Lines:TStrings;
+    {$ENDIF}
+    I,Index:Integer;
+begin
+  Source:=Reader.Create;
+  try
+    {$IFNDEF TEEBI_HEADLESS}
+    // TBITextSource.ImportFile renames a single table after the file.
+    if Source is TBIHTML then
+    begin
+      Lines:=TBITextSource.StringsFrom(FileName);
+      try
+        Tables:=TBIHTML(Source).Import(Lines);
+      finally
+        Lines.Free;
+      end;
+    end
+    else
+    {$ENDIF}
+      Tables:=Source.ImportFile(FileName);
+    try
+      Index:=-1;
+      for I:=0 to High(Tables) do
+        if SameText(Tables[I].Name,Selector) then
+        begin
+          if Index>=0 then raise ESQLParser.Create('Ambiguous table: '+Selector);
+          Index:=I;
+        end;
+      // HTML tables may have neither an id nor a name.
+      if (Index<0) and not SameText(ExtractFileExt(FileName),'.xlsx') then
+        for I:=0 to High(Tables) do
+          if SameText(Selector,'Table'+IntToStr(I+1)) then Index:=I;
+      if Index<0 then raise ESQLParser.Create('Worksheet or table not found: '+Selector);
+      if not Tables[Index].AsTable then
+         raise ESQLParser.Create('Expected a single table in worksheet: '+Selector);
+      Result:=Tables[Index];
+      Tables[Index]:=nil;
+    finally
+      Tables.FreeAll;
+    end;
+  finally
+    Source.Free;
+  end;
+end;
+
+function ReadSingleTable(const FileName:String; const Selector:String=''):TDataItem;
 var Ext:String;
     Root:TDataItem;
     Reader:TBIFileSourceClass;
@@ -193,6 +244,7 @@ begin
     Reader:=TBIFileImporters.GuessExtension(Ext);
     if not Tabular(Reader) then
        raise ESQLParser.Create('Unsupported file type: '+Ext);
+    if Selector<>'' then Exit(ReadSelectedTable(Reader,FileName,Selector));
     if Reader=TBIXML then Result:=TBIXML.FromTableFile(FileName)
     else Result:=Reader.FromFile(FileName);
   end;
@@ -300,12 +352,12 @@ begin
   Add('_row_number','');
 end;
 
-function ReadLocal(const FileName,Fields,Root,Archive,URL:String):TDataItem;
+function ReadLocal(const FileName,Fields,Root,Archive,URL:String; const Selector:String=''):TDataItem;
 
   function ReadPart(const Name:String):TDataItem;
   var Logical:String;
   begin
-    Result:=ReadSingleTable(Name);
+    Result:=ReadSingleTable(Name,Selector);
     if Fields<>'' then
     try
       Logical:=Copy(Name,Length(Root)+1,MaxInt);
@@ -490,6 +542,8 @@ begin
       Break;
     end;
     Ext:=ExtractFileExt(Copy(Path,1,P-1));
+    if (SameText(Ext,'.xlsx') or SameText(Ext,'.html') or SameText(Ext,'.htm')) and
+       (Remote or not DirectoryExists(Copy(Path,1,P-1))) then Break;
     if SameText(Ext,'.zip') or SameText(Ext,'.tar') or SameText(Ext,'.tgz') or
        ((P>7) and SameText(Copy(Path,P-7,7),'.tar.gz')) then Break;
     P:=Pos('/',Path,P+1);
@@ -518,7 +572,7 @@ begin
        SameText(Copy(Archive,Length(Archive)-6,7),'.tar.gz') then
        Result:=ReadArchive(StringReplace(Path,'/',PathDelim,[rfReplaceAll]),Member,Fields,Archive,URL)
     else if SameText(Ext,'.gz') then Result:=ReadGZip(Path,Fields,Archive,URL)
-    else Result:=ReadLocal(Path,Fields,'','',URL);
+    else Result:=ReadLocal(Path,Fields,'','',URL,Member);
   finally
     if Temp<>'' then TBIFileSource.DeleteFolder(Temp);
   end;

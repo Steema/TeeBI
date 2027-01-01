@@ -28,6 +28,9 @@ end;
 | FROM source | Rows read |
 | --- | --- |
 | `'sales.csv'` | One table |
+| `'report.xlsx/Last Month'` | One populated worksheet with a single contiguous table |
+| `'report.html/sales'` | HTML table with id or name sales |
+| `'report.htm/Table2'` | Second HTML table in document order if no table is named Table2 |
 | `'sales/'` | All supported tables directly inside the folder |
 | `'sales/202?-*.csv'` | Matching file names at this level |
 | `'sales/**/*.csv'` | Matching files at this level and below |
@@ -36,6 +39,14 @@ end;
 | `'sales.zip/**/*.json'` | JSON files throughout the archive |
 | `'https://example.org/orders.csv'` | One HTTP or HTTPS download |
 | `'https://example.org/sales.zip/*.csv'` | Matching files in a downloaded ZIP |
+
+Worksheet and table selectors work on local files and HTTP(S) URLs.
+The existing importers load the document before selection. Names are
+case-insensitive. HTML uses id first, then name if id is absent. Table
+positions start at one. Use well-formed XML-compatible HTML with the
+default reader. Missing or ambiguous selectors raise errors. Without a
+selector the file must still contain a single table. The headless FPC
+build excludes these two importers.
 
 Paths are relative to the process working directory unless absolute. Use
 `*` for any sequence and `?` for one character in the final file name.

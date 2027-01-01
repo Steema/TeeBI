@@ -3400,7 +3400,7 @@ begin
        begin
          FData.Stats;
          result:=FData.DataMap.Count;
-         FNullBin:=IncludeNulls and (FData.Missing.Count>0);
+         FNullBin:=IncludeNulls and (FData.Missing.MissingCount>0);
          if FNullBin then Inc(result);
        end;
      end

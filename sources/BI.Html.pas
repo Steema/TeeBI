@@ -441,6 +441,7 @@ function TBIHTML.Import(const Strings: TStrings): TDataArray;
   end;
 
 var tmp : TXmlEngine;
+    ParseError:String;
 begin
   result:=nil;
 
@@ -456,8 +457,14 @@ begin
       tmp:=EngineClass.CreateParser;
 
     try
-      if tmp.Parse(Strings.Text) then
-         result:=GetTables(tmp);
+      // Release XML exceptions holding DOM interfaces before the engine closes COM.
+      try
+        if not tmp.Parse(Strings.Text) then Exit;
+      except
+        on E:Exception do ParseError:=E.Message;
+      end;
+      if ParseError<>'' then raise EConvertError.Create(ParseError);
+      result:=GetTables(tmp);
     finally
       tmp.Free;
     end;
